@@ -10,37 +10,16 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
-import { readBlock } from "@/lib/engine/attestation";
-import { openHousePanel } from "@/lib/store/house";
-import type { ConsoleState } from "@/lib/store/state";
 import { SECTIONS } from "@/lib/nav";
 
-import { useSession } from "../ConsoleProvider";
 import { SectionTabs } from "../SectionTabs";
-import { useSelected } from "./use-feed";
+import { useHouseReads } from "./use-house-reads";
 
 const SECTION = SECTIONS["/house"];
 
-/** The page's trust and read gates: blocked while the node is not trusted, ready once its first answers landed, fresh while they keep refreshing. */
-export const selectGate = (s: ConsoleState) => ({ blocked: readBlock(s.attestation, s.stream) !== null, ready: s.houseReady, fresh: s.houseFresh });
-
 /** The House section: the heading and the sticky tab bar over the tab the route opens. */
 export function HouseSection({ children }: { children: ReactNode }) {
-  const { store } = useSession();
-  // The house reads open with the section and close when it is left.
-  useEffect(() => openHousePanel(store), [store]);
-  const { blocked, ready, fresh } = useSelected(selectGate);
-  const simulated = store.deps.client.signatures === "none";
-  // A hidden tab, or a node that is not trusted right now, reads nothing: the feeds pause with it and resume at their own pace when it shows again.
-  useEffect(() => {
-    const sync = () => store.houseStats.setVisible(document.visibilityState !== "hidden" && !blocked);
-    sync();
-    document.addEventListener("visibilitychange", sync);
-    return () => {
-      document.removeEventListener("visibilitychange", sync);
-      store.houseStats.setVisible(true);
-    };
-  }, [store, blocked]);
+  const { blocked, ready, fresh, simulated } = useHouseReads();
   const pathname = usePathname();
   const scrollRef = useRef<HTMLDivElement>(null);
   // A tab switch shows the new tab from its top. Below lg the document scrolls, at lg and up the region

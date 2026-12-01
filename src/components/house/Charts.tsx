@@ -4,6 +4,7 @@
 
 import { useMemo } from "react";
 
+import type { MarketId } from "@/lib/engine/types";
 import { fixedFromWire, fixedToNumber } from "@/lib/fixed";
 import { exactTotals } from "@/lib/house";
 import type { RangeId } from "@/lib/house-series";
@@ -21,6 +22,7 @@ const EXPOSURE_LINES: readonly LineSpec[] = [
   { id: "long", metric: "long", label: "Long", tip: "The total size of traders' long positions in this market. A long position profits when the price rises, and the house, as counterparty, incurs the corresponding loss.", tone: "glow", nonNegative: true, sampled: true },
   { id: "short", metric: "short", label: "Short", tip: "The total size of traders' short positions in this market. A short position profits when the price falls, and the house, as counterparty, incurs the corresponding loss.", tone: "ember", nonNegative: true, sampled: true },
 ];
+const VOLUME_LINES: readonly LineSpec[] = [{ id: "volume", metric: "volume", label: "Volume", tip: "The total value traded in this market in each period, in US dollars. Opening and closing a position both count.", tone: "amber", area: true, nonNegative: true }];
 const QUEUE_LINES: readonly LineSpec[] = [{ id: "queue", metric: "withdrawal_queue", label: "Queued", tip: "The amount still owed to traders whose withdrawal requests are waiting in the queue.", tone: "amber", area: true, nonNegative: true }];
 
 const selectNav = (s: ConsoleState) => ({ nav: fixedToNumber(s.house.nav) });
@@ -57,8 +59,9 @@ export function NavChart({ range, className, floor, pending }: { range?: RangeId
 }
 
 /** Clients' long and short notional in one market, from the node's account scans. */
-export function ExposureChart({ range, className, pending }: { range?: RangeId; className?: string; pending?: boolean }) {
-  const markets = useMarketOptions();
+export function ExposureChart({ range, className, pending, only }: { range?: RangeId; className?: string; pending?: boolean; only?: MarketId }) {
+  const all = useMarketOptions();
+  const markets = useMemo(() => (only === undefined ? all : all.filter((m) => m.id === only)), [all, only]);
   return (
     <SeriesPanel
       title="House exposure"
@@ -67,6 +70,23 @@ export function ExposureChart({ range, className, pending }: { range?: RangeId; 
       markets={markets}
       range={range}
       currents={useSelected(selectExposure)}
+      pending={pending}
+      className={className}
+    />
+  );
+}
+
+/** The value traded in one market over time. */
+export function VolumeChart({ market, range, className, pending }: { market: MarketId; range?: RangeId; className?: string; pending?: boolean }) {
+  const all = useMarketOptions();
+  const markets = useMemo(() => all.filter((m) => m.id === market), [all, market]);
+  return (
+    <SeriesPanel
+      title="Trading volume"
+      tip="The total value traded in this market in each period, in US dollars. Opening and closing a position both count."
+      lines={VOLUME_LINES}
+      markets={markets}
+      range={range}
       pending={pending}
       className={className}
     />

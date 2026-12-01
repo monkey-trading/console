@@ -117,3 +117,16 @@ describe("the mock node's dashboard routes", () => {
     expect(numberOf(last?.close ?? "0")).toBeCloseTo(numberOf((await client.markets())[0]?.mark ?? "0"), 1);
   });
 });
+
+describe("the mock's financing series", () => {
+  it("serves a market's daily financing as a flow, and the house's total with no market", async () => {
+    const { client } = node();
+    const daily = { metric: "financing" as const, resolution: "1d" as const, fromMs: SIM_EPOCH_MS - 3 * 86_400_000, toMs: SIM_EPOCH_MS, limit: 10 };
+    const market = await client.stats.series({ ...daily, market: 1 });
+    expect(market.kind).toBe("flow");
+    expect(market.entries.length).toBeGreaterThan(0);
+    const total = await client.stats.series({ ...daily, market: null });
+    expect(total.entries.length).toBe(market.entries.length);
+    await expect(client.stats.series({ ...daily, market: 99 })).rejects.toBeInstanceOf(EngineError);
+  });
+});

@@ -70,6 +70,16 @@ function queueNow(state: MockState): bigint {
   return state.queue.reduce((total, entry) => total + entry.remaining, 0n);
 }
 
+/** The yearly rates a long position pays and a short position receives, in the mock's financing. */
+const LONG_PAYS = 0.065;
+const SHORT_RECEIVES = 0.025;
+
+/** A market's financing accrued in the minute from `ms`: what longs pay less what shorts receive, in dollars. */
+function financingIn(state: MockState, market: MarketId, ms: number): number {
+  const book = bookAt(state, market, ms);
+  return (book.long * LONG_PAYS - book.short * SHORT_RECEIVES) / (365 * 24 * 60);
+}
+
 /** One metric's value at `ms`, in dollars; the bucket that holds the node's clock ends on the figure it answers now. */
 function valueAt(state: MockState, metric: HouseSeriesMetric, market: MarketId | null, ms: number): number {
   const now = state.now;
@@ -83,6 +93,10 @@ function valueAt(state: MockState, metric: HouseSeriesMetric, market: MarketId |
       const ids = market === null ? [...state.markets.keys()] : [market];
       return ids.reduce((total, id) => total + volumeIn(id, ms), 0);
     }
+    case "financing": {
+      const ids = market === null ? [...state.markets.keys()] : [market];
+      return ids.reduce((total, id) => total + financingIn(state, id, ms), 0);
+    }
   }
 }
 
@@ -92,12 +106,12 @@ export function seriesPage(state: MockState, query: SeriesQuery): SeriesPage {
   // The MONKEY metrics are served by `mockStats` from `monkey.ts`; one reaching here is a mistake of the caller's.
   if (isMonkeyMetric(metric)) throw bad(`${metric} is not a house metric`);
   if ((metric === "long" || metric === "short") && market === null) throw bad(`${metric} needs a market`);
-  if ((metric !== "long" && metric !== "short" && metric !== "volume") && market !== null) throw bad(`${metric} takes no market`);
+  if ((metric !== "long" && metric !== "short" && metric !== "volume" && metric !== "financing") && market !== null) throw bad(`${metric} takes no market`);
   if (market !== null) markOf(state, market);
   const width = WIDTH_MS[resolution];
   const retained = Math.floor((state.now - RETAIN_MS[resolution]) / width) * width;
   const first = Math.max(Math.floor(query.fromMs / width) * width, Math.floor(MOCK_RECORD_BEGINS_MS / width) * width, retained);
-  const flow = metric === "volume";
+  const flow = metric === "volume" || metric === "financing";
   const entries: (LevelEntry | ValueEntry)[] = [];
   let next: number | null = null;
   for (let ts = first; ts <= Math.min(query.toMs, state.now); ts += width) {

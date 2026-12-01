@@ -2,6 +2,8 @@
 
 /** The left pane: every listed market with its mark, move, and whether it is open and priced. */
 
+import Link from "next/link";
+
 import type { AssetClass } from "@/lib/engine/types";
 import { formatMark } from "@/lib/price-format";
 import { formatMovePercent } from "@/lib/format";
@@ -59,6 +61,7 @@ export function Watchlist({ onPick }: { onPick?: () => void }) {
                   {STATUS_LABELS[status]}{m.stress > 0 ? ` · stress ${m.stress}` : ""}
                 </span>
               </button>
+              <Link href={`/markets/${m.symbol}`} aria-label={`${m.symbol} market details`} className="flex px-4 pb-3 text-label text-glow hover:text-glow-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow max-lg:min-h-11 max-lg:items-center">Market details</Link>
             </li>
           );
         })}

@@ -51,7 +51,8 @@ interface Live {
 const placesOf = (price: number): number => (price >= 1_000 ? 2 : price >= 10 ? 3 : 5);
 
 /** The close-out map panel: a market's candles with bands of close-out notional behind them. */
-export function CloseoutMap({ className }: { className?: string }) {
+/** `only` fixes the market, for a page about one, and leaves out the market choice. */
+export function CloseoutMap({ className, only }: { className?: string; only?: MarketId }) {
   const { store } = useSession();
   const markets = useMarketOptions();
   const [picked, setPicked] = useState<MarketId | null>(null);
@@ -59,7 +60,7 @@ export function CloseoutMap({ className }: { className?: string }) {
   // The range the trader chose, and the one chosen for them: each belongs to one market and is dropped when the market changes.
   const [chosen, setChosen] = useState<{ market: MarketId; bps: number } | null>(null);
   const [opened, setOpened] = useState<{ market: MarketId; bps: number } | null>(null);
-  const market = picked !== null && markets.some((m) => m.id === picked) ? picked : (markets[0]?.id ?? null);
+  const market = only !== undefined ? (markets.some((m) => m.id === only) ? only : null) : picked !== null && markets.some((m) => m.id === picked) ? picked : (markets[0]?.id ?? null);
   const positions = useFeed(useMemo(() => (market === null ? null : positionsFeed(store, market)), [store, market]));
   const candles = useFeed(useMemo(() => (market === null ? null : candlesFeed(store, market, timeframe)), [store, market, timeframe]));
   const host = useRef<HTMLDivElement>(null);
@@ -177,7 +178,7 @@ export function CloseoutMap({ className }: { className?: string }) {
       className={className}
       controls={
         <>
-          <Pick label="Close-out map market" value={market ?? 0} options={markets.map((m) => ({ value: m.id, label: m.label }))} onChange={(id) => { setPicked(id); setChosen(null); }} />
+          {only === undefined && <Pick label="Close-out map market" value={market ?? 0} options={markets.map((m) => ({ value: m.id, label: m.label }))} onChange={(id) => { setPicked(id); setChosen(null); }} />}
           <Pick label="Close-out map candle size" value={timeframe} options={TIMEFRAME_OPTIONS} onChange={setTimeframe} />
           <Pick label="Close-out map price range" value={effectiveBps} options={rangeOptions} onChange={(bps) => market !== null && setChosen({ market, bps })} />
         </>

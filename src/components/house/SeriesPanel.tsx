@@ -96,7 +96,7 @@ function SeriesPanelView({ title, tip, lines, markets, range: driven, currents, 
       className={className}
       controls={
         <>
-          {markets !== null && <Pick label={`${title} market`} value={market ?? 0} options={markets.map((m) => ({ value: m.id, label: m.label }))} onChange={setPicked} />}
+          {markets !== null && markets.length > 1 && <Pick label={`${title} market`} value={market ?? 0} options={markets.map((m) => ({ value: m.id, label: m.label }))} onChange={setPicked} />}
           {driven === undefined && <Pick label={`${title} timeframe`} value={range} options={RANGES.map((r) => ({ value: r.id, label: r.label }))} onChange={setOwnRange} />}
         </>
       }

@@ -85,7 +85,8 @@ export interface PositionsView {
   profit: ProfitBucketView[];
 }
 
-export type HouseSeriesMetric = "nav" | "cash" | "withdrawal_queue" | "long" | "short" | "volume";
+/** `financing` is each market's daily financing in US dollars, positive where traders paid the house and negative where they received it; a node that predates it answers 400 for the name. */
+export type HouseSeriesMetric = "nav" | "cash" | "withdrawal_queue" | "long" | "short" | "volume" | "financing";
 /** The MONKEY and Staking pages' series: MONKEY base units staked and allocated, USDC base units distributed (cumulative and per epoch), and MONKEY base units per dollar of realised loss by period. */
 export type MonkeySeriesMetric = "total_staked" | "total_allocated" | "cumulative_distributed" | "monkey_per_loss" | "distributed_per_epoch";
 export type SeriesMetric = HouseSeriesMetric | MonkeySeriesMetric;

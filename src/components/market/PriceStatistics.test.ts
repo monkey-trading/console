@@ -1,0 +1,26 @@
+/** Tests for how the correlation table words and orders its rows. */
+
+import { describe, expect, it } from "vitest";
+
+import type { CorrelationRow } from "@/lib/store/market-feeds";
+
+import { describeCorrelation, orderCorrelations } from "./PriceStatistics";
+
+const row = (symbol: string, result: CorrelationRow["result"]): CorrelationRow => ({ market: symbol.length, symbol, result });
+
+describe("describeCorrelation", () => {
+  it("signs a figure to two places and says why there is none otherwise", () => {
+    expect(describeCorrelation(row("A", { kind: "value", value: 0.456, days: 20 }))).toBe("+0.46");
+    expect(describeCorrelation(row("A", { kind: "value", value: -0.5, days: 20 }))).toBe("−0.50");
+    expect(describeCorrelation(row("A", { kind: "few", days: 4 }))).toBe("Fewer than 10 shared days");
+    expect(describeCorrelation(row("A", { kind: "flat", days: 20 }))).toBe("No price movement");
+    expect(describeCorrelation(row("A", null))).toBe("Unavailable");
+  });
+});
+
+describe("orderCorrelations", () => {
+  it("puts the strongest relationship first, whichever way it points, and the rest by name", () => {
+    const rows = [row("Z", null), row("B", { kind: "few", days: 2 }), row("C", { kind: "value", value: 0.2, days: 20 }), row("D", { kind: "value", value: -0.9, days: 20 })];
+    expect(orderCorrelations(rows).map((r) => r.symbol)).toEqual(["D", "C", "B", "Z"]);
+  });
+});
