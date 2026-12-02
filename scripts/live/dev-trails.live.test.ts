@@ -42,7 +42,7 @@ const awayFromMark = (bps: number): Fixed => {
   return roundToPlaces(mark + (mark * BigInt(bps)) / 10_000n, 2, "toward-zero");
 };
 /** The fields with a take profit and the stop as a trailing distance in percent. */
-const trailing = (takeProfit: Fixed | null, percent: string): LevelFields => ({ takeProfit: takeProfit === null ? "" : fixedToWire(takeProfit), stopLoss: "", trail: percent, stopMode: "trail" });
+const trailing = (takeProfit: Fixed | null, percent: string): LevelFields => ({ takeProfit: takeProfit === null ? "" : fixedToWire(takeProfit), stopLoss: "", trail: percent, stopMode: "trail", guaranteed: false });
 
 /** The deal ticket's figures and levels for a market order, from the same `ticketFigures` and `ticketLevels` `DealTicket` reads. */
 function ticket(side: Side, qty: Fixed, typed: LevelFields) {
@@ -79,7 +79,7 @@ async function editor(fields: LevelFields) {
   const quote = snapshot().quotes[BTC];
   const closing = quote === undefined ? null : closingPrice(quote, "sell", absFixed(held.qty));
   return checkEditorLevels({
-    market, qty: held.qty, entry: held.entry, held: held.levels, closing, noClosing: "", capped: null, limits: ticketLimits(snapshot().account, BTC), trails: true,
+    market, qty: held.qty, entry: held.entry, held: held.levels, closing, noClosing: "", capped: null, limits: ticketLimits(snapshot().account, BTC), trails: true, guarantee: null,
     fields, toUsdDown: market.mark === null ? null : usdConverter(market.view, market.mark, "down"),
   });
 }
@@ -120,7 +120,7 @@ describe("trailing stops against a dev node", () => {
     const qty = sizeFor(marketOf(rig.store, BTC), 20_000);
     const { prices } = ticket("buy", qty, trailing(null, "1"));
     const posted = rig.posted.length;
-    expect(await placeOrder(rig.store, { market: BTC, side: "buy", qty, kind: { kind: "market", quoted: prices.price ?? 0n, slippageBps: SLIPPAGE_BPS }, reduceOnly: false, levels: { takeProfit: null, stopLoss: null, trailBps: 20 } })).toBe(false);
+    expect(await placeOrder(rig.store, { market: BTC, side: "buy", qty, kind: { kind: "market", quoted: prices.price ?? 0n, slippageBps: SLIPPAGE_BPS }, reduceOnly: false, levels: { takeProfit: null, stopLoss: null, trailBps: 20, guaranteed: false } })).toBe(false);
     expect(rig.posted.length).toBe(posted + 1);
     expect(snapshot().notices.ticket?.text).toBe("Trailing distance outside the limits. In this market, a trailing stop must be at least 0.3% and at most 50%. Enter a distance within those limits.");
     expect(position()).toBeNull();
@@ -133,7 +133,7 @@ describe("trailing stops against a dev node", () => {
     // Far above every price the scenario moves the mid to, so only the trailing stop closes the position.
     take = awayFromMark(2_000);
     const { prices, levels } = ticket("buy", qty, trailing(take, "1"));
-    expect(levels).toMatchObject({ blocked: false, general: null, named: { takeProfit: take, stopLoss: null, trailBps: 100 } });
+    expect(levels).toMatchObject({ blocked: false, general: null, named: { takeProfit: take, stopLoss: null, trailBps: 100, guaranteed: false } });
     expect(levels?.trailNote).toMatch(/^The trailing stop would start at [\d,.]+\.$/);
     expect(await placeOrder(rig.store, { market: BTC, side: "buy", qty, kind: { kind: "market", quoted: prices.price ?? 0n, slippageBps: SLIPPAGE_BPS }, reduceOnly: false, levels: levels?.named ?? NO_LEVELS })).toBe(true);
     await wait(() => position()?.levels?.trailBps === 100 && position()?.trailingStop !== undefined, 30_000, "the position's trailing stop");
@@ -171,7 +171,7 @@ describe("trailing stops against a dev node", () => {
 
   it("moves the distance from the position row in one session-signed request, which attaches the stop afresh", async () => {
     const check = await editor({ ...fieldsOf(position()?.levels ?? NO_LEVELS), trail: "2" });
-    expect(check).toMatchObject({ changed: true, blocked: false, named: { trailBps: 200 } });
+    expect(check).toMatchObject({ changed: true, blocked: false, named: { trailBps: 200, guaranteed: false } });
     expect(await setPositionLevels(rig.store, BTC, check.named)).toBe(true);
     await wait(() => position()?.levels?.trailBps === 200 && position()?.trailingStop !== undefined, 30_000, "the moved trailing stop");
     expect(await newest("position_levels_set", (e) => e.type === "position_levels_set" && e.trail_bps === 200)).toMatchObject({ take_profit: fixedToWire(take) });
@@ -180,14 +180,14 @@ describe("trailing stops against a dev node", () => {
 
   it("is replaced by a stop loss price, and that by a trailing stop, the one named removing the other", async () => {
     const price = awayFromMark(-300);
-    const toPrice = await editor({ takeProfit: fixedToWire(take), stopLoss: fixedToWire(price), trail: "2", stopMode: "price" });
-    expect(toPrice).toMatchObject({ changed: true, blocked: false, named: { stopLoss: price, trailBps: null } });
+    const toPrice = await editor({ takeProfit: fixedToWire(take), stopLoss: fixedToWire(price), trail: "2", stopMode: "price", guaranteed: false });
+    expect(toPrice).toMatchObject({ changed: true, blocked: false, named: { stopLoss: price, trailBps: null, guaranteed: false } });
     expect(await setPositionLevels(rig.store, BTC, toPrice.named)).toBe(true);
     await wait(() => position()?.levels?.stopLoss === price && position()?.levels?.trailBps === null, 30_000, "the stop loss price");
     expect(position()?.trailingStop).toBeUndefined();
     expect((await rig.store.deps.client.account(ACCOUNT)).levels?.[String(BTC)]).toEqual({ take_profit: fixedToWire(take), stop_loss: fixedToWire(price) });
     const toTrail = await editor({ ...fieldsOf(position()?.levels ?? NO_LEVELS), stopMode: "trail", trail: "1" });
-    expect(toTrail).toMatchObject({ changed: true, blocked: false, named: { stopLoss: null, trailBps: 100 } });
+    expect(toTrail).toMatchObject({ changed: true, blocked: false, named: { stopLoss: null, trailBps: 100, guaranteed: false } });
     expect(await setPositionLevels(rig.store, BTC, toTrail.named)).toBe(true);
     await wait(() => position()?.levels?.trailBps === 100 && position()?.levels?.stopLoss === null && position()?.trailingStop !== undefined, 30_000, "the trailing stop again");
     stop = position()?.trailingStop ?? stop;

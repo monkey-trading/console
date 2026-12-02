@@ -11,6 +11,7 @@ import { closeoutsOf } from "./closeout-price";
 import { holdingOf } from "./notes";
 import { closeoutShare, portfolioStanding } from "./portfolio";
 import { levelsWire } from "../levels";
+import { premiumsOf } from "./guaranteed";
 import { trailingStopOf } from "./level-state";
 import type { MockState } from "./state";
 
@@ -35,6 +36,7 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
     const stop = trailingStopOf(account, Number(id));
     levels[id] = { ...levelsWire(held), ...(stop === null ? {} : { trailing_stop: fixedToWire(stop) }) };
   }
+  const premiums = premiumsOf(state, account);
   const orders: AccountView["orders"] = {};
   for (const [id, order] of account.orders) orders[id] = order;
   const pending = account.pending.reduce((sum, deposit) => sum + deposit.amount, 0n);
@@ -64,6 +66,8 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
     closeouts: closeoutsOf(state, account),
     close_fees: closeFees,
     ...(account.levels.size > 0 ? { levels } : {}),
+    // From V97 the premium each guaranteed stop would charge now, by market; absent while none is set.
+    ...(premiums.size > 0 ? { guaranteed_stops: Object.fromEntries([...premiums].map(([id, premium]) => [String(id), fixedToWire(premium)])) } : {}),
     ...(portfolio === undefined ? {} : { portfolio_margin: portfolio }),
     ...(notes === undefined ? {} : { notes }),
   };

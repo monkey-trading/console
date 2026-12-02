@@ -33,7 +33,7 @@ function Seed({ patch }: { patch: Partial<ConsoleState> }) {
 const render = (screen: ReactNode, patch: Partial<ConsoleState> = {}) => renderToStaticMarkup(createElement(ConsoleProvider, null, createElement(Seed, { patch }), screen)).replaceAll("&#x27;", "'");
 
 describe("the trailing stop's choice and field", () => {
-  const TRAIL_LEVELS = { takeProfit: fixedFromInt(102_000), stopLoss: null, trailBps: 150 };
+  const TRAIL_LEVELS = { takeProfit: fixedFromInt(102_000), stopLoss: null, trailBps: 150, guaranteed: false };
   const trailing: PositionModel = { ...position, levels: TRAIL_LEVELS, trailingStop: fixedFromInt(98_500) };
   const row = (html: string) => (html.split("<tbody>")[1] ?? "").split("</tr>")[0] ?? "";
   const controls = (html: string) => [...html.matchAll(/<button type="button" id="[^"]*-levels-control-[^"]*"[^>]*aria-label="([^"]*)"[^>]*>(.*?)<\/button>/g)].map((m) => [m[1], m[2]?.replace(/<[^>]*>/g, "|")]);
@@ -50,7 +50,7 @@ describe("the trailing stop's choice and field", () => {
 
   it("opens in a position's dialog as the position holds it: the distance in percent, in a field of its own, with what a trailing stop does", () => {
     const dialog = (patch: Partial<Parameters<typeof LevelsEditor>[0]> = {}) => createElement(LevelsEditor, {
-      market, position: trailing, fields: fieldsOf(TRAIL_LEVELS), onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", capped: null, limits: null, trails: true, toUsdDown: (x) => x,
+      market, position: trailing, fields: fieldsOf(TRAIL_LEVELS), onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", capped: null, limits: null, trails: true, guarantee: null, toUsdDown: (x) => x,
       onCancel: () => undefined, onSend: () => undefined, onSaved: () => undefined, saving: false, onSettled: () => undefined, readOnly: false, describedBy: undefined, onRemovedWithFocus: () => undefined, announced: "", hedged: false, ...patch,
     });
     const html = render(dialog());

@@ -84,7 +84,10 @@ export function describeReject(reject: Reject): string {
     case "levels_unsupported":
     case "trails_unsupported":
     case "trail_out_of_range":
-    case "too_many_trails": return describeLevelReject(reject);
+    case "too_many_trails":
+    case "guaranteed_stop_unavailable":
+    case "guaranteed_stop_too_close":
+    case "guaranteed_stop_cap": return describeLevelReject(reject);
   }
   // A refusal the engine adds later must get a case above; until then the user still sees that one happened.
   return unnamed(reject);
@@ -189,6 +192,7 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "note_terms_set": return null;
     case "position_levels_set":
     case "position_level_triggered":
+    case "guaranteed_stop_filled":
     case "position_levels_removed": return describeLevelEvent(event, symbolOf);
   }
   // Events the engine adds later stay out of the log until they get a case above.

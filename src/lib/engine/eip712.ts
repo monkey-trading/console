@@ -4,7 +4,7 @@
  * does): amounts and prices are `int128` in `Fixed`'s raw units, `expiresAt` is Unix milliseconds,
  * and sides and order kinds are their JSON names. `CancelAllRequest` and `CloseAllRequest` (with its
  * `CloseEntry`) are the V44 batch forms; `OrderWithLevels` and `SetPositionLevels` the V79 levels, and from V96
- * `OrderWithTrail` and `SetPositionTrail` the same with a trailing stop's distance after them.
+ * `OrderWithTrail` and `SetPositionTrail` the same with a trailing stop's distance after them, and from V97 `OrderWithGuaranteedStop` and `SetPositionLevelsGuaranteed` with the flag.
  */
 
 import { fixedFromWire } from "../fixed";
@@ -46,10 +46,22 @@ const LEVEL_FIELDS = [
 /** A trailing stop's distance in bps, after the level fields. */
 const TRAIL_FIELD = { name: "trailBps", type: "int64" } as const;
 
+/** Whether the stop loss is guaranteed, after the level fields, from V97. */
+const GUARANTEED_FIELD = { name: "guaranteedStop", type: "bool" } as const;
+
 const TYPES = {
   OrderRequest: ORDER_FIELDS,
   OrderWithLevels: [...ORDER_FIELDS, ...LEVEL_FIELDS],
   OrderWithTrail: [...ORDER_FIELDS, ...LEVEL_FIELDS, TRAIL_FIELD],
+  OrderWithGuaranteedStop: [...ORDER_FIELDS, ...LEVEL_FIELDS, GUARANTEED_FIELD],
+  SetPositionLevelsGuaranteed: [
+    { name: "account", type: "address" },
+    { name: "nonce", type: "uint64" },
+    { name: "expiresAt", type: "int64" },
+    { name: "market", type: "uint32" },
+    ...LEVEL_FIELDS,
+    GUARANTEED_FIELD,
+  ],
   SetPositionTrail: [
     { name: "account", type: "address" },
     { name: "nonce", type: "uint64" },
@@ -193,6 +205,7 @@ export function orderTypedData(domain: RequestDomain, order: Omit<OrderRequest, 
     market: order.market, side: order.side, qty: fixedFromWire(order.qty), kind: kind.kind, price: fixedFromWire(price),
     hasMaxSlippage: slippage !== undefined, maxSlippageBps: BigInt(slippage ?? 0), reduceOnly: order.reduce_only ?? false,
   };
+  if (order.guaranteed_stop === true) return typed(domain, "OrderWithGuaranteedStop", { ...message, ...levelFields(order), guaranteedStop: true });
   if (order.trail_bps !== undefined) return typed(domain, "OrderWithTrail", { ...message, ...levelFields(order), trailBps: BigInt(order.trail_bps) });
   if (order.take_profit === undefined && order.stop_loss === undefined) return typed(domain, "OrderRequest", message);
   return typed(domain, "OrderWithLevels", { ...message, ...levelFields(order) });
@@ -200,6 +213,7 @@ export function orderTypedData(domain: RequestDomain, order: Omit<OrderRequest, 
 
 /** `position_levels_hash`'s struct: the position takes exactly the levels named, and one left out signs as not named; one naming a trailing stop signs `SetPositionTrail`. */
 export function positionLevelsTypedData(domain: RequestDomain, request: Omit<PositionLevelsRequest, "auth">, terms: Terms): TypedRequest {
+  if (request.guaranteed_stop === true) return typed(domain, "SetPositionLevelsGuaranteed", { account: hexAddress(request.account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt), market: request.market, ...levelFields(request), guaranteedStop: true });
   if (request.trail_bps !== undefined) return typed(domain, "SetPositionTrail", { account: hexAddress(request.account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt), market: request.market, ...levelFields(request), trailBps: BigInt(request.trail_bps) });
   return typed(domain, "SetPositionLevels", { account: hexAddress(request.account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt), market: request.market, ...levelFields(request) });
 }

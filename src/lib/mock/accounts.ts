@@ -4,6 +4,7 @@ import { mulFixed, type Fixed } from "../fixed";
 import { mulRounded } from "../fixed-rounding";
 import { discountedBase } from "../holding-fee";
 import { decodeTiers, type TierTerms } from "../volume-tier";
+import { reserveOf } from "./guaranteed";
 import { requirementOf } from "./portfolio";
 import type { AccountState, MockState } from "./state";
 import { tierNow } from "./volume";
@@ -50,7 +51,8 @@ export function marginFloorOf(state: MockState, account: AccountState): number {
  * charged at least its tier's floor, less each offset group's credit while no member it holds is shut (V84).
  */
 export function initialMarginOf(state: MockState, account: AccountState): Fixed {
-  return requirementOf(state, account, { kind: "initial", floorBps: marginFloorOf(state, account), shutCredited: false }).requirement;
+  // From V97 the premium of each guaranteed stop on its position, as it stands, is held back too; a close-out's requirement leaves it out.
+  return requirementOf(state, account, { kind: "initial", floorBps: marginFloorOf(state, account), shutCredited: false }).requirement + reserveOf(state, account);
 }
 
 /** The requirement the account's close-outs read: its margin at the market's bands less each offset group's credit (V81). */

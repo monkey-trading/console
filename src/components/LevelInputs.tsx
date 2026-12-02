@@ -7,6 +7,7 @@ import { useId, type ReactNode } from "react";
 import type { LevelKind } from "@/lib/engine/types";
 import { formatUsd } from "@/lib/fixed";
 import type { LevelCheck, LevelFields, StopMode } from "@/lib/level-check";
+import { GUARANTEE_NOTE } from "@/lib/guaranteed-words";
 import { describeEstimate, headline, LEVELS_HELP, levelName, TRAIL_NOTE } from "@/lib/level-words";
 
 import { AMOUNT_INPUT } from "./amount-input";
@@ -28,7 +29,8 @@ const STOP_MODES: readonly (readonly [StopMode, string])[] = [["price", "Stop lo
  * describe themselves by the whole text while only its unchanging first sentence is read out as it changes.
  * In the dialog (`dialog`), whose title and help show above them, the fields stand one under the other, each
  * with its own problem under it, and a refusal that names a field under that field. Where the server takes a
- * trailing stop (`trails`), the stop is chosen as a price or as a distance in percent, and its field follows the choice.
+ * trailing stop (`trails`), the stop is chosen as a price or as a distance in percent, and its field follows the choice. Where the market offers
+ * a guaranteed stop (`check.guarantee`), a stop loss price may be guaranteed, with the premium it would charge said under the choice.
  */
 export function LevelInputs({ title, check, fields, onChange, trails, dialog }: { title: string; check: LevelCheck; fields: LevelFields; onChange: (next: LevelFields) => void; trails: boolean; dialog?: InDialog }) {
   const id = useId();
@@ -49,7 +51,7 @@ export function LevelInputs({ title, check, fields, onChange, trails, dialog }: 
               <label htmlFor={`${id}-${kind}`} className="block text-label text-fg-3">{field === "trail" ? "Trailing distance (%)" : levelName(kind, true)}</label>
               <input {...AMOUNT_INPUT} id={`${id}-${kind}`} value={fields[field]} inputMode="decimal" maxLength={24} aria-invalid={check.problems[kind] !== null} aria-describedby={`${id}-${kind}-estimate${own} ${id}-problems`}
                 onChange={(event) => onChange({ ...fields, [field]: event.target.value })} className={INPUT} />
-              <p id={`${id}-${kind}-estimate`} className="mt-1 text-label leading-relaxed text-fg-3">{field === "trail" ? (check.trailNote ?? "") : estimate === null ? "" : describeEstimate(kind, estimate, formatUsd, check.estimatedOn)}</p>
+              <p id={`${id}-${kind}-estimate`} className="mt-1 text-label leading-relaxed text-fg-3">{field === "trail" ? (check.trailNote ?? "") : estimate === null ? "" : describeEstimate(kind, estimate, formatUsd, check.estimatedOn, kind === "stop_loss" && check.named.guaranteed)}</p>
               {dialog !== undefined && (
                 <div id={`${id}-${kind}-problem`} className="text-label leading-relaxed text-ember">
                   {check.problems[kind] !== null && <p className="mt-1">{check.problems[kind]}</p>}
@@ -71,6 +73,16 @@ export function LevelInputs({ title, check, fields, onChange, trails, dialog }: 
         </div>
       )}
       {trails && fields.stopMode === "trail" && <p className="mt-1 text-label leading-relaxed text-fg-3">{TRAIL_NOTE}</p>}
+      {check.guarantee && !(trails && fields.stopMode === "trail") && (
+        <div className="mt-2 text-label text-fg-2">
+          <label className="flex min-h-6 items-center gap-1.5">
+            <input type="checkbox" checked={check.named.guaranteed} disabled={check.named.stopLoss === null} onChange={(event) => onChange({ ...fields, guaranteed: event.target.checked })} className="accent-glow focus-visible:outline-2 focus-visible:outline-glow" />
+            Guarantee this stop loss
+          </label>
+          {check.named.guaranteed && <p className="mt-1 leading-relaxed text-fg-3">{GUARANTEE_NOTE}</p>}
+          {check.guaranteeNote !== null && <p className="mt-1 leading-relaxed text-fg-3">{check.guaranteeNote}</p>}
+        </div>
+      )}
       {check.note !== null && <p className="mt-1 text-label leading-relaxed text-fg-3">{check.note}</p>}
       <div id={`${id}-problems`} className="space-y-1 text-label leading-relaxed text-ember">
         {listed.map((p) => <p key={p} className="mt-1">{p}</p>)}

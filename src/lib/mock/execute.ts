@@ -31,6 +31,8 @@ export interface FillRequest {
   check?: () => Reject | null;
   /** An ordinary order, whose fill that only reduces is checked when it raises the initial requirement (V84, `Exec::close_checked`); absent for a close-all entry, a triggered order, a level or a close-out. */
   closeChecked?: boolean;
+  /** A guaranteed stop's fill: the level the position closes at exactly, with no spread, whatever the closing price (V97). */
+  atLevel?: Fixed;
 }
 
 /** A filled order, with any loss beyond the balance that the house wrote off because the account is flat, and the levels it removed. */
@@ -121,9 +123,10 @@ export function checkFill(state: MockState, order: FillRequest): CheckedFill {
   const account = state.account(req.address);
   if (!runtime) return refused({ kind: "unknown_market" });
   if (!runtime.open || runtime.halted) return refused({ kind: "market_closed" });
-  const priced = liveQuote(state, req.address, req.market, req.side, req.qty);
-  if (!priced) return refused({ kind: "no_price" });
-  if (priced.kind === "refused") return refused(priced.reject);
+  const quote = liveQuote(state, req.address, req.market, req.side, req.qty);
+  if (!quote) return refused({ kind: "no_price" });
+  if (quote.kind === "refused") return refused(quote.reject);
+  const priced = req.atLevel === undefined ? quote : { ...quote, price: req.atLevel, spread: 0n };
   if (req.slippage) {
     const cap = Math.min(req.slippage.maxBps, runtime.listed.spec.max_slippage_bps);
     const bps = adverseBps(req.side, req.slippage.quoted, priced.price);

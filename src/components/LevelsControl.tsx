@@ -24,24 +24,26 @@ interface Props {
   stopLoss: string | null;
   /** A trailing stop's distance, as a percentage, in which case `stopLoss` is the level it stands at now; null for a stop loss price. */
   trail: string | null;
+  /** Whether the stop loss shown is guaranteed (from V97). */
+  guaranteed: boolean;
   layout: "row" | "card";
   disabled: boolean;
   describedBy: string | undefined;
   onClick: () => void;
 }
 
-export function LevelsControl({ id, symbol, long, takeProfit, stopLoss, trail, layout, disabled, describedBy, onClick }: Props) {
+export function LevelsControl({ id, symbol, long, takeProfit, stopLoss, trail, guaranteed, layout, disabled, describedBy, onClick }: Props) {
   const none = takeProfit === null && stopLoss === null && trail === null;
   // The visible "Trailing 1.5%" stays in the name (WCAG 2.5.3).
-  const stop = trail !== null ? `trailing stop${stopLoss === "—" ? "" : ` ${stopLoss}`}, trailing ${trail}` : stopLoss === null ? "no stop loss" : `stop loss ${stopLoss}`;
+  const stop = trail !== null ? `trailing stop${stopLoss === "—" ? "" : ` ${stopLoss}`}, trailing ${trail}` : stopLoss === null ? "no stop loss" : `stop loss ${stopLoss}${guaranteed ? ", guaranteed" : ""}`;
   const position = `your ${symbol} ${long ? "long" : "short"} position`;
   // The name holds the levels shown, so the control is named by what it shows (WCAG 2.5.3).
   const name = none
     ? `Add take profit and stop loss for ${position}`
     : `Change take profit and stop loss for ${position}: ${takeProfit === null ? "no take profit" : `take profit ${takeProfit}`}, ${stop}`;
   const shown = none ? "Add"
-    : layout === "card" ? `${takeProfit ?? "—"} / ${stopLoss ?? "—"}${trail === null ? "" : ` (trailing ${trail})`}`
-      : <><span className={`block ${LEVEL_W}`}>{takeProfit ?? "—"}</span><span className={`block min-h-lh text-label ${LEVEL_W}`}>{stopLoss ?? "—"}</span>{trail !== null && <span className={`block text-label ${LEVEL_W}`}>Trailing {trail}</span>}</>;
+    : layout === "card" ? `${takeProfit ?? "—"} / ${stopLoss ?? "—"}${trail === null ? "" : ` (trailing ${trail})`}${guaranteed ? " (guaranteed)" : ""}`
+      : <><span className={`block ${LEVEL_W}`}>{takeProfit ?? "—"}</span><span className={`block min-h-lh text-label ${LEVEL_W}`}>{stopLoss ?? "—"}</span>{trail !== null && <span className={`block text-label ${LEVEL_W}`}>Trailing {trail}</span>}{guaranteed && <span className={`block text-label ${LEVEL_W}`}>Guaranteed</span>}</>;
   return (
     <>
       <button type="button" id={id} disabled={disabled} aria-describedby={describedBy} aria-haspopup="dialog" aria-label={name} onClick={onClick}

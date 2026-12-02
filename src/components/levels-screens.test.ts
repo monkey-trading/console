@@ -19,7 +19,7 @@ import { PositionsView } from "./PositionsView";
 const market = await btcAt(100_000);
 /** BTC-USD as a node that predates V79 lists it: no minimum level distance. */
 const older: MarketModel = { ...market, view: { ...market.view, min_level_distance_bps: undefined } };
-const position: PositionModel = { market: 1, qty: fixedFromInt(1), entry: fixedFromInt(99_000), closeout: null, closeFee: null, levels: { takeProfit: fixedFromInt(102_000), stopLoss: fixedFromInt(97_500), trailBps: null } };
+const position: PositionModel = { market: 1, qty: fixedFromInt(1), entry: fixedFromInt(99_000), closeout: null, closeFee: null, levels: { takeProfit: fixedFromInt(102_000), stopLoss: fixedFromInt(97_500), trailBps: null, guaranteed: false } };
 const account = (positions: PositionModel[], orders: AccountModel["orders"] = []): AccountModel => ({ balance: fixedFromInt(10_000), unfinalised: 0n, equity: fixedFromInt(10_000), margin: 0n, positions, orders });
 /** The levels column's bounded width, inside which a long level wraps. */
 const LEVEL = "max-w-[12ch] whitespace-normal [overflow-wrap:anywhere]";
@@ -74,10 +74,10 @@ describe("the position row's levels", () => {
   });
 
   it("names a level not set as none, and shows a dash for it", () => {
-    const html = render(createElement(PositionsView), { account: account([{ ...position, levels: { takeProfit: null, stopLoss: fixedFromInt(97_500), trailBps: null } }]) });
+    const html = render(createElement(PositionsView), { account: account([{ ...position, levels: { takeProfit: null, stopLoss: fixedFromInt(97_500), trailBps: null, guaranteed: false } }]) });
     const name = "Change take profit and stop loss for your BTC-USD long position: no take profit, stop loss 97,500.00";
     expect(controls(html)).toEqual([[name, "— / 97,500.00"], [name, "|—||97,500.00|"]]);
-    const short = render(createElement(PositionsView), { account: account([{ ...position, qty: fixedFromInt(-1), levels: { takeProfit: fixedFromInt(97_000), stopLoss: null, trailBps: null } }]) });
+    const short = render(createElement(PositionsView), { account: account([{ ...position, qty: fixedFromInt(-1), levels: { takeProfit: fixedFromInt(97_000), stopLoss: null, trailBps: null, guaranteed: false } }]) });
     expect(controls(short)[0]?.[0]).toBe("Change take profit and stop loss for your BTC-USD short position: take profit 97,000.00, no stop loss");
   });
 
@@ -91,7 +91,7 @@ describe("the position row's levels", () => {
   });
 
   it("shows a level of the most digits the engine accepts whole, wrapping inside the column's bounded width, so the table keeps to the 740 px pane", () => {
-    const longest = { takeProfit: parseFixed("999999999.999999999") ?? 0n, stopLoss: parseFixed("1.000000001") ?? 0n, trailBps: null };
+    const longest = { takeProfit: parseFixed("999999999.999999999") ?? 0n, stopLoss: parseFixed("1.000000001") ?? 0n, trailBps: null, guaranteed: false };
     const html = render(createElement(PositionsView), { account: account([{ ...position, levels: longest }]) });
     expect(row(html)).toContain(`<span class="block ${LEVEL}">999,999,999.999999999</span><span class="block min-h-lh text-label ${LEVEL}">1.000000001</span>`);
     expect(html).toMatch(/class="[^"]*\[overflow-wrap:anywhere\][^"]*">999,999,999\.999999999 \/ 1\.000000001<\/button>/);
@@ -143,7 +143,7 @@ describe("Market info's minimum distance", () => {
 
 describe("the levels dialog", () => {
   const editor = (patch: Partial<Parameters<typeof LevelsEditor>[0]> = {}) => createElement(LevelsEditor, {
-    market, position, fields: { takeProfit: "102000", stopLoss: "97500", trail: "", stopMode: "price" as const }, onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", capped: null, limits: null, trails: false, toUsdDown: (x) => x,
+    market, position, fields: { takeProfit: "102000", stopLoss: "97500", trail: "", stopMode: "price" as const, guaranteed: false }, onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", capped: null, limits: null, trails: false, guarantee: null, toUsdDown: (x) => x,
     onCancel: () => undefined, onSend: () => undefined, onSaved: () => undefined, saving: false, onSettled: () => undefined, readOnly: false, describedBy: undefined, onRemovedWithFocus: () => undefined, announced: "", hedged: false, ...patch,
   });
 
@@ -178,7 +178,7 @@ describe("the levels dialog", () => {
   });
 
   it("holds Save but leaves Cancel available while a request waits on the wallet, so the dialog can always be closed", () => {
-    const html = render(editor({ fields: { takeProfit: "102000", stopLoss: "98000", trail: "", stopMode: "price" as const } }), { busy: true });
+    const html = render(editor({ fields: { takeProfit: "102000", stopLoss: "98000", trail: "", stopMode: "price" as const, guaranteed: false } }), { busy: true });
     // Save says it is signing only for a save of this position's; while another request is signed it is simply unavailable.
     expect(html).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Save<\/button>/);
     expect(html).toMatch(/<button type="button" class="[^"]*">Cancel<\/button>/);
@@ -186,11 +186,11 @@ describe("the levels dialog", () => {
   });
 
   it("holds Save and says it is signing in a dialog opened again while the earlier save is still on its way", () => {
-    expect(render(editor({ fields: { takeProfit: "102000", stopLoss: "98000", trail: "", stopMode: "price" as const }, saving: true }), { busy: true })).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Signing…<\/button>/);
+    expect(render(editor({ fields: { takeProfit: "102000", stopLoss: "98000", trail: "", stopMode: "price" as const, guaranteed: false }, saving: true }), { busy: true })).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Signing…<\/button>/);
   });
 
   it("shows each level's problem under its own field, which it describes", () => {
-    const html = render(editor({ fields: { takeProfit: "1o2000", stopLoss: "99970", trail: "", stopMode: "price" as const } }));
+    const html = render(editor({ fields: { takeProfit: "1o2000", stopLoss: "99970", trail: "", stopMode: "price" as const, guaranteed: false } }));
     const [take, stop] = html.split('id="').filter((part) => /^[^"]*-(take_profit|stop_loss)-problem"/.test(part));
     expect(take).toMatch(/^[^"]*-take_profit-problem" class="text-label leading-relaxed text-ember"><p class="mt-1">Enter the take profit in digits, such as [\d.]+\.<\/p><div role="status" class="empty:hidden"><\/div><div role="alert" class="empty:hidden"><\/div><\/div>/);
     expect(stop).toMatch(/^[^"]*-stop_loss-problem" class="text-label leading-relaxed text-ember"><p class="mt-1">Stop loss too close to the closing price\./);
@@ -198,7 +198,7 @@ describe("the levels dialog", () => {
   });
 
   it("holds Save from the press until its own save has finished, its account read included, though the session is no longer busy", () => {
-    const moved = { fields: { takeProfit: "102000", stopLoss: "98000", trail: "", stopMode: "price" as const } };
+    const moved = { fields: { takeProfit: "102000", stopLoss: "98000", trail: "", stopMode: "price" as const, guaranteed: false } };
     expect(render(editor(moved))).toMatch(/<button type="submit" aria-disabled="false"[^>]*>Save<\/button>/);
     expect(render(editor({ ...moved, saving: true }), { busy: false })).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Signing…<\/button>/);
   });

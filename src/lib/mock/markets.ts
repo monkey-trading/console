@@ -39,18 +39,22 @@ const SPREAD_XAU = spreads([[2_000_000, 20], [10_000_000, 40], [null, 80]]);
 // From V79 each market's minimum level distance is the engine's dev genesis's: its close-spread ceiling (`meta.ts`).
 const COMMON = { house_cap_bps: 500, max_slippage_bps: 50, min_order_notional: "100", price_rules: { max_age_ms: 5_000, max_divergence_bps: 50, min_sources: 1 } } as const;
 
+// Each market's guaranteed-stop terms are the engine's labelled dev fixtures (`config/dev.toml`), not launch values.
+const GS_CRYPTO = { premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 } as const;
+const GS_INDEX = { premium_tenth_bps: 40, min_distance_bps: 50, gap_budget_bps: 500, cap_bps: 2_000 } as const;
+
 export const MARKETS: readonly ListedMarket[] = [
   {
-    spec: { id: 1, symbol: "BTC-USD", asset_class: "crypto", schedule: { kind: "always_open" }, margin_tiers: MARGIN_CRYPTO, spread_tiers: SPREAD_BTC, min_level_distance_bps: 30, ...COMMON },
+    spec: { id: 1, symbol: "BTC-USD", asset_class: "crypto", schedule: { kind: "always_open" }, margin_tiers: MARGIN_CRYPTO, spread_tiers: SPREAD_BTC, min_level_distance_bps: 30, guaranteed_stop: GS_CRYPTO, ...COMMON },
     sim: { start: fixedFromInt(67_420), volBps: 1.6 },
   },
   {
-    spec: { id: 2, symbol: "ETH-USD", asset_class: "crypto", schedule: { kind: "always_open" }, margin_tiers: MARGIN_CRYPTO, spread_tiers: SPREAD_ETH, min_level_distance_bps: 30, ...COMMON },
+    spec: { id: 2, symbol: "ETH-USD", asset_class: "crypto", schedule: { kind: "always_open" }, margin_tiers: MARGIN_CRYPTO, spread_tiers: SPREAD_ETH, min_level_distance_bps: 30, guaranteed_stop: GS_CRYPTO, ...COMMON },
     sim: { start: 2_614_800_000_000n, volBps: 2.1 },
   },
   {
     spec: {
-      id: 3, symbol: "EUR-USD", asset_class: "fx", margin_tiers: MARGIN_MAJOR, spread_tiers: SPREAD_EUR, min_level_distance_bps: 17, ...COMMON,
+      id: 3, symbol: "EUR-USD", asset_class: "fx", margin_tiers: MARGIN_MAJOR, spread_tiers: SPREAD_EUR, min_level_distance_bps: 17, guaranteed_stop: { premium_tenth_bps: 20, min_distance_bps: 30, gap_budget_bps: 300, cap_bps: 2000 }, ...COMMON,
       schedule: { kind: "weekly", tz: "UTC", closed_dates: [], windows: [
         { open: "Mon 00:00", close: "Fri 22:00" },
       ] },
@@ -59,14 +63,14 @@ export const MARKETS: readonly ListedMarket[] = [
   },
   {
     spec: {
-      id: 4, symbol: "US500", asset_class: "index", margin_tiers: MARGIN_INDEX, spread_tiers: SPREAD_US500, min_level_distance_bps: 18, ...COMMON,
+      id: 4, symbol: "US500", asset_class: "index", margin_tiers: MARGIN_INDEX, spread_tiers: SPREAD_US500, min_level_distance_bps: 18, guaranteed_stop: GS_INDEX, ...COMMON,
       schedule: { kind: "weekly", tz: "UTC", closed_dates: [], windows: SESSION_DAYS.map((day) => ({ open: `${day} 14:30`, close: `${day} 21:00` })) },
     },
     sim: { start: 5_842_500_000_000n, volBps: 0.8 },
   },
   {
     spec: {
-      id: 5, symbol: "XAU-USD", asset_class: "commodity", margin_tiers: MARGIN_INDEX, spread_tiers: SPREAD_XAU, min_level_distance_bps: 25, ...COMMON,
+      id: 5, symbol: "XAU-USD", asset_class: "commodity", margin_tiers: MARGIN_INDEX, spread_tiers: SPREAD_XAU, min_level_distance_bps: 25, guaranteed_stop: GS_INDEX, ...COMMON,
       schedule: { kind: "weekly", tz: "UTC", closed_dates: [], windows: SESSION_DAYS.map((day) => ({ open: `${day} 01:00`, close: `${day} 21:59` })) },
     },
     sim: { start: 2_731_200_000_000n, volBps: 1.1 },

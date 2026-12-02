@@ -6,6 +6,7 @@
  * in `DYNAMIC` with what it can say.
  */
 
+import { guaranteePremiumWords } from "./lib/guaranteed-words";
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
@@ -41,6 +42,7 @@ const DYNAMIC: Record<string, (() => string[]) | null> = {
   "src/components/SignGate.tsx: signBlock(attestation, stream, wallet?.readOnly === true)": null,
   "src/components/SignGate.tsx: chainAway(walletChain, deploy.chainId)": null,
   "src/components/SignGate.tsx: action": null,
+  "src/lib/guarantee-check.ts: guaranteePremiumWords(formatUsd(premium))": () => [guaranteePremiumWords("$49.00")],
 };
 
 interface Site {

@@ -48,6 +48,13 @@ describe("accountNotice", () => {
     expect(say([triggered(ME, 1, "take_profit", 7), removed(1, "take_profit")])).toMatch(/^Your take profit at/);
   });
 
+  it("says a guaranteed stop closed the position at its level and what the premium was, from the fill in the same message", () => {
+    const filled = (order: number): EngineEvent => ({ type: "guaranteed_stop_filled", account: ME, market: 1, level: "95000", closing_price: "89982", shortfall: "5018", premium: "47.5", order_id: order });
+    expect(say([triggered(ME, 1, "stop_loss", 7), filled(7), fill(ME, 7, "95000")])).toBe("Your guaranteed stop loss at 95,000 on BTC-USD was reached, so the entire position was closed at that level, and a premium of $47.50 was charged. The details are shown in History.");
+    // A fill for another order does not name this stop.
+    expect(say([triggered(ME, 1, "stop_loss", 7), filled(8)])).toMatch(/^Your stop loss at 95,000/);
+  });
+
   it("pairs each stop that closed a position with the removal its own closing fill produced, in either order of a trailing and a fixed stop", () => {
     const stopped = (trail: boolean, order: number): EngineEvent[] => [
       triggered(ME, 1, "stop_loss", order), fill(ME, order, "94000"),

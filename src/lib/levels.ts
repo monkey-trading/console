@@ -2,23 +2,26 @@
  * Take-profit and stop-loss levels on a position, as the engine's V79 holds them (`engine_core::levels`):
  * which side of its reference price a level must lie on and how far (`Engine::check_level_distances`),
  * the levels a change sets anew or moves (`PositionLevels::moved_from`), which a request checks alone,
- * and what a level would realise; from V96 a trailing stop in place of the stop loss, as `engine_core::levels::trail` holds it.
+ * and what a level would realise; from V96 a trailing stop in place of the stop loss, as `engine_core::levels::trail` holds it, and from V97
+ * a guaranteed stop loss (`engine_core::guaranteed_stop`).
  */
 
 import type { LevelKind, PositionLevelsWire } from "./engine/level-types";
-import type { MarketView } from "./engine/types";
+import type { GuaranteedStopSpecWire, MarketView } from "./engine/types";
 import { spokenRate } from "./fee-words";
 import { absFixed, fixedFromInt, fixedToWire, formatFixedPlaces, parseFixed, type Fixed } from "./fixed";
-import { mulBpsRounded, mulRounded } from "./fixed-rounding";
+import { mulBpsRounded, mulRounded, mulTenthBpsRounded } from "./fixed-rounding";
 
 /** A position's take profit and stop loss, either absent, or a trailing stop's distance in bps in place of the stop loss: a position holds a stop loss or a trailing stop, never both. */
 export interface Levels {
   takeProfit: Fixed | null;
   stopLoss: Fixed | null;
   trailBps: number | null;
+  /** Whether the stop loss is guaranteed (from V97); never with a trailing stop or without a stop loss. */
+  guaranteed: boolean;
 }
 
-export const NO_LEVELS: Levels = { takeProfit: null, stopLoss: null, trailBps: null };
+export const NO_LEVELS: Levels = { takeProfit: null, stopLoss: null, trailBps: null, guaranteed: false };
 
 /** The largest price the engine accepts as input (`Fixed::MAX_INPUT`). */
 export const MAX_INPUT = fixedFromInt(1_000_000_000);
@@ -62,11 +65,32 @@ export function offeredTrails(view: MarketView, protocolVersion: number | null):
   return protocolVersion !== null && protocolVersion >= TRAILS_PROTOCOL && offeredLevelDistance(view, protocolVersion) !== null;
 }
 
+/** The protocol version from which a stop loss may be guaranteed (V97). */
+export const GUARANTEED_PROTOCOL = 97;
+
+/** The market's guaranteed-stop terms while the node runs V97 or later and the market takes levels; null where it offers none. */
+export function guaranteedSpecOf(view: MarketView, protocolVersion: number | null): GuaranteedStopSpecWire | null {
+  const spec = view.guaranteed_stop;
+  if (spec === undefined || protocolVersion === null || protocolVersion < GUARANTEED_PROTOCOL || offeredLevelDistance(view, protocolVersion) === null) return null;
+  return [spec.premium_tenth_bps, spec.min_distance_bps].every((n) => Number.isSafeInteger(n) && n > 0) ? spec : null;
+}
+
+/** How far from its closing price a guaranteed stop must lie now, in bps: the listing's distance, or where larger the stress level's size-spread multiple of it, rounded up (`guaranteed_min_distance_bps`). */
+export function guaranteedMinDistanceBps(spec: GuaranteedStopSpecWire, multiplierBps: number): number {
+  return Math.max(spec.min_distance_bps, Math.ceil((spec.min_distance_bps * Math.max(multiplierBps, 0)) / 10_000));
+}
+
+/** The premium of a guaranteed stop at `level` on `qty` units, in USD rounded up: the market's rate on the position's value at the level (`guaranteed_premium`). */
+export function guaranteedPremium(qty: Fixed, level: Fixed, spec: GuaranteedStopSpecWire, toUsdUp: (amount: Fixed) => Fixed): Fixed {
+  return mulTenthBpsRounded(toUsdUp(mulRounded(absFixed(qty), level, "up")), spec.premium_tenth_bps, "up");
+}
+
 /** The levels the account read gives a position, a malformed one read as absent. */
 export function decodeLevels(wire: PositionLevelsWire | undefined): Levels {
   const read = (text: string | undefined) => (text === undefined ? null : parseFixed(text));
   const bps = wire?.trail_bps;
-  return { takeProfit: read(wire?.take_profit), stopLoss: read(wire?.stop_loss), trailBps: bps !== undefined && Number.isSafeInteger(bps) && bps > 0 ? bps : null };
+  const stopLoss = read(wire?.stop_loss);
+  return { takeProfit: read(wire?.take_profit), stopLoss, trailBps: bps !== undefined && Number.isSafeInteger(bps) && bps > 0 ? bps : null, guaranteed: wire?.guaranteed_stop === true && stopLoss !== null };
 }
 
 /** The level a position's trailing stop stands at now, from the account read; null while it holds none or the read is malformed. */
@@ -80,6 +104,7 @@ export function levelsWire(levels: Levels): PositionLevelsWire {
     ...(levels.takeProfit === null ? {} : { take_profit: fixedToWire(levels.takeProfit) }),
     ...(levels.stopLoss === null ? {} : { stop_loss: fixedToWire(levels.stopLoss) }),
     ...(levels.trailBps === null ? {} : { trail_bps: levels.trailBps }),
+    ...(levels.guaranteed && levels.stopLoss !== null ? { guaranteed_stop: true } : {}),
   };
 }
 
@@ -98,12 +123,14 @@ export function levelAbove(kind: LevelKind, long: boolean): boolean {
   return (kind === "take_profit") === long;
 }
 
-/** The levels in `next` that `held` does not already hold, which are the only ones a change checks, as the engine's `moved_from` reads them; a trailing stop of the distance held is not moved. */
+/** The levels in `next` that `held` does not already hold, which are the only ones a change checks, as the engine's `moved_from` reads them; a trailing stop of the distance held is not moved, and a stop loss that becomes guaranteed is checked as one moved. */
 export function movedLevels(next: Levels, held: Levels): Levels {
+  const stopMoved = next.stopLoss !== held.stopLoss || (next.guaranteed && !held.guaranteed);
   return {
     takeProfit: next.takeProfit !== held.takeProfit ? next.takeProfit : null,
-    stopLoss: next.stopLoss !== held.stopLoss ? next.stopLoss : null,
+    stopLoss: stopMoved ? next.stopLoss : null,
     trailBps: next.trailBps !== held.trailBps ? next.trailBps : null,
+    guaranteed: stopMoved && next.guaranteed,
   };
 }
 

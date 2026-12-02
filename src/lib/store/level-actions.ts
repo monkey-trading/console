@@ -51,7 +51,7 @@ export async function setPositionLevels(store: ConsoleStore, market: MarketId, l
     const { reason } = refused;
     const field = reason.kind === "level_too_close" ? refusedField(levels, reason.level) : undefined;
     const text = reason.kind === "tier_order_limit" || reason.kind === "too_many_orders" ? describeLevelSlotReject(reason) : reason.kind === "level_too_close" && field === "stop_loss" && levels.trailBps !== null ? describeTrailTooClose(reason, levels.trailBps) : describeReject(reason);
-    store.notify(surface, text, "error", reason.kind === "level_too_close" ? field : reason.kind === "trail_out_of_range" ? "stop_loss" : undefined);
+    store.notify(surface, text, "error", reason.kind === "level_too_close" ? field : reason.kind === "trail_out_of_range" || reason.kind === "guaranteed_stop_too_close" ? "stop_loss" : undefined);
   }
   await store.refresh(true);
   return refused === undefined;

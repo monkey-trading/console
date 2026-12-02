@@ -48,7 +48,7 @@ describe("ticketLevels", () => {
   it("offers no levels before the node runs V79, though the market's listing names a distance, nor before its version is read", async () => {
     const { node, state, market } = await fixture();
     const order = { side: "buy" as const, qty: fixedFromInt(1), slippageBps: 25, resting: false, triggerPrice: null };
-    const at = (protocolVersion: number | null) => ticketLevels({ ...state, protocolVersion, houseParams: node.client.state.params, pricingCurrent: true }, market, order, { takeProfit: "", stopLoss: "", trail: "", stopMode: "price" as const }, { prices: prices(market.mark), limits: null });
+    const at = (protocolVersion: number | null) => ticketLevels({ ...state, protocolVersion, houseParams: node.client.state.params, pricingCurrent: true }, market, order, { takeProfit: "", stopLoss: "", trail: "", stopMode: "price" as const, guaranteed: false }, { prices: prices(market.mark), limits: null });
     expect(market.view.min_level_distance_bps).toBe(30);
     expect([at(null), at(78)]).toEqual([null, null]);
     expect(at(79)).not.toBeNull();
@@ -61,7 +61,7 @@ describe("ticketLevels", () => {
     const account = heldIn(market, "20");
     const order = { side: "buy" as const, qty: fixedFromInt(20), slippageBps: 25, resting: false, triggerPrice: null };
     const current = { ...state, account, houseParams: node.client.state.params, pricingCurrent: true };
-    const check = ticketLevels(current, market, order, { takeProfit: "1", stopLoss: "", trail: "", stopMode: "price" as const }, { prices: prices(market.mark), limits: null });
+    const check = ticketLevels(current, market, order, { takeProfit: "1", stopLoss: "", trail: "", stopMode: "price" as const, guaranteed: false }, { prices: prices(market.mark), limits: null });
     const terms = { tiers: market.view.spread_tiers, stress: CALM, toxicityBps: 0 };
     const left = closingAt(market, fixedFromInt(40), terms);
     const held = closingAt(market, fixedFromInt(20), terms);
@@ -75,18 +75,18 @@ describe("ticketLevels", () => {
     const live = { ...market, ceilingBps: null };
     const order = { side: "buy" as const, qty: q("0.01"), slippageBps: 25, resting: false, triggerPrice: null };
     const current = { ...state, houseParams: node.client.state.params, pricingCurrent: true };
-    const check = ticketLevels(current, live, order, { takeProfit: "1000000", stopLoss: "1", trail: "", stopMode: "price" as const }, { prices: prices(market.mark), limits: null });
+    const check = ticketLevels(current, live, order, { takeProfit: "1000000", stopLoss: "1", trail: "", stopMode: "price" as const, guaranteed: false }, { prices: prices(market.mark), limits: null });
     expect(check?.problems.take_profit).toBeNull();
-    expect(ticketLevels(current, live, order, { takeProfit: "1", stopLoss: "", trail: "", stopMode: "price" as const }, { prices: prices(market.mark), limits: null })?.problems.take_profit).toContain(`While the closing price is an estimate, a take profit on a long position must be above the current market price of ${formatMark(market.mark ?? 0n, 2)},`);
-    expect(ticketLevels(current, market, order, { takeProfit: "1", stopLoss: "", trail: "", stopMode: "price" as const }, { prices: prices(market.mark), limits: null })?.problems.take_profit).toContain("must be above the current closing price of");
-    expect(ticketLevels(current, live, order, { takeProfit: "", stopLoss: "1000000", trail: "", stopMode: "price" as const }, { prices: prices(market.mark), limits: null })?.problems.stop_loss).toMatch(/^Stop loss above the closing price\. In this market, a stop loss on a long position must be below the current closing price of/);
+    expect(ticketLevels(current, live, order, { takeProfit: "1", stopLoss: "", trail: "", stopMode: "price" as const, guaranteed: false }, { prices: prices(market.mark), limits: null })?.problems.take_profit).toContain(`While the closing price is an estimate, a take profit on a long position must be above the current market price of ${formatMark(market.mark ?? 0n, 2)},`);
+    expect(ticketLevels(current, market, order, { takeProfit: "1", stopLoss: "", trail: "", stopMode: "price" as const, guaranteed: false }, { prices: prices(market.mark), limits: null })?.problems.take_profit).toContain("must be above the current closing price of");
+    expect(ticketLevels(current, live, order, { takeProfit: "", stopLoss: "1000000", trail: "", stopMode: "price" as const, guaranteed: false }, { prices: prices(market.mark), limits: null })?.problems.stop_loss).toMatch(/^Stop loss above the closing price\. In this market, a stop loss on a long position must be below the current closing price of/);
   });
 
   it("holds a market order's new levels while the trading terms are not current, as their closing price needs the stress level's", async () => {
     const { node, state, market } = await fixture();
     const order = { side: "buy" as const, qty: fixedFromInt(1), slippageBps: 25, resting: false, triggerPrice: null };
     const stale = { ...state, houseParams: node.client.state.params, pricingCurrent: false };
-    const fields = { takeProfit: "", stopLoss: "1", trail: "", stopMode: "price" as const };
+    const fields = { takeProfit: "", stopLoss: "1", trail: "", stopMode: "price" as const, guaranteed: false };
     expect(ticketLevels(stale, market, order, fields, { prices: prices(market.mark), limits: null })).toMatchObject({
       blocked: true, general: "The take profit and stop loss cannot be checked at the moment. The trading terms have changed. The new terms are loading.",
     });

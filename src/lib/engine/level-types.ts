@@ -18,6 +18,18 @@ export interface PositionLevelsWire {
   stop_loss?: string;
   trail_bps?: number;
   trailing_stop?: string;
+  /** From V97, whether the stop loss is guaranteed; left out otherwise. */
+  guaranteed_stop?: boolean;
+}
+
+/** A market's guaranteed-stop terms (`engine_core::guaranteed_stop::GuaranteedStopSpec`). */
+export interface GuaranteedStopSpecWire {
+  /** The premium, in tenths of a bp of the position's value at the stop's level. */
+  premium_tenth_bps: number;
+  /** How far beyond the closing price a guaranteed stop must lie at stress level 0, in bps. */
+  min_distance_bps: number;
+  gap_budget_bps: number;
+  cap_bps: number;
 }
 
 /** `POST /v1/positions/levels`: the position in `market` takes exactly the levels named, and one left out is removed. */
@@ -28,6 +40,8 @@ export interface PositionLevelsRequest {
   stop_loss?: string;
   /** From V96, a trailing stop in place of the stop loss: its distance in bps. */
   trail_bps?: number;
+  /** From V97, whether the stop loss the request names is guaranteed. */
+  guaranteed_stop?: boolean;
   auth?: RequestAuth;
 }
 
@@ -37,13 +51,19 @@ export type LevelReject =
   | { kind: "levels_unsupported" }
   | { kind: "trails_unsupported" }
   | { kind: "trail_out_of_range"; bps: number; min_bps: number; max_bps: number }
-  | { kind: "too_many_trails"; max: number };
+  | { kind: "too_many_trails"; max: number }
+  /** From V97: a guaranteed stop the rules do not offer, with the engine's reason. */
+  | { kind: "guaranteed_stop_unavailable"; reason: string }
+  | { kind: "guaranteed_stop_too_close"; level: string; min_distance_bps: number; reference: string }
+  | { kind: "guaranteed_stop_cap"; scope: "market" | "total" };
 
 /** The events levels emit. */
 export type LevelEvent =
   /** The levels a request, or the order whose fill left the position on its side, set; neither when a request removed them. */
-  | { type: "position_levels_set"; account: Address; market: MarketId; take_profit?: string; stop_loss?: string; trail_bps?: number }
+  | { type: "position_levels_set"; account: Address; market: MarketId; take_profit?: string; stop_loss?: string; trail_bps?: number; guaranteed_stop?: boolean }
   /** A level the position's closing price reached: `price` is the level, and `order_id`'s fill closes the position. */
   | { type: "position_level_triggered"; account: Address; market: MarketId; level: LevelKind; price: string; order_id: OrderId }
   /** The levels removed from the position, or that an order named for a position its fill did not leave, and why. */
-  | { type: "position_levels_removed"; account: Address; market: MarketId; take_profit?: string; stop_loss?: string; trail_bps?: number; reason: LevelsRemovedReason };
+  | { type: "position_levels_removed"; account: Address; market: MarketId; take_profit?: string; stop_loss?: string; trail_bps?: number; guaranteed_stop?: boolean; reason: LevelsRemovedReason }
+  /** From V97, a guaranteed stop fired: the position closed at `level`, where an ordinary stop would have closed at `closing_price`, the house took `shortfall` USD and the account paid `premium` USD. */
+  | { type: "guaranteed_stop_filled"; account: Address; market: MarketId; level: string; closing_price: string; shortfall: string; premium: string; order_id: OrderId };
