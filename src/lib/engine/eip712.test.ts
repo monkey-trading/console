@@ -94,7 +94,7 @@ describe("client request typed data", () => {
     expect(recovered.toLowerCase()).not.toBe(vectors.account);
   });
 
-  it("replays the engine's vector for a pair of linked orders, with its two legs nested in the one request", () => {
+  it("holds the engine's vector for a pair of linked orders, with its two legs nested in the one request, which the replay above signs", () => {
     const pair = vectors.requests.find((r) => r.kind === "oco");
     expect(pair?.typed_data.primaryType).toBe("OcoRequest");
     expect(Object.keys(pair?.typed_data.types ?? {})).toEqual(expect.arrayContaining(["OcoRequest", "OcoLeg"]));

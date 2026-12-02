@@ -11,7 +11,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { EngineEvent, RestingOrder } from "../../src/lib/engine/types";
+import type { HistoryEvent, RestingOrder } from "../../src/lib/engine/types";
 import { ACCOUNT } from "../../src/lib/engine/wallet-kit";
 import { fixedFromWire, fixedToWire, parseFixed, type Fixed } from "../../src/lib/fixed";
 import { roundToPlaces } from "../../src/lib/fixed-rounding";
@@ -36,12 +36,13 @@ const awayFromMark = (bps: number): Fixed => {
   const mark = marketOf(rig.store, BTC).mark ?? 0n;
   return roundToPlaces(mark + (mark * BigInt(bps)) / 10_000n, 2, "toward-zero");
 };
-/** The account notices raised from now on, in order: a status notice does not stay, so it is read as it is raised. */
+/** The account notices raised from now on, in order, apart from one already showing. */
 function watchNotices(): { said: string[]; stop: () => void } {
   const said: string[] = [];
+  const showing = snapshot().notices.account?.text;
   const stop = rig.store.subscribe(() => {
     const text = snapshot().notices.account?.text;
-    if (text !== undefined && said.at(-1) !== text) said.push(text);
+    if (text !== undefined && text !== showing && said.at(-1) !== text) said.push(text);
   });
   return { said, stop };
 }
@@ -53,7 +54,7 @@ async function quoted(): Promise<void> {
 }
 
 /** The account's newest history event of `kind` that `match` accepts, waiting for the node's history index, which trails its stream. */
-async function newest(kind: string, match: (event: EngineEvent) => boolean = () => true): Promise<EngineEvent> {
+async function newest(kind: string, match: (event: HistoryEvent) => boolean = () => true): Promise<HistoryEvent> {
   const end = Date.now() + 30_000;
   for (;;) {
     const found = (await rig.store.deps.client.history(ACCOUNT, { kind, limit: 10 })).events.find(match);
@@ -62,6 +63,12 @@ async function newest(kind: string, match: (event: EngineEvent) => boolean = () 
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
+
+/** Whether the log holds `first` before `second`: its cursor, `<seq>:<index>`, is the lower. */
+const logged = (first: HistoryEvent, second: HistoryEvent): boolean => {
+  const [a, b] = [first, second].map((e) => e.cursor.split(":").map(Number));
+  return (a?.[0] ?? 0) < (b?.[0] ?? 0) || ((a?.[0] ?? 0) === (b?.[0] ?? 0) && (a?.[1] ?? 0) < (b?.[1] ?? 0));
+};
 
 /** What the ticket makes of a pair at these prices (in bps of the mark) and size, from the same `checkPair` `DealTicket` reads. */
 function check(shape: PairShape, size: string, away: [number, number]) {
@@ -141,6 +148,8 @@ describe("one-cancels-other orders against a dev node", () => {
     expect(fill).toMatchObject({ side: "buy" });
     const linked = await newest("order_cancelled", (e) => e.type === "order_cancelled" && e.order_id === sellStop);
     expect(linked).toMatchObject({ reason: "linked" });
+    // The notice names the partner from the fill that precedes its cancel, so the log must hold them in that order.
+    expect(logged(fill, linked)).toBe(true);
     expect(describeEvent(linked, () => "BTC-USD")).toBe(`Order ${sellStop} cancelled with the order paired with it`);
     // The stream reconnects after the restart and may resume past the command, so the notice is not always raised; when it is, it says what happened.
     for (const text of watching.said) expect(text).toBe(`Order ${buyStop} was executed, so the order paired with it, order ${sellStop}, has been cancelled.`);
@@ -163,9 +172,11 @@ describe("one-cancels-other orders against a dev node", () => {
   it("cancels both legs when one is cancelled from Orders, the log naming the one cancelled and its pair", async () => {
     const [take, stop] = orders();
     if (take === undefined || stop === undefined) throw new Error("the pair rests");
+    const watching = watchNotices();
     await cancelOrder(rig.store, stop.order_id);
     await wait(() => orders().length === 0, 30_000, "both legs cancelled");
-    expect(snapshot().notices.account).toBeUndefined();
+    watching.stop();
+    expect(watching.said).toEqual([]);
     expect(await newest("order_cancelled", (e) => e.type === "order_cancelled" && e.order_id === stop.order_id)).toMatchObject({ reason: "client" });
     expect(await newest("order_cancelled", (e) => e.type === "order_cancelled" && e.order_id === take.order_id)).toMatchObject({ reason: "linked" });
     expect(position()).not.toBeNull();
@@ -182,7 +193,9 @@ describe("one-cancels-other orders against a dev node", () => {
     watching.stop();
     const fill = await newest("fill", (e) => e.type === "fill" && e.order_id === take.order_id);
     expect(fill.type === "fill" ? [fill.side, fill.position, fixedFromWire(fill.price) >= fixedFromWire(take.kind.kind === "limit" ? take.kind.price : "0")] : null).toEqual(["sell", "0", true]);
-    expect(await newest("order_cancelled", (e) => e.type === "order_cancelled" && e.order_id === stop.order_id)).toMatchObject({ reason: "linked" });
+    const linked = await newest("order_cancelled", (e) => e.type === "order_cancelled" && e.order_id === stop.order_id);
+    expect(linked).toMatchObject({ reason: "linked" });
+    expect(logged(fill, linked)).toBe(true);
     for (const text of watching.said) expect(text).toBe(`Order ${take.order_id} was executed, so the order paired with it, order ${stop.order_id}, has been cancelled.`);
   }, 240_000);
 

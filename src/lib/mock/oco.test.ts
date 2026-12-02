@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { EngineEvent, OcoLeg, OcoRequest } from "../engine/types";
+import { PAIRS_PROTOCOL } from "../pair";
 import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
 import { createMockNode, type MockNode } from "./index";
 import { auth, funded, ME, order, START, types } from "./test-helpers";
@@ -28,6 +29,13 @@ function moveTo(node: MockNode, to: Fixed): EngineEvent[] {
   node.client.tick(node.client.state.now + 1_000);
   return seen;
 }
+
+describe("the version the mock states", () => {
+  it("is one from which the console offers a pair, so the mock build shows the choice", async () => {
+    const node = await funded(1_000);
+    expect(await node.client.protocolVersion()).toBeGreaterThanOrEqual(PAIRS_PROTOCOL);
+  });
+});
 
 describe("placing a pair", () => {
   it("rests both legs on one nonce, each naming the other as its link in the account read", async () => {

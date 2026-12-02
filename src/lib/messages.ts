@@ -151,7 +151,7 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "withdrawal_queued": return `Withdrawal queued: ${usd(event.amount)}`;
     case "withdrawal_queue_updated": return `Withdrawal queue updated: ${usd(event.remaining)} still to be paid`;
     case "eligibility_attested": return `Eligibility declared (${event.class.replace("_", " ")})`;
-    case "order_cancelled": return event.reason === "client" ? `Order ${event.order_id} cancelled` : event.reason === "linked" ? describeLinkedCancel(event.order_id) : `Order ${event.order_id} could not be filled and was cancelled`;
+    case "order_cancelled": return event.reason === "client" ? `Order ${event.order_id} cancelled` : event.reason === "linked" ? describeLinkedCancel(event.order_id) : event.reason === "split" ? `Order ${event.order_id} cancelled because of a share split` : `Order ${event.order_id} could not be filled and was cancelled`;
     case "order_rejected": return `Order rejected: ${describeReject(event.reason)}`;
     case "withdrawal_rejected": return `Withdrawal rejected: ${describeReject(event.reason)}`;
     case "emission_allocated": return `MONKEY earned: ${formatMonkey(BigInt(event.amount))} (reward period ${event.period})`;

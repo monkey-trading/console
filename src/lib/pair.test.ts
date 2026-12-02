@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fixedFromInt } from "./fixed";
-import { checkPair, offeredPairs, pairLegs, pairOrders, PAIRS_PROTOCOL, reachedFromBelow, type PairDraft } from "./pair";
+import { afterSend, checkPair, offeredPairs, pairLegs, pairOrders, PAIRS_PROTOCOL, reachedFromBelow, startingPairSize, type PairDraft, type PairTyped } from "./pair";
 import { btcAt, q, quotedIn } from "./ticket-fixtures";
 import type { TicketLimits } from "./tier-view";
 
@@ -12,6 +12,37 @@ const draft = (patch: Partial<PairDraft> = {}): PairDraft => ({ shape: "breakout
 const limits = (resting: number, orderLimit: number | null = 25): TicketLimits => ({ tier: 0, bestPriceBound: null, leverage: null, weekendSets: false, orderLimit, resting, levelSlots: 0 });
 const LONG = fixedFromInt(1);
 const SHORT = fixedFromInt(-1);
+
+describe("the size a pair starts at", () => {
+  it("is the whole position for an exit, cut to the size field's step, and none while no position is held", () => {
+    expect(startingPairSize(market, "exit", q("1.23456789"), ["", ""])).toBe("1.234567");
+    expect(startingPairSize(market, "exit", q("-2"), ["", ""])).toBe("2");
+    expect(startingPairSize(market, "exit", 0n, ["", ""])).toBe("");
+  });
+
+  it("is the smallest size worth the minimum at the lowest price typed for a breakout, so a sell stop below the mark is not refused at it", () => {
+    const atMark = startingPairSize(market, "breakout", 0n, ["", ""]);
+    const atLow = startingPairSize(market, "breakout", 0n, ["101000", "90000"]);
+    expect(Number(atLow)).toBeGreaterThan(Number(atMark));
+    expect(checkPair(market, { shape: "breakout", size: atLow, prices: ["101000", "90000"] }, 0n, null)?.priceProblems).toEqual([null, null]);
+    expect(startingPairSize(market, "breakout", 0n, ["abc", "0"])).toBe(atMark);
+  });
+});
+
+describe("what is typed after a pair is sent", () => {
+  const typed: PairTyped = { shape: "breakout", epoch: 3, size: "0.1", prices: ["101000", "99000"] };
+  const sent = { shape: "breakout" as const, size: "0.1", prices: ["101000", "99000"] as [string, string] };
+
+  it("clears what was sent and leaves a field the trader changed meanwhile", () => {
+    expect(afterSend(typed, sent, 3)).toEqual({ ...typed, size: null, prices: ["", ""] });
+    expect(afterSend({ ...typed, size: "0.2", prices: ["101000", "98000"] }, sent, 3)).toEqual({ ...typed, size: "0.2", prices: ["", "98000"] });
+  });
+
+  it("leaves a draft typed for another shape alone, though it holds the same text", () => {
+    const exit: PairTyped = { ...typed, shape: "exit", epoch: 4 };
+    expect(afterSend(exit, sent, 3)).toBe(exit);
+  });
+});
 
 describe("when a pair is offered", () => {
   it("is from V99, and not before it or while the version is unread", () => {
@@ -53,12 +84,12 @@ describe("a breakout", () => {
   it.each([["100000", "at the market price"], ["99000", "below it"]])("is stopped for a buy stop %s, %s, saying the price must be above", (price) => {
     const check = checkPair(market, draft({ prices: [price, "99000"] }), 0n, null);
     expect(check?.ready).toBe(false);
-    expect(check?.priceProblems).toEqual(["The buy stop price must be above the current market price of 100,000.00. A price at or below it would be executed at once and cancel the other order. Enter a higher price.", null]);
+    expect(check?.priceProblems).toEqual(["The buy stop price must be above the market price. The market price is now 100,000.00, and a price at or below it would be executed at once and cancel the other order. Enter a higher price.", null]);
   });
 
   it.each([["100000"], ["101000"]])("is stopped for a sell stop at %s, saying the price must be below", (price) => {
     const check = checkPair(market, draft({ prices: ["101000", price] }), 0n, null);
-    expect(check?.priceProblems[1]).toBe("The sell stop price must be below the current market price of 100,000.00. A price at or above it would be executed at once and cancel the other order. Enter a lower price.");
+    expect(check?.priceProblems[1]).toBe("The sell stop price must be below the market price. The market price is now 100,000.00, and a price at or above it would be executed at once and cancel the other order. Enter a lower price.");
     expect(check?.priceProblems[0]).toBeNull();
   });
 
@@ -98,7 +129,7 @@ describe("a pair of exits", () => {
   it("is ready for a short with a take profit below the market price and a stop loss above it, and stopped the other way round", () => {
     expect(checkPair(market, draft({ shape: "exit", size: "1", prices: ["90000", "110000"] }), SHORT, null)?.ready).toBe(true);
     const wrong = checkPair(market, draft({ shape: "exit", size: "1", prices: ["110000", "90000"] }), SHORT, null);
-    expect(wrong?.priceProblems).toEqual([expect.stringContaining("The take profit price must be below the current market price"), expect.stringContaining("The stop loss price must be above the current market price")]);
+    expect(wrong?.priceProblems).toEqual([expect.stringContaining("The take profit price must be below the market price."), expect.stringContaining("The stop loss price must be above the market price.")]);
   });
 
   it("is stopped for a size above the position, naming the position, and allowed at exactly the position", () => {
@@ -115,7 +146,7 @@ describe("a pair of exits", () => {
 
 describe("the working order places a pair takes", () => {
   it("are two: a pair is stopped with one place left and allowed with two, counting both legs against the tier's limit", () => {
-    expect(checkPair(market, draft(), 0n, limits(24))?.pairProblem).toBe("Working order limit reached. Volume tier 0 allows up to 25 working orders at a time, and you have 24, but a pair needs two free places. Cancel a working order to place a pair, or trade more to reach a higher tier.");
+    expect(checkPair(market, draft(), 0n, limits(24))?.pairProblem).toBe("Working order limit reached. Volume tier 0 allows up to 25 working orders at a time, and you have 24, but a pair needs two free places. Cancel working orders until two places are free, or trade more to reach a higher tier.");
     expect(checkPair(market, draft(), 0n, limits(23))?.pairProblem).toBeNull();
     expect(checkPair(market, draft(), 0n, limits(24))?.ready).toBe(false);
   });

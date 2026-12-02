@@ -92,8 +92,8 @@ function slotsOf(account: AccountModel): { resting: number; levelSlots: number }
 export function orderLimitProblem(limits: TicketLimits | null, resting: boolean, needed = 1): string | null {
   if (limits === null || !resting || limits.orderLimit === null || limits.resting + needed <= limits.orderLimit) return null;
   const counting = limits.levelSlots > 0 ? ", counting the take profit and stop loss on each position as one" : "";
-  const place = needed === 1 ? "to place a new one" : "to place a pair";
-  const remedy = limits.levelSlots > 0 ? `Cancel a working order or remove the levels from a position ${place}, or trade more to reach a higher tier.` : `Cancel a working order ${place}, or trade more to reach a higher tier.`;
+  const [what, place] = needed === 1 ? ["a working order", "to place a new one"] : ["working orders", "until two places are free"];
+  const remedy = limits.levelSlots > 0 ? `Cancel ${what} or remove the levels from a position ${place}, or trade more to reach a higher tier.` : `Cancel ${what} ${place}, or trade more to reach a higher tier.`;
   const shortBy = needed === 1 ? "" : ", but a pair needs two free places";
   return `Working order limit reached. Volume tier ${limits.tier} allows up to ${limits.orderLimit} working orders at a time, and you have ${limits.resting}${counting}${shortBy}. ${remedy}`;
 }

@@ -124,7 +124,7 @@ export function OrdersView() {
 }
 
 /** The name of an order's Cancel button: a leg of a pair cancels its partner too. */
-const cancelName = (id: number, linked: number | null) => (linked === null ? `Cancel order ${id}` : `Cancel orders ${id} and ${linked}, which are linked`);
+const cancelName = (id: number, linked: number | null) => (linked === null ? `Cancel order ${id}` : `Cancel both: orders ${id} and ${linked}, which are linked`);
 
 /** The take profit and stop loss a working order attaches when it fills, each null while it names none. */
 function levelsOf(order: RestingOrder, places: number): { takeProfit: string | null; stopLoss: string | null } {

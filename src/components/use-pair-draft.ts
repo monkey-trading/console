@@ -4,53 +4,36 @@
 
 import { useState } from "react";
 
-import { absFixed, fixedToWire, type Fixed } from "@/lib/fixed";
+import type { Fixed } from "@/lib/fixed";
 import type { MarketModel } from "@/lib/models";
-import type { PairDraft, PairShape } from "@/lib/pair";
-import { startingSize, truncateToStep } from "@/lib/ticket";
-
-/** The size a shape starts at: an exit takes the whole position, a breakout the market's smallest order. */
-export function startingPairSize(market: MarketModel, shape: PairShape, held: Fixed): string {
-  if (shape === "exit") {
-    const whole = truncateToStep(absFixed(held));
-    return whole > 0n ? fixedToWire(whole) : "";
-  }
-  return startingSize(market) ?? "";
-}
+import { afterSend, startingPairSize, type PairDraft, type PairShape, type PairTyped } from "@/lib/pair";
 
 export interface PairDraftState {
   /** Whether the ticket places a pair in place of a single order. */
   on: boolean;
   setOn: (on: boolean) => void;
   draft: PairDraft;
+  /** The shape's epoch, which a send hands back to `clearSent`. */
+  epoch: number;
   chooseShape: (shape: PairShape) => void;
   setSize: (size: string) => void;
   setPrice: (leg: 0 | 1, text: string) => void;
-  /** Clears what `sent` held, leaving what was changed while the wallet asked. */
-  clearSent: (sent: PairDraft) => void;
+  /** Clears what `sent` held, leaving what was changed while the wallet asked and anything typed for another shape. */
+  clearSent: (sent: PairDraft, epoch: number) => void;
 }
 
-/** The pair draft for `market`, whose position is `held`; the size follows the shape until the trader types one. */
+/** The pair draft for `market`, whose position is `held`; the size follows the shape and the prices until the trader types one. */
 export function usePairDraft(market: MarketModel | undefined, held: Fixed): PairDraftState {
   const [on, setOn] = useState(false);
-  const [shape, setShape] = useState<PairShape>("breakout");
-  // Null until the trader edits the field, so the size follows the market's minimum or the position as they move; "" is a field they cleared.
-  const [typedSize, setTypedSize] = useState<string | null>(null);
-  const [prices, setPrices] = useState<[string, string]>(["", ""]);
-  const size = typedSize ?? (market === undefined ? "" : startingPairSize(market, shape, held));
+  const [typed, setTyped] = useState<PairTyped>({ shape: "breakout", epoch: 0, size: null, prices: ["", ""] });
+  const size = typed.size ?? (market === undefined ? "" : startingPairSize(market, typed.shape, held, typed.prices));
   return {
     on, setOn,
-    draft: { shape, size, prices },
-    chooseShape: (next) => {
-      setShape(next);
-      setTypedSize(null);
-      setPrices(["", ""]);
-    },
-    setSize: setTypedSize,
-    setPrice: (leg, text) => setPrices((now) => (leg === 0 ? [text, now[1]] : [now[0], text])),
-    clearSent: (sent) => {
-      setTypedSize((now) => (now === sent.size ? null : now));
-      setPrices((now) => [now[0] === sent.prices[0] ? "" : now[0], now[1] === sent.prices[1] ? "" : now[1]]);
-    },
+    draft: { shape: typed.shape, size, prices: typed.prices },
+    epoch: typed.epoch,
+    chooseShape: (shape) => setTyped((now) => ({ shape, epoch: now.epoch + 1, size: null, prices: ["", ""] })),
+    setSize: (text) => setTyped((now) => ({ ...now, size: text })),
+    setPrice: (leg, text) => setTyped((now) => ({ ...now, prices: leg === 0 ? [text, now.prices[1]] : [now.prices[0], text] })),
+    clearSent: (sent, epoch) => setTyped((now) => afterSend(now, sent, epoch)),
   };
 }

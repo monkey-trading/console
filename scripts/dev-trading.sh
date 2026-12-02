@@ -144,8 +144,9 @@ if scenario == "tiers":
          "fee_discount_bps": 2000, "financing_discount_bps": 1000, "emissions_boost_bps": 2500},
     ]
 if scenario == "oco":
-    # The dev tiers with four working order places at tier 0, which three orders and a pair that needs two leave one short of.
-    cfg["genesis"]["params"]["volume_tiers"][0]["max_resting_orders"] = 4
+    # The dev tiers with four working order places at tier 0, which three orders and a pair that needs two leave one short of; a table names a limit for every tier or none, never falling.
+    for places, tier in enumerate(cfg["genesis"]["params"]["volume_tiers"], start=4):
+        tier["max_resting_orders"] = places
 if scenario == "portfolio":
     # The dev tiers with production's 5% margin floor at tier 0, under which closing one leg of a hedge can raise the initial margin past the equity.
     cfg["genesis"]["params"]["volume_tiers"][0]["margin_floor_bps"] = 500

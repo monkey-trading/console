@@ -74,7 +74,7 @@ export function DealTicket() {
   const pairDraft = usePairDraft(market, held);
   // A market order that concerns a hedge is previewed by the server at its exact size (#916); asked here, before any return, as a hook must be.
   const marketSize = market === undefined || kind !== "market" ? null : parseSize(sizeShown(typedSize, market, null, prefs.size === "last" ? (sizes[market.id] ?? null) : null));
-  const hedgeRequest = market === undefined || marketSize?.kind !== "qty" ? null : previewRequest(state, market, { side, qty: marketSize.qty, resting: false });
+  const hedgeRequest = market === undefined || pairDraft.on || marketSize?.kind !== "qty" ? null : previewRequest(state, market, { side, qty: marketSize.qty, resting: false });
   // The ticket is not asked about while it is off screen, as in a phone layout's other panes.
   const form = useRef<HTMLFormElement>(null);
   const previews = useOrderPreviews(store, hedgeRequest === null ? [] : [hedgeRequest], state.account, state.now, form);
@@ -106,6 +106,7 @@ export function DealTicket() {
   const named = levels === null || noLevels(levels.named) ? undefined : levels.named;
   const pairing = pairDraft.on && offeredPairs(state.protocolVersion);
   const pairCheck = pairing ? checkPair(market, pairDraft.draft, held, limits) : null;
+  const pairingNote = pairCheck === null ? null : triggeredNote(state.account, market.id, { side: pairCheck.legs[0].side, qty: pairCheck.qty, resting: true }, false);
   const triggered = triggeredNote(state.account, market.id, order, named !== undefined, concernsHedge(state, market.id, order));
   // A live node's quote already says whether it would decline for margin; the console's own estimate does not know its toxicity spread.
   // A size the field refuses says why, so the generic prompt would only repeat it.
@@ -140,8 +141,8 @@ export function DealTicket() {
     const orders = pairCheck === null ? null : pairOrders(pairCheck);
     if (pairCheck === null || orders === null) return;
     // Only what was sent clears: a value the trader changed while the wallet was asking stays.
-    const sent = pairDraft.draft;
-    void placePair(store, { market: market.id, qty: pairCheck.qty, orders }).then((placed) => { if (placed) pairDraft.clearSent(sent); });
+    const [sent, epoch] = [pairDraft.draft, pairDraft.epoch];
+    void placePair(store, { market: market.id, qty: pairCheck.qty, orders }).then((placed) => { if (placed) pairDraft.clearSent(sent, epoch); });
   };
   const submit = () => {
     if (pairing) return submitPair();
@@ -185,15 +186,20 @@ export function DealTicket() {
             </fieldset>
           </>
         )}
-        <div className="mt-4 grid grid-cols-2 divide-x divide-line rounded border border-edge text-center">
-          <div className="px-2 py-3"><p className="text-label text-fg-3">Bid (you sell)</p><p className={`mt-1 text-data ${side === "sell" ? "text-ember" : "text-fg-2"}`}>{show(prices.bid)}</p></div>
-          <div className="px-2 py-3"><p className="text-label text-fg-3">Offer (you buy)</p><p className={`mt-1 text-data ${side === "buy" ? "text-glow" : "text-fg-2"}`}>{show(prices.offer)}</p></div>
-          {/* The add-on comes and goes with the account's toxicity tier, so an unseen copy that carries it holds the line's wrapped height. */}
-          <p className="col-span-2 grid border-t border-line px-2 py-2 text-label text-fg-3">
-            <span className="col-start-1 row-start-1">{spreadLine(prices.spreadTenths, live, prices.toxicityBps)}</span>
-            <span aria-hidden="true" className="invisible col-start-1 row-start-1">{spreadLine(prices.spreadTenths ?? 0, live, Math.max(prices.toxicityBps, 99))}</span>
-          </p>
-        </div>
+        {pairing ? (
+          // A pair's stops trigger on the market price, not on the quote of the size a single order would be, so that is the price shown.
+          <div className="mt-4 rounded border border-edge px-2 py-3 text-center"><p className="text-label text-fg-3">Market price</p><p className="mt-1 text-data text-fg-2">{show(market.mark)}</p></div>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 divide-x divide-line rounded border border-edge text-center">
+            <div className="px-2 py-3"><p className="text-label text-fg-3">Bid (you sell)</p><p className={`mt-1 text-data ${side === "sell" ? "text-ember" : "text-fg-2"}`}>{show(prices.bid)}</p></div>
+            <div className="px-2 py-3"><p className="text-label text-fg-3">Offer (you buy)</p><p className={`mt-1 text-data ${side === "buy" ? "text-glow" : "text-fg-2"}`}>{show(prices.offer)}</p></div>
+            {/* The add-on comes and goes with the account's toxicity tier, so an unseen copy that carries it holds the line's wrapped height. */}
+            <p className="col-span-2 grid border-t border-line px-2 py-2 text-label text-fg-3">
+              <span className="col-start-1 row-start-1">{spreadLine(prices.spreadTenths, live, prices.toxicityBps)}</span>
+              <span aria-hidden="true" className="invisible col-start-1 row-start-1">{spreadLine(prices.spreadTenths ?? 0, live, Math.max(prices.toxicityBps, 99))}</span>
+            </p>
+          </div>
+        )}
         {(limits !== null || (!state.accountRead && (state.wallet !== null || !state.walletDecided))) && (
           // Held with dashes while the account is read, so the size field below does not move when the figures arrive.
           <div className="mt-2">
@@ -206,7 +212,13 @@ export function DealTicket() {
           </div>
         )}
         {pairing ? (
-          pairCheck !== null && <PairInputs market={market} draft={pairDraft.draft} check={pairCheck} onSize={pairDraft.setSize} onPrice={pairDraft.setPrice} />
+          pairCheck !== null && (
+            <>
+              <PairInputs market={market} draft={pairDraft.draft} check={pairCheck} onSize={pairDraft.setSize} onPrice={pairDraft.setPrice} />
+              {/* An exit that reduces a hedged position is executed when it triggers, whatever it does to the margin, as a single limit or stop is. */}
+              {pairDraft.draft.shape === "exit" && pairingNote !== null && <p className="mt-2 text-label leading-relaxed text-fg-3">{pairingNote}</p>}
+            </>
+          )
         ) : (
           <>
             <div className="mt-4">
@@ -251,7 +263,7 @@ export function DealTicket() {
           {!gate && listedProblems.map((p) => <p key={p}>{p}{p === NO_FUNDS && <> <FundingLink /></>}</p>)}
         </div>
       </form>
-      <MarketInfo market={market} spreadTiers={spreadTiers} ownBands={ownBands} preview={preview} side={side} price={kind === "market" ? prices.price : null} slippageBps={slippage} stress={terms?.stressLevels[market.stress] ?? null} closeoutBps={terms?.closeoutLevelBps ?? null} notice={terms === null ? null : (state.listingNotices[market.id] ?? null)} paramsNote={houseTermsNote(state)} levelDistance={offeredLevelDistance(market.view, state.protocolVersion)} />
+      <MarketInfo market={market} spreadTiers={spreadTiers} ownBands={ownBands} preview={preview} side={side} price={kind === "market" ? prices.price : null} slippageBps={slippage} stress={terms?.stressLevels[market.stress] ?? null} closeoutBps={terms?.closeoutLevelBps ?? null} notice={terms === null ? null : (state.listingNotices[market.id] ?? null)} paramsNote={houseTermsNote(state)} levelDistance={offeredLevelDistance(market.view, state.protocolVersion)} forOrder={!pairing} />
     </>
   );
 }

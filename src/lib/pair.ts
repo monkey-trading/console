@@ -9,11 +9,11 @@
  */
 
 import type { Side } from "./engine/types";
-import { absFixed, fixedFromWire, formatFixedPlaces, mulFixed, parseFixed, type Fixed } from "./fixed";
+import { absFixed, fixedFromWire, fixedToWire, formatFixedPlaces, mulFixed, parseFixed, type Fixed } from "./fixed";
 import type { MarketModel } from "./models";
 import { growthOf } from "./pricing";
 import { formatMark } from "./price-format";
-import { belowMinimum, NO_SIZE, parseSize, usdConverter } from "./ticket";
+import { belowMinimum, NO_SIZE, parseSize, startingSize, truncateToStep, usdConverter } from "./ticket";
 import { orderLimitProblem, type TicketLimits } from "./tier-view";
 
 /** The protocol version from which two orders may be placed as a pair (V99). */
@@ -48,6 +48,34 @@ export function reachedFromBelow(leg: PairLeg): boolean {
   return (leg.kind === "stop") === (leg.side === "buy");
 }
 
+/**
+ * The size a pair starts at until the trader types one: an exit takes the whole position, and a breakout the smallest size worth the market's
+ * minimum at its lowest leg price typed so far (or at the mark), so a sell stop below the mark is not refused at the size it starts with.
+ */
+export function startingPairSize(market: MarketModel, shape: PairShape, held: Fixed, prices: readonly [string, string]): string {
+  if (shape === "exit") {
+    const whole = truncateToStep(absFixed(held));
+    return whole > 0n ? fixedToWire(whole) : "";
+  }
+  const typed = prices.flatMap((text) => { const price = parseFixed(text); return price !== null && price > 0n ? [price] : []; });
+  const lowest = typed.length === 0 ? null : typed.reduce((low, price) => (price < low ? price : low));
+  return startingSize(market, lowest) ?? "";
+}
+
+/** What the ticket holds of a pair being typed: `epoch` counts the shape's changes, `size` is null until the trader types one. */
+export interface PairTyped {
+  shape: PairShape;
+  epoch: number;
+  size: string | null;
+  prices: [string, string];
+}
+
+/** What is typed once the request sent for `sent` in shape epoch `epoch` has been placed: only what it sent clears, and nothing typed for another shape. */
+export function afterSend(now: PairTyped, sent: PairDraft, epoch: number): PairTyped {
+  if (now.epoch !== epoch) return now;
+  return { ...now, size: now.size === sent.size ? null : now.size, prices: [now.prices[0] === sent.prices[0] ? "" : now.prices[0], now.prices[1] === sent.prices[1] ? "" : now.prices[1]] };
+}
+
 /** What the trader has typed: the size, and each leg's price in leg order. */
 export interface PairDraft {
   shape: PairShape;
@@ -79,16 +107,17 @@ export function pairOrders(check: PairCheck): [PairOrder, PairOrder] | null {
 }
 
 /** The prompt under an empty price field. */
-export const enterPrice = (leg: PairLeg) => `Enter the ${leg.name.toLowerCase()} price.`;
+const enterPrice = (leg: PairLeg) => `Enter the ${leg.name.toLowerCase()} price.`;
 
 /** The refusal of a price on the wrong side of the market price: what is wrong, why, and what to do. */
-export function wrongSide(leg: PairLeg, mark: Fixed, places: number): string {
+function wrongSide(leg: PairLeg, mark: Fixed, places: number): string {
   const above = reachedFromBelow(leg);
-  return `The ${leg.name.toLowerCase()} price must be ${above ? "above" : "below"} the current market price of ${formatMark(mark, places)}. A price at or ${above ? "below" : "above"} it would be executed at once and cancel the other order. Enter a ${above ? "higher" : "lower"} price.`;
+  // The first sentence names no price, so it alone is read out as the market moves.
+  return `The ${leg.name.toLowerCase()} price must be ${above ? "above" : "below"} the market price. The market price is now ${formatMark(mark, places)}, and a price at or ${above ? "below" : "above"} it would be executed at once and cancel the other order. Enter a ${above ? "higher" : "lower"} price.`;
 }
 
 /** The refusal of an exit larger than the position it reduces. */
-export function pastPosition(market: MarketModel, held: Fixed): string {
+function pastPosition(market: MarketModel, held: Fixed): string {
   return `The size is larger than your ${market.symbol} position of ${formatFixedPlaces(absFixed(held), 6)} contracts. An exit order cannot be larger than the position. Enter a smaller size.`;
 }
 
@@ -105,6 +134,7 @@ export function checkPair(market: MarketModel, draft: PairDraft, held: Fixed, li
   if (size.kind === "refused") sizeProblems.push(size.message);
   else if (qty === 0n) sizeProblems.push(NO_SIZE);
   else if (draft.shape === "exit" && qty > absFixed(held)) sizeProblems.push(pastPosition(market, held));
+  // `legs` and `draft.prices` are pairs, so each map below gives a pair.
   const parsed = draft.prices.map((text) => parseFixed(text)) as [Fixed | null, Fixed | null];
   const prices = parsed.map((price) => (price !== null && price > 0n ? price : null)) as [Fixed | null, Fixed | null];
   const priceProblems = legs.map((leg, n): string | null => {

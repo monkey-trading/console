@@ -74,7 +74,7 @@ describe("a refused pair", () => {
     const { client, store } = await setup([]);
     client.answer = () => ({ seq: 5, events: [refused(posted(client)[0]?.legs[1].client_id ?? 0, { kind: "tier_order_limit", tier: 0, max: 25 })] });
     expect(await placePair(store, PAIR)).toBe(false);
-    expect(store.getSnapshot().notices.ticket).toMatchObject({ tone: "error", text: "Working order limit reached. A pair needs two free working order places, and volume tier 0 allows up to 25 working orders at a time. Cancel a working order to place a pair, or trade more to reach a higher tier." });
+    expect(store.getSnapshot().notices.ticket).toMatchObject({ tone: "error", text: "Working order limit reached. A pair needs two free working order places, and volume tier 0 allows up to 25 working orders at a time. Cancel working orders until two places are free, or trade more to reach a higher tier." });
   });
 
   it("names the order another refusal concerns, from the client id the node gives it", async () => {

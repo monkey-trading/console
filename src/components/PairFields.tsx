@@ -7,7 +7,7 @@ import { useId } from "react";
 import { formatFixedPlaces } from "@/lib/fixed";
 import type { MarketModel } from "@/lib/models";
 import type { PairCheck, PairDraft, PairShape } from "@/lib/pair";
-import { BREAKOUT_NOTE, EXIT_NOTE, NO_POSITION_NOTE } from "@/lib/pair-words";
+import { BREAKOUT_NOTE, EXIT_NOTE, NO_POSITION_NOTE, PAIR_STOP_NOTE } from "@/lib/pair-words";
 import { contractUnit } from "@/lib/ticket";
 
 import { AMOUNT_INPUT } from "./amount-input";
@@ -69,7 +69,10 @@ export function PairInputs({ market, draft, check, onSize, onPrice }: { market: 
           1 contract = 1 {contractUnit(market)} · Each order is for this size
         </p>
       </div>
-      <div id={`${id}-problems`} aria-live="polite" className="space-y-1 text-label leading-relaxed text-ember">
+      <p className="mt-2 text-label leading-relaxed text-fg-3">{PAIR_STOP_NOTE}</p>
+      {/* Only each problem's first sentence is read out as the market moves, since the rest names the market price. */}
+      <p role="status" className="sr-only">{[...check.sizeProblems, ...check.priceProblems].flatMap((p) => (p === null ? [] : [p.split(/(?<=\.)\s/)[0] ?? p])).join(" ")}</p>
+      <div id={`${id}-problems`} className="space-y-1 text-label leading-relaxed text-ember">
         {check.sizeProblems.map((p) => <p key={p} className={`mt-1 ${draft.size.trim() === "" ? "text-fg-3" : ""}`}>{p}</p>)}
         {LEGS.map((n) => {
           const problem = check.priceProblems[n];

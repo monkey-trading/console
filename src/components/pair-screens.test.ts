@@ -48,14 +48,14 @@ describe("the pair's shapes", () => {
     const html = shapes("breakout", 0n);
     expect(html).toMatch(/<div role="radiogroup" aria-label="Type of pair"/);
     expect(html).toMatch(/<input type="radio"[^>]* checked=""[^>]*\/>Breakout<\/label>/);
-    expect(html).toContain("A buy stop above the market price and a sell stop below it. Whichever is reached first opens a position, and the other order is cancelled.");
+    expect(html).toContain("A breakout places a buy stop above the market price and a sell stop below it. Whichever is reached first is executed, and the other order is cancelled.");
     expect(html).not.toContain("Your BTC-USD position");
   });
 
   it("name the exit, say what it places and the position it reduces", () => {
     const html = shapes("exit", fixedFromInt(-2));
     expect(html).toMatch(/<input type="radio"[^>]* checked=""[^>]*\/>Exit<\/label>/);
-    expect(html).toContain("A take profit and a stop loss for your open position.");
+    expect(html).toContain("An exit places a take profit and a stop loss for your open position.");
     expect(html).toContain("Your BTC-USD position is short 2.000000 contracts.");
   });
 
@@ -90,10 +90,15 @@ describe("the pair's fields", () => {
 
   it("say what stops a price under the fields, marking its field invalid, and prompt for an empty one without", () => {
     const html = fields(draft({ prices: ["99000", ""] }));
-    expect(html).toContain("The buy stop price must be above the current market price of 100,000.00.");
+    expect(html).toContain("The buy stop price must be above the market price. The market price is now 100,000.00,");
     expect(html).toContain("Enter the sell stop price.");
     expect(html.match(/aria-invalid="true"/g)).toHaveLength(1);
     expect(html).toMatch(/<p class="mt-1 text-fg-3">Enter the sell stop price\.<\/p>/);
+  });
+
+  it("read out only each problem's first sentence, which names no price, as the market moves", () => {
+    const status = fields(draft({ prices: ["99000", ""] })).match(/<p role="status" class="sr-only">(.*?)<\/p>/)?.[1];
+    expect(status).toBe("The buy stop price must be above the market price. Enter the sell stop price.");
   });
 
   it("say what stops the size", () => {
@@ -113,8 +118,8 @@ describe("working orders that are a pair", () => {
   it("are listed with the other leg named, each leg's Cancel saying that both go", () => {
     expect(rows[0]).toEqual(["7", "BTC-USD", "Buy", "stop", "Linked with order 8", "0.100000", "101,000.00", "—", "—", "Cancel both"]);
     expect(rows[1]).toEqual(["8", "BTC-USD", "Sell", "stop", "Linked with order 7", "0.100000", "99,000.00", "—", "—", "Cancel both"]);
-    expect(html).toContain('aria-label="Cancel orders 7 and 8, which are linked"');
-    expect(html).toContain('aria-label="Cancel orders 8 and 7, which are linked"');
+    expect(html).toContain('aria-label="Cancel both: orders 7 and 8, which are linked"');
+    expect(html).toContain('aria-label="Cancel both: orders 8 and 7, which are linked"');
   });
 
   it("leave an order that is not a pair as it was, with a plain Cancel", () => {
@@ -125,5 +130,19 @@ describe("working orders that are a pair", () => {
   it("show the link on the card, below the table's width, and count both legs in Cancel all", () => {
     expect(html).toContain("Linked with order 8");
     expect(html).toContain("Cancel all (3)");
+  });
+});
+
+describe("market info beside a pair", () => {
+  it("leaves out the figures of a single order, which a pair does not send, and keeps the market's own", async () => {
+    const { MarketInfo } = await import("./MarketInfo");
+    const { previewTicket } = await import("@/lib/ticket");
+    const preview = previewTicket({ market, side: "buy", qty: fixedFromInt(1), slippageBps: 25, resting: false, triggerPrice: null, account: null, houseNav: fixedFromInt(20_000_000) });
+    const info = (forOrder: boolean) => render(createElement(MarketInfo, { market, spreadTiers: market.view.spread_tiers, ownBands: false, preview, side: "buy", price: fixedFromInt(100_000), slippageBps: 25, stress: null, closeoutBps: null, notice: null, paramsNote: null, levelDistance: null, forOrder }));
+    for (const label of ["Required margin", "Quoted price", "Worst price allowed", "Margin use after order", "Share of the exposure limit"]) {
+      expect(info(true)).toContain(label);
+      expect(info(false)).not.toContain(label);
+    }
+    expect(info(false)).toContain("Market hours");
   });
 });

@@ -1,6 +1,6 @@
 /** What the account notice says of a stream message: what happened to the account that no control the trader pressed can say. */
 
-import type { MarketId, StreamMessage } from "../engine/types";
+import type { EngineEvent, MarketId, StreamMessage } from "../engine/types";
 import type { HouseParams } from "../house";
 import type { Notice } from "./state";
 import { guaranteedClosedSentence } from "../guaranteed-words";
@@ -38,8 +38,12 @@ export function accountNotice(message: StreamMessage, viewer: string | undefined
   });
   if (reached.length > 0) return { text: `${reached.join(" ")} The details are shown in History.`, tone: "info" };
   const paired = pairedCancels(message, viewer);
-  const cancelled = message.events.flatMap((event, at) => (event.type === "order_cancelled" && event.reason !== "client" && event.reason !== "linked" && !paired.consumed.has(at) && isMine(event, viewer) ? [event.order_id] : []));
-  const plain = cancelled.length === 0 ? [] : [`${cancelled.length === 1 ? `Order ${cancelled[0]}` : `Orders ${cancelled.join(", ")}`} could not be filled, so ${cancelled.length === 1 ? "it has" : "they have"} been cancelled.`];
+  const open = (reasons: readonly string[]) => message.events.flatMap((event, at) => (event.type === "order_cancelled" && reasons.includes(event.reason) && !paired.consumed.has(at) && isMine(event, viewer) ? [event.order_id] : []));
+  const [cancelled, split] = [open(["unfillable"]), open(["split"])];
+  const plain = [
+    ...(cancelled.length === 0 ? [] : [`${cancelled.length === 1 ? `Order ${cancelled[0]}` : `Orders ${cancelled.join(", ")}`} could not be filled, so ${cancelled.length === 1 ? "it has" : "they have"} been cancelled.`]),
+    ...(split.length === 0 ? [] : [`${split.length === 1 ? `Order ${split[0]} was` : `Orders ${split.join(", ")} were`} cancelled because of a share split.`]),
+  ];
   const sentences = [...plain, ...paired.sentences.map((s) => s.text)];
   if (sentences.length === 0) return null;
   // A pair that lost an order to a fill is a status, as a level that closed a position is; any order the market could not fill makes the whole notice a failure.
@@ -58,10 +62,13 @@ function pairedCancels(message: StreamMessage, viewer: string | undefined): { se
   const consumed = new Set<number>();
   const sentences = message.events.flatMap<Statement>((event, at) => {
     if (event.type !== "order_cancelled" || event.reason !== "linked" || !isMine(event, viewer)) return [];
-    // The partner's event is the nearest fill or cancel before this one; other events a fill brings may lie between.
-    const before = message.events.slice(0, at);
-    const partner = before.findLastIndex((e) => e.type === "fill" || e.type === "order_cancelled");
-    const cause = before[partner];
+    // The partner's event is a fill or a cancel of the order whose id is next to this one (a pair's two orders are numbered together), nearest
+    // before this one, else after it: a split lists its cancels in order id order, so a lower leg's linked cancel comes before its partner's.
+    const next = (e: EngineEvent) => (e.type === "fill" || (e.type === "order_cancelled" && e.reason !== "linked")) && Math.abs(e.order_id - event.order_id) === 1 && isMine(e, viewer);
+    const earlier = message.events.slice(0, at).findLastIndex(next);
+    const later = message.events.slice(at + 1).findIndex(next);
+    const partner = earlier !== -1 ? earlier : later === -1 ? -1 : at + 1 + later;
+    const cause = message.events[partner];
     if (cause?.type === "fill") return [{ text: pairFilledSentence(cause.order_id, event.order_id), tone: "info" as const }];
     if (cause?.type !== "order_cancelled") return [{ text: pairLeftSentence(event.order_id), tone: "error" as const }];
     consumed.add(partner);
