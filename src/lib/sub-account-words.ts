@@ -1,14 +1,15 @@
 /** What the node's refusals of opening a sub-account and of moving cash between accounts say, in the console's words. */
 
 import type { Reject } from "./engine/types";
-
-function never(value: never): never {
-  throw new Error(`Unhandled sub-account refusal: ${JSON.stringify(value)}`);
-}
 import { SUB_ACCOUNT_WITHDRAW_NOTE, SUB_ACCOUNTS_UNAVAILABLE, subAccountName } from "./sub-accounts";
 
 /** The refusals only the sub-account requests raise. */
 export type SubAccountReject = Extract<Reject, { kind: "sub_account_index" | "too_many_sub_accounts" | "not_credited" | "sub_account_refused" | "sub_accounts_unavailable" | "below_minimum_transfer" | "transfer_target" }>;
+
+/** Fails on a refusal the switch above does not word, so a new one cannot go unsaid. */
+function never(value: never): never {
+  throw new Error(`Unhandled sub-account refusal: ${JSON.stringify(value)}`);
+}
 
 /** One sentence for a refusal of a sub-account request. */
 export function describeSubAccountReject(reject: SubAccountReject): string {

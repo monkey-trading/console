@@ -41,6 +41,8 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
   const mark = store.quiet.mark();
   const keyAtRead = store.sessionKey;
   const acting = actingAddress(store.getSnapshot()) ?? wallet.address;
+  // The account the reads in flight are for: an answer or a failure for another is dropped.
+  let target = acting;
   const key = uncreditedKey(acting);
   const emptyHistory = emptyHistoryKey(acting);
   try {
@@ -58,13 +60,14 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     const mainAccount = main === null ? null : decodeAccount(main);
     const account = settled === null ? mainAccount : view === null ? null : decodeAccount(view);
     const readFor = settled ?? wallet.address;
+    target = readFor;
     if (account === null) quiet?.rest(uncreditedKey(readFor), NOT_CREDITED_MS, mark);
     // The wallet or the selection may have changed while the reads ran: an answer for another account is dropped.
     if (store.getSnapshot().wallet?.address !== wallet.address || actingAddress(store.getSnapshot()) !== acting) return;
     commitSettled(store, wallet.address, decided, owned);
     // A selection restored from the browser changes the account as a choice does: what was read for the other is dropped first.
     if (settled !== store.getSnapshot().subAccounts.acting) applyActing(store, settled);
-    store.patch({ subAccounts: { acting: settled, owned, read: true }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
+    store.patch({ subAccounts: { acting: settled, owned, read: decided.restorable || store.getSnapshot().subAccounts.read }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
     decideSetup(store, keyAtRead);
     if (withHistory || (store.getSnapshot().history.length === 0 && quiet?.resting(emptyHistory) !== true)) {
       const read = await client.history(readFor, { limit: 100 }).catch((error: unknown) => {
@@ -76,10 +79,12 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
         if (read.events.length === 0) quiet?.rest(emptyHistoryKey(readFor), UNTIL_EVENT, mark);
       }
     }
-    store.clearNotice("accountRead");
+    if (store.getSnapshot().wallet?.address === wallet.address && actingAddress(store.getSnapshot()) === readFor) store.clearNotice("accountRead");
   } catch (error) {
     // Lost trust is reported once by the attestation check itself; the account read that waited on the same check stays silent.
     if (error instanceof UntrustedError || store.noteAccess(error)) return;
+    // A failure of a read for an account the trader has left says nothing on the account in use now.
+    if (store.getSnapshot().wallet?.address !== wallet.address || actingAddress(store.getSnapshot()) !== target) return;
     // Said where the account's figures would be; the next read, on the stream's next event, tries again. A failure that repeats keeps the one message.
     const message = `Your account could not be loaded. ${asSentence(error instanceof Error ? error.message : "the server did not respond")} The app will try again automatically.`;
     if (store.getSnapshot().notices.accountRead?.text !== message) store.notify("accountRead", message);

@@ -56,8 +56,9 @@ export async function sessionSigned(
     // An undeclared wallet starts with the popup. A declared one is asked for the signature itself, and presses again.
     if (store.getSnapshot().eligibility === null) openSetup(store);
     else if (await authorizeBrowser(store, surface)) {
-      const name = store.getSnapshot().subAccounts.acting === null ? null : accountNameOf(store.getSnapshot(), account);
-      store.notify(surface, `This browser is now authorized to trade${name === null ? "" : ` on ${name}`}. Please submit your request again.`, "info");
+      // Named for the account the login was for, and said only while that account is in use.
+      const name = account.toLowerCase() === wallet.address.toLowerCase() ? null : accountNameOf(store.getSnapshot(), account);
+      notifyFor(store, account, surface, `This browser is now authorized to trade${name === null ? "" : ` on ${name}`}. Please submit your request again.`, "info");
     }
     return { ok: false };
   }

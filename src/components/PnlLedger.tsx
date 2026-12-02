@@ -9,7 +9,7 @@ import { formatMonkeyFigure } from "@/lib/format";
 import { allocationsShort, atBound, completeFrom, rowsRemain } from "@/lib/ledger";
 import { ACCRUES, COLUMN_NOTE, ledgerHeader, POOLED, startNote } from "@/lib/ledger-cell";
 import { viewOf } from "@/lib/ledger-share";
-import { actingAddress } from "@/lib/sub-accounts";
+import { actingAddress, poolsMonkey } from "@/lib/sub-accounts";
 import { emptySince } from "@/lib/store/history-begins";
 import type { ConsoleStore } from "@/lib/store/store";
 
@@ -41,7 +41,7 @@ export function PnlLedger() {
   })), [markets]);
   const { begins } = ledger;
   // From V98 a wallet's accounts share one MONKEY result, so a wallet with sub-accounts is told no share for each loss.
-  const pooled = useSyncExternalStore(subscribe, () => store.getSnapshot().subAccounts.owned.length > 0, () => false);
+  const pooled = useSyncExternalStore(subscribe, () => poolsMonkey(store.getSnapshot()), () => false);
   const view = useMemo(() => viewOf(ledger.data, ledger.schedule, pooled), [ledger.data, ledger.schedule, pooled]);
 
   if (address === "") return <p className="px-4 py-6 text-caption text-fg-3">Connect a wallet to view your realised profit and loss.</p>;

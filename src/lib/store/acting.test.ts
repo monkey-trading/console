@@ -175,7 +175,7 @@ describe("the remembered selection", () => {
     expect(again.store.getSnapshot().subAccounts.acting).toBeNull();
   });
 
-  it("is kept when a node move starts a new page's store: the accounts are the same ones", async () => {
+  it("is restored by a page load that reads the same wallet again", async () => {
     const first = await rig();
     chooseAccount(first.store, sub(1));
     const again = await open(first.node, first.storage);

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { accountNameOf, actingAddress, actingName, isActing, MAIN_NAME, offersSubAccounts, ownedAddresses, subAccountName, type SubAccountsState } from "./sub-accounts";
+import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, ownedAddresses, poolsMonkey, subAccountName, type SubAccountsState } from "./sub-accounts";
 
 const WALLET = { address: "0xAbC0000000000000000000000000000000000001" };
 const SUB0 = "0x0000000000000000000000000000000000000011";
@@ -31,12 +31,6 @@ describe("the account in use", () => {
     expect(actingAddress(state(SUB0, null))).toBeNull();
   });
 
-  it("has a name, the main account's when nothing else is selected", () => {
-    expect(actingName(state(null))).toBe("Main account");
-    expect(actingName(state(SUB9))).toBe("Sub-account 10");
-    expect(actingName(state(null, null))).toBe("Main account");
-  });
-
   it("is told apart from the other accounts by address, whatever its case", () => {
     expect(isActing(state(SUB0), SUB0.toUpperCase().replace("0X", "0x"))).toBe(true);
     expect(isActing(state(SUB0), WALLET.address)).toBe(false);
@@ -46,6 +40,15 @@ describe("the account in use", () => {
   it("lists every account of the wallet, the main account first, in lower case", () => {
     expect(ownedAddresses(state(null))).toEqual([WALLET.address.toLowerCase(), SUB0, SUB9]);
     expect(ownedAddresses(state(null, null))).toEqual([]);
+  });
+});
+
+describe("poolsMonkey", () => {
+  it("is true only from V98 and only once the wallet owns a sub-account: before V98 each account earns its own MONKEY", () => {
+    const own = { acting: null, owned, read: true } satisfies SubAccountsState;
+    const none = { acting: null, owned: [], read: true } satisfies SubAccountsState;
+    expect([97, 98, null].map((protocolVersion) => poolsMonkey({ protocolVersion, subAccounts: own }))).toEqual([false, true, false]);
+    expect(poolsMonkey({ protocolVersion: 98, subAccounts: none })).toBe(false);
   });
 });
 

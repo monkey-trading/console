@@ -103,7 +103,7 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
     if (!result.events.some((e) => e.type === "session_key_registered")) throw new Error("The server did not authorize this browser to trade.");
     if (sub) {
       store.subKeys.install(account, key, sessionExpiresAt);
-      store.patch({ sessionRefusal: null });
+      if (isActing(store.getSnapshot(), account)) store.patch({ sessionRefusal: null });
     } else installKey(store, key, sessionExpiresAt);
     if (store.deps.persistence !== undefined) saveSessionKey(store.deps.persistence, keyScope(store, wallet, account), key, sessionExpiresAt);
     return true;

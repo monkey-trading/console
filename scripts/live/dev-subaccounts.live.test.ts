@@ -54,6 +54,18 @@ const open = async (index: number): Promise<EngineEvent> => {
 const transfer = async (from: string, to: string, amount: string): Promise<EngineEvent[]> =>
   (await client().subAccounts.transfer({ account: from, to, amount, auth: await auth(from, (t) => transferTypedData(domain(), from, to, amount, t), `transfer ${amount} USDC`) })).events;
 
+/** The node's account read, asked again after a pause when the node's request rate for a fresh account says wait. */
+async function accountOf(account: string) {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await client().account(account);
+    } catch (error) {
+      if (tries >= 5 || !(error instanceof Error && error.message.includes("HTTP 429"))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+    }
+  }
+}
+
 const position = (market = BTC) => snapshot().account?.positions.find((p) => p.market === market) ?? null;
 const orderFor = (qty: bigint, market = BTC) => ({ market, side: "buy" as const, qty, reduceOnly: false, kind: { kind: "market" as const, quoted: ticketFor(rig.store, market, "buy", qty).prices.price ?? 0n, slippageBps: SLIPPAGE_BPS } });
 
@@ -97,9 +109,9 @@ describe("sub-accounts against a dev node", () => {
     expect(await transfer(ACCOUNT, derived(0), "70000")).toMatchObject([{ type: "transfer_rejected", reason: { kind: "insufficient_funds", available: "60000" } }]);
     expect((await transfer(ACCOUNT, derived(0), "20000")).map((e) => e.type)).toEqual(["funds_transferred", "funds_received"]);
     expect((await transfer(ACCOUNT, derived(1), "10000")).map((e) => e.type)).toEqual(["funds_transferred", "funds_received"]);
-    expect((await client().account(derived(0))).balance).toBe("20000");
-    expect((await client().account(derived(1))).balance).toBe("10000");
-    expect((await client().account(derived(0))).sub_account_of).toEqual({ owner: ACCOUNT, index: 0 });
+    expect((await accountOf(derived(0))).balance).toBe("20000");
+    expect((await accountOf(derived(1))).balance).toBe("10000");
+    expect((await accountOf(derived(0))).sub_account_of).toEqual({ owner: ACCOUNT, index: 0 });
   });
 
   it("acts for the first sub-account: its figures, the owner's declaration, and a node that refuses its withdrawal before the log", async () => {
@@ -125,8 +137,8 @@ describe("sub-accounts against a dev node", () => {
     await quoted();
     expect(await placeOrder(rig.store, orderFor(qty))).toBe(true);
     await wait(() => position() !== null, 30_000, "the sub-account's position");
-    expect((await client().account(derived(0))).positions[String(BTC)]).toBeDefined();
-    expect((await client().account(ACCOUNT)).positions).toEqual({});
+    expect((await accountOf(derived(0))).positions[String(BTC)]).toBeDefined();
+    expect((await accountOf(ACCOUNT)).positions).toEqual({});
   });
 
   it("acts for the second sub-account with a position of its own: one signature for it, in another market, the first's untouched", async () => {
@@ -140,9 +152,10 @@ describe("sub-accounts against a dev node", () => {
     await quoted(ETH);
     expect(await placeOrder(rig.store, orderFor(qty, ETH))).toBe(true);
     await wait(() => position(ETH) !== null, 30_000, "Sub-account 2's position");
-    expect(Object.keys((await client().account(derived(1))).positions)).toEqual([String(ETH)]);
-    expect(Object.keys((await client().account(derived(0))).positions)).toEqual([String(BTC)]);
-    expect((await client().account(ACCOUNT)).positions).toEqual({});
+    await new Promise((resolve) => setTimeout(resolve, 2_000)); // the node's request rate for a fresh account
+    expect(Object.keys((await accountOf(derived(1))).positions)).toEqual([String(ETH)]);
+    expect(Object.keys((await accountOf(derived(0))).positions)).toEqual([String(BTC)]);
+    expect((await accountOf(ACCOUNT)).positions).toEqual({});
   });
 
   it("trades the main account with its own key, with no new signature", async () => {
@@ -152,7 +165,7 @@ describe("sub-accounts against a dev node", () => {
     const qty = sizeFor(marketOf(rig.store, BTC), 1_000);
     expect(await placeOrder(rig.store, orderFor(qty))).toBe(true);
     await wait(() => position() !== null, 30_000, "the main account's position");
-    expect((await client().account(derived(0))).positions[String(BTC)]).toBeDefined();
+    expect((await accountOf(derived(0))).positions[String(BTC)]).toBeDefined();
   });
 
   it("notices a close-out of the sub-account while the main account is in use, naming it", async () => {
@@ -167,11 +180,11 @@ describe("sub-accounts against a dev node", () => {
     await restartNode({ [BTC]: mark - mark / 10n });
     await wait(() => snapshot().notices.account?.text.startsWith("In Sub-account 1: Your positions were closed out because your equity fell below the close-out level") === true, 120_000, "the close-out notice");
     // Sub-account 1 alone: the second sub-account and the main account keep their cash and positions.
-    expect(Object.keys((await client().account(derived(0))).positions)).toEqual([]);
-    const second = await client().account(derived(1));
+    expect(Object.keys((await accountOf(derived(0))).positions)).toEqual([]);
+    const second = await accountOf(derived(1));
     expect(Object.keys(second.positions)).toEqual([String(ETH)]);
     expect(Number(second.balance)).toBeGreaterThan(9_000);
-    const main = await client().account(ACCOUNT);
+    const main = await accountOf(ACCOUNT);
     expect(Object.keys(main.positions)).toEqual([String(BTC)]);
     expect(Number(main.balance)).toBeGreaterThan(29_000);
     expect(snapshot().subAccounts.acting).toBeNull();

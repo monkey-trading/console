@@ -30,25 +30,34 @@ export function subAccountFields(state: MockState, address: string): Pick<Accoun
   return owned.length === 0 ? {} : { sub_accounts: owned.map((a) => ({ index: a.index, account: a.account })) };
 }
 
-/** Refuses a request signed with a session key, as the engine's scope check does, naming it in the log. */
+/**
+ * Refuses a request a session key signed before anything is spent, as the node's admission does: these routes take the owner's own key
+ * alone. The mock tells the signer by the nonce, so a nonce that is not the account's next and is a registered key's next is a key's.
+ */
+function refuseSessionSigner(state: MockState, req: { account: string; auth?: { nonce: number } | undefined }): void {
+  const keys = state.sessionKeys.get(req.account.toLowerCase());
+  const own = state.account(req.account).nextNonce;
+  if (req.auth !== undefined && req.auth.nonce !== own && keys !== undefined && [...keys.keys()].some((key) => state.sessionKeyNonces.get(key) === req.auth?.nonce)) throw new EngineError(401, "invalid signature", { kind: "invalid_signature" });
+}
+
+/** Sequences one command with the event that records its outcome, whether it was taken or refused in the log. */
 function logged(state: MockState, cmd: "access_open_sub_account" | "access_transfer_funds", event: EngineEvent): ActionResult {
   return { seq: state.emit({ type: cmd }, [event]).seq, events: [event] };
 }
 
 /**
  * Opens the owner's sub-account at the next index.
- * Error cases (as HTTP errors): the region is refused (403), the signature fields are wrong (see `identifySigner`), or a sub-account asks (403), which the node answers before the log.
- * Refusals in the log: a session key signed it, ten opened, another index than the next.
+ * Error cases (as HTTP errors): the region is refused (403), the signature fields are wrong (see `identifySigner`), a sub-account asks (403), or a session key signed it (401), which the node answers before the log.
+ * Refusals in the log: an owner that has not declared, ten opened, another index than the next.
  */
 export function openSubAccount(state: MockState, req: OpenSubAccountRequest): ActionResult {
   checkAccess(state);
   // The node answers a sub-account's opening before the log, so it spends no nonce.
   if (state.subAccounts.links.has(req.account.toLowerCase())) throw new EngineError(403, "a sub-account cannot open sub-accounts");
+  refuseSessionSigner(state, req);
   const owner = state.account(req.account);
-  const signer = identifySigner(state, req.account, owner, req.auth);
+  identifySigner(state, req.account, owner, req.auth);
   const refuse = (reason: Reject) => logged(state, "access_open_sub_account", { type: "sub_account_rejected", account: req.account, index: req.index, reason });
-  // The node admits these routes to the owner's own key alone: a session key's signature is answered 401, never logged.
-  if (signer.kind === "session") throw new EngineError(401, "invalid signature", { kind: "invalid_signature" });
   if (owner.eligibility === null) return refuse({ kind: "access", reason: "eligibility_required" });
   const opened = state.subAccounts.of(req.account).length;
   if (opened >= MAX_SUB_ACCOUNTS) return refuse({ kind: "too_many_sub_accounts", max: MAX_SUB_ACCOUNTS });
@@ -69,16 +78,16 @@ export function openSubAccount(state: MockState, req: OpenSubAccountRequest): Ac
 /**
  * Moves cash between two accounts of one owner, signed by the owner's wallet on the source's nonce.
  * Error cases (as HTTP errors): as `openSubAccount`, and a destination that is the source or another owner's account (400), which the node answers before the log.
- * Refusals in the log: a session key signed it, an amount that is not a valid amount, under 1 USDC, or over what the source may withdraw.
+ * Refusals in the log: an amount that is not a valid amount, under 1 USDC, or over what the source may withdraw.
  */
 export function transferFunds(state: MockState, req: TransferRequest): ActionResult {
   checkAccess(state);
   // The node answers a wrong destination before the log, so it spends no nonce.
   if (req.to.toLowerCase() === req.account.toLowerCase() || state.subAccounts.standing(req.to) !== state.subAccounts.standing(req.account)) throw new EngineError(400, "a transfer moves cash between two accounts of one owner");
+  refuseSessionSigner(state, req);
   const source = state.account(req.account);
-  const signer = identifySigner(state, req.account, source, req.auth);
+  identifySigner(state, req.account, source, req.auth);
   const refuse = (reason: Reject) => logged(state, "access_transfer_funds", { type: "transfer_rejected", account: req.account, to: req.to, amount: req.amount, reason });
-  if (signer.kind === "session") throw new EngineError(401, "invalid signature", { kind: "invalid_signature" });
   const amount = parseFixed(req.amount);
   if (amount === null || amount <= 0n) return refuse({ kind: "invalid_amount" });
   if (amount < MIN_TRANSFER) return refuse({ kind: "below_minimum_transfer", minimum: "1" });

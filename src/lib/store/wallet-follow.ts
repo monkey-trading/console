@@ -6,6 +6,7 @@
  */
 
 import type { Wallet } from "../engine/wallet";
+import { forgetAccounts } from "./acting";
 import type { ConsoleStore } from "./store";
 import { walletLeft } from "./wallet-session";
 
@@ -29,7 +30,8 @@ export function followWallet(store: ConsoleStore, wallet: Wallet, adopt: (next: 
   const stop = wallet.follow({
     account: (next) => {
       if (!live()) return;
-      // The last account's key stays stored for it, so switching back needs no signature; nothing of it is revoked or ended.
+      // The last account's key stays stored for it, so switching back needs no signature; nothing of it is revoked or ended. Its sub-accounts' selection and keys do not outlive it.
+      forgetAccounts(store, wallet);
       store.liveWallet = null;
       void adopt(next);
     },

@@ -8,7 +8,7 @@
 import { loadSessionKey, removeSessionKey } from "../engine/session-key-store";
 import type { StreamMessage } from "../engine/types";
 import type { Wallet } from "../engine/wallet";
-import { accountNameOf, actingAddress, isActing, MAIN_NAME, type OwnedAccount } from "../sub-accounts";
+import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, type OwnedAccount } from "../sub-accounts";
 import { creditDeposits } from "./deposits";
 import { eventAccount } from "./feed";
 import { keyScope } from "./session";
@@ -72,15 +72,19 @@ export function ownedFrom(listed: readonly { index: number; account: string }[] 
  * browser remembers, when `owned` still holds it; otherwise the main account (null). It changes nothing: `commitSettled` does, once the read
  * is known to be the wallet's and current. `gone` is a wanted account that is not the wallet's any more.
  */
-export function settleActing(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): { acting: string | null; gone: boolean } {
-  const { acting, read } = store.getSnapshot().subAccounts;
-  const wanted = acting ?? (read ? null : store.subKeys.selection ?? rememberedAccount(store, owner));
+export function settleActing(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): { acting: string | null; gone: boolean; restorable: boolean } {
+  const state = store.getSnapshot();
+  const { acting, read } = state.subAccounts;
+  // Nothing is restored where no switcher shows it: for a read-only account, which keeps the account named, or before the server is known to run V98.
+  const restorable = state.wallet?.readOnly !== true && offersSubAccounts(state.protocolVersion);
+  const wanted = acting ?? (read || !restorable ? null : store.subKeys.selection ?? rememberedAccount(store, owner));
   const found = wanted !== null && owned.some((o) => o.account === wanted);
-  return { acting: found ? wanted : null, gone: wanted !== null && !found };
+  return { acting: found ? wanted : null, gone: wanted !== null && !found, restorable };
 }
 
 /** What `settleActing` decided, now that the read is current: a vanished choice is forgotten, and a restored one takes up the key this browser stored for it, with no signature. */
-export function commitSettled(store: ConsoleStore, owner: string, settled: { acting: string | null; gone: boolean }, owned: readonly OwnedAccount[]): void {
+export function commitSettled(store: ConsoleStore, owner: string, settled: { acting: string | null; gone: boolean; restorable: boolean }, owned: readonly OwnedAccount[]): void {
+  if (!settled.restorable) return;
   if (settled.gone) remember(store, owner, null);
   store.subKeys.selection = null;
   rememberOwned(store, owner, owned);

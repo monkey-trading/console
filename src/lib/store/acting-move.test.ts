@@ -12,13 +12,16 @@ import { connectWallet } from "./actions";
 import { moveToNode } from "./node-move";
 import { keyScope } from "./session";
 import { ConsoleStore } from "./store";
+import { followWallet } from "./wallet-follow";
 import { walletSessionEnded } from "./wallet-session";
 
 /** A store for the node the console moves to, which has read nothing yet. */
 function successor(old: Awaited<ReturnType<typeof rig>>, storage?: ReturnType<typeof memoryStorage>) {
   const { node } = old;
   const start = node.client.state.now;
-  return new ConsoleStore({ client: node.client, wallets: node.wallets, drive: (ms) => node.client.tick(ms), history: mockHistory, ...(storage === undefined ? {} : { persistence: storage }), initial: { markets: node.client.marketViews(), house: node.client.houseView(), startMs: start } });
+  const store = new ConsoleStore({ client: node.client, wallets: node.wallets, drive: (ms) => node.client.tick(ms), history: mockHistory, ...(storage === undefined ? {} : { persistence: storage }), initial: { markets: node.client.marketViews(), house: node.client.houseView(), startMs: start } });
+  store.start(start); // the successor follows its server, whose version it reads
+  return store;
 }
 
 describe("a move to another server", () => {
@@ -31,6 +34,9 @@ describe("a move to another server", () => {
     const next = successor(old);
     await moveToNode(old.store, next);
     await settle();
+    await next.refresh(true);
+    await settle();
+    await next.refresh(true);
     expect(next.getSnapshot().subAccounts.acting).toBe(sub(0));
     expect(next.subKeys.live(sub(0), next.getSnapshot().now)).not.toBeNull();
     expect(await buy(next)).toBe(true); // no new signature: the carried key signs
@@ -75,5 +81,24 @@ describe("what a connection leaves in the browser", () => {
     expect(storage.held.has(name)).toBe(true);
     walletSessionEnded(again.store, "topic");
     expect(storage.held.has(name)).toBe(false);
+  });
+});
+
+describe("the wallet's own account change", () => {
+  it("forgets the account left's stored selection and sub-account keys, as a different wallet's connection does", async () => {
+    const storage = memoryStorage();
+    const first = await rig(2, 20_000, storage);
+    chooseAccount(first.store, sub(0));
+    await settle();
+    await buy(first.store);
+    const name = sessionKeyName(keyScope(first.store, walletOf(first.store), sub(0)));
+    expect(storage.held.has(name)).toBe(true);
+    const wallet = walletOf(first.store);
+    let change: (next: unknown) => void = () => undefined;
+    Object.assign(wallet, { follow: (callbacks: { account: (next: unknown) => void }) => { change = callbacks.account; return () => undefined; } });
+    followWallet(first.store, wallet, () => Promise.resolve(true));
+    change(wallet);
+    expect(storage.held.has(name)).toBe(false);
+    expect([...storage.held.keys()].filter((k) => k.startsWith("monkeytrading.account"))).toEqual([]);
   });
 });

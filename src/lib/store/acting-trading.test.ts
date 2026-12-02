@@ -6,7 +6,9 @@ import { EngineError } from "../engine/client";
 import { settle } from "../engine/test-kit";
 import { fixedFromInt } from "../fixed";
 import { NO_LEVELS } from "../levels";
-import { buy, rig, sub } from "./acting-kit";
+import { DEMO_ADDRESS } from "../mock/demo";
+import { buy, open, openWatching, rig, sub } from "./acting-kit";
+import { loadAccount } from "./account";
 import { chooseAccount } from "./acting";
 import { placeOrder } from "./actions";
 import { cancelAll, closeAll } from "./batch-actions";
@@ -137,5 +139,69 @@ describe("a change of account", () => {
     store.notify("exit", "An exit step failed.");
     chooseAccount(store, sub(0));
     expect(Object.keys(store.getSnapshot().notices).sort()).toEqual(["account", "deposit", "exit"]);
+  });
+});
+
+describe("a login that lands after a switch", () => {
+  it("says its confirmation only while its account is in use, and names that account", async () => {
+    const { node, store } = await rig();
+    chooseAccount(store, sub(0));
+    await settle();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const real = node.client.registerSessionKey.bind(node.client);
+    node.client.registerSessionKey = async (request) => { await held; return real(request); };
+    const first = buy(store);
+    await settle();
+    chooseAccount(store, sub(1));
+    await settle();
+    release();
+    await first;
+    expect(store.getSnapshot().notices.ticket).toBeUndefined();
+    expect(store.subKeys.accounts()).toEqual([sub(0)]); // the key was registered for the account it was for
+  });
+});
+
+describe("where no switcher shows a selection", () => {
+  it("does not restore the remembered sub-account for a read-only account, nor store its sub-account list", async () => {
+    const first = await rig();
+    chooseAccount(first.store, sub(0));
+    const watching = await openWatching(first.node, first.storage, DEMO_ADDRESS);
+    expect(watching.getSnapshot().subAccounts.acting).toBeNull();
+    expect(watching.getSnapshot().account?.balance).toBe(fixedFromInt(80_000));
+  });
+
+  it("holds a restore until the server is known to run V98", async () => {
+    const first = await rig();
+    chooseAccount(first.store, sub(0));
+    const { store } = await open(first.node, first.storage);
+    // Before the version is known, a read settles on the main account and leaves the restore for the next read.
+    store.patch({ protocolVersion: null, subAccounts: { acting: null, owned: [], read: false } });
+    await loadAccount(store, true);
+    expect(store.getSnapshot().subAccounts.acting).toBeNull();
+    expect(store.getSnapshot().subAccounts.read).toBe(false);
+    store.patch({ protocolVersion: 98 });
+    await loadAccount(store, true);
+    expect(store.getSnapshot().subAccounts.acting).toBe(sub(0));
+  });
+});
+
+describe("a read that fails after a switch", () => {
+  it("says nothing on the account switched to", async () => {
+    const { node, store } = await holding();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const real = node.client.history.bind(node.client);
+    node.client.history = async (address, params) => {
+      if (address === sub(0)) { await held; throw new EngineError(500, "boom"); }
+      return real(address, params);
+    };
+    const reading = loadAccount(store, true);
+    await settle();
+    chooseAccount(store, null);
+    await settle();
+    release();
+    await reading;
+    expect(store.getSnapshot().notices.accountRead).toBeUndefined();
   });
 });

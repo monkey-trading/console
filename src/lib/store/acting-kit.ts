@@ -8,6 +8,7 @@ import { createMockNode, SIM_EPOCH_MS } from "../mock";
 import { DEMO_ADDRESS } from "../mock/demo";
 import { mockHistory } from "../mock/history";
 import { subAccountAddress } from "../mock/sub-accounts";
+import { loadAccount } from "./account";
 import { placeOrder, connectWallet } from "./actions";
 import { ConsoleStore } from "./store";
 
@@ -17,7 +18,7 @@ export const MAIN = DEMO_ADDRESS.toLowerCase();
 /** A page load: a new store over `node`, sharing `storage`, with the browser wallet connected. */
 export async function open(node: ReturnType<typeof createMockNode>, storage: ReturnType<typeof memoryStorage>) {
   const start = node.client.state.now;
-  const store = new ConsoleStore({ client: node.client, wallets: node.wallets, drive: (ms) => node.client.tick(ms), history: mockHistory, persistence: storage, initial: { markets: node.client.marketViews(), house: node.client.houseView(), startMs: start } });
+  const store = new ConsoleStore({ client: node.client, wallets: node.wallets, drive: (ms) => node.client.tick(ms), history: mockHistory, persistence: storage, initial: { markets: node.client.marketViews(), house: node.client.houseView(), startMs: start, housePanel: node.client.housePanelSnapshot() } });
   store.start(start);
   await settle();
   await connectWallet(store, "browser", true);
@@ -53,3 +54,15 @@ export function walletOf(store: ConsoleStore): Wallet {
 }
 export const buy = (store: ConsoleStore) => placeOrder(store, { market: 1, side: "buy", qty: fixedFromInt(1) / 100n, reduceOnly: false, kind: { kind: "market", quoted: market(store).mark ?? 0n, slippageBps: 50 } });
 
+
+/** A page load that only watches `address`, as `?account=` does: no wallet signs, and the account read is the address's own. */
+export async function openWatching(node: ReturnType<typeof createMockNode>, storage: ReturnType<typeof memoryStorage>, address: string) {
+  const start = node.client.state.now;
+  const store = new ConsoleStore({ client: node.client, wallets: node.wallets, drive: (ms) => node.client.tick(ms), history: mockHistory, persistence: storage, initial: { markets: node.client.marketViews(), house: node.client.houseView(), startMs: start } });
+  store.start(start);
+  await settle();
+  store.setWallet({ address, label: "Watched account", readOnly: true });
+  await loadAccount(store, true);
+  await settle();
+  return store;
+}

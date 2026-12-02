@@ -38,6 +38,9 @@ export function actingAddress(state: { wallet: { address: string } | null; subAc
   return state.subAccounts.acting ?? state.wallet.address;
 }
 
+/** Whether a wallet's accounts share one MONKEY result, as they do from V98 once it owns a sub-account. */
+export const poolsMonkey = (state: { protocolVersion: number | null; subAccounts: SubAccountsState }): boolean => state.subAccounts.owned.length > 0 && offersSubAccounts(state.protocolVersion);
+
 /** Whether the terminal acts for `account` now. */
 export const isActing = (state: { wallet: { address: string } | null; subAccounts: SubAccountsState }, account: string): boolean => actingAddress(state)?.toLowerCase() === account.toLowerCase();
 
@@ -49,12 +52,6 @@ export function accountNameOf(state: { wallet: { address: string } | null; subAc
   const found = state.subAccounts.owned.find((a) => a.account.toLowerCase() === lower);
   return found === undefined ? null : subAccountName(found.index);
 }
-
-/** The name of the account the terminal acts for. */
-export const actingName = (state: { wallet: { address: string } | null; subAccounts: SubAccountsState }): string => {
-  const acting = actingAddress(state);
-  return (acting === null ? null : accountNameOf(state, acting)) ?? MAIN_NAME;
-};
 
 /** What replaces the Withdraw control for a sub-account (owner's wording, 2026-12-02). */
 export const SUB_ACCOUNT_WITHDRAW_NOTE = "A sub-account cannot withdraw. Transfer its cash to your main account and withdraw from there.";

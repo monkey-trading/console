@@ -135,6 +135,8 @@ describe("a sub-account's session key", () => {
     const before = node.client.headSeq;
     await expect(node.client.subAccounts.transfer({ account: sub, to: ME, amount: "10", auth: { nonce: 0, expires_at: node.client.state.now + 60_000, signature: sig } })).rejects.toMatchObject({ status: 401 });
     expect(node.client.headSeq).toBe(before);
+    // Nothing was spent: the key's next nonce is where it was.
+    expect(node.client.state.sessionKeyNonces.get(key)).toBe(0);
   });
 });
 
@@ -150,6 +152,21 @@ describe("requests the node refuses before the log", () => {
     await expect(node.client.subAccounts.open({ account: sub, index: 0, auth: { nonce: held, ...sigs } })).rejects.toMatchObject({ status: 403 });
     await expect(node.client.subAccounts.transfer({ account: ME, to: ME, amount: "10", auth: { nonce: main, ...sigs } })).rejects.toMatchObject({ status: 400 });
     expect([nonceOf(ME), nonceOf(sub)]).toEqual([main, held]);
+  });
+});
+
+describe("a session key's request", () => {
+  it("is answered 401 with no nonce spent, on both routes", async () => {
+    const node = await funded(1_000);
+    await open(node, 0);
+    const key = `0x${"cd".repeat(20)}`;
+    const sig = `0x${"ab".repeat(65)}`;
+    await node.client.registerSessionKey({ account: ME, session_key: key, expires_at: node.client.state.now + 3_600_000, auth: auth(node) });
+    const nonce = node.client.state.sessionKeyNonces.get(key);
+    const asKey = { nonce: nonce ?? 0, expires_at: node.client.state.now + 60_000, signature: sig };
+    await expect(node.client.subAccounts.open({ account: ME, index: 1, auth: asKey })).rejects.toMatchObject({ status: 401 });
+    await expect(node.client.subAccounts.transfer({ account: ME, to: subAccountAddress(ME, 0), amount: "10", auth: asKey })).rejects.toMatchObject({ status: 401 });
+    expect(node.client.state.sessionKeyNonces.get(key)).toBe(nonce);
   });
 });
 
