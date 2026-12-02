@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CorrelationRow } from "@/lib/store/market-feeds";
 
-import { describeCorrelation, orderCorrelations } from "./PriceStatistics";
+import { describeCorrelation, orderCorrelations, tablePlaceholder } from "./PriceStatistics";
 
 const row = (symbol: string, result: CorrelationRow["result"]): CorrelationRow => ({ market: symbol.length, symbol, result, failed: false });
 
@@ -27,5 +27,21 @@ describe("orderCorrelations", () => {
   it("puts the strongest relationship first, whichever way it points, and the rest by name", () => {
     const rows = [row("Z", null), row("B", { kind: "few", days: 2 }), row("C", { kind: "value", value: 0.2, days: 20 }), row("D", { kind: "value", value: -0.9, days: 20 })];
     expect(orderCorrelations(rows).map((r) => r.symbol)).toEqual(["D", "C", "B", "Z"]);
+  });
+});
+
+describe("tablePlaceholder", () => {
+  it("holds the same space, with a line of its own, while the table loads and while the server prepares price history", () => {
+    const loading = tablePlaceholder("loading", 5);
+    const waiting = tablePlaceholder("waiting", 5);
+    expect(loading?.text).toBe("Loading correlations…");
+    expect(waiting?.text).toBe("The trading server is preparing price history. The correlations will load automatically once it is ready.");
+    expect(waiting?.minHeight).toBe(loading?.minHeight);
+    expect(waiting?.minHeight).toBe("10.5rem");
+  });
+
+  it("caps the space it holds at 18 rem, and holds none for a feed that is ready, unavailable or failed", () => {
+    expect(tablePlaceholder("waiting", 40)?.minHeight).toBe("18rem");
+    for (const status of ["ready", "unavailable", "failed"] as const) expect(tablePlaceholder(status, 5)).toBeNull();
   });
 });
