@@ -11,6 +11,16 @@ export const PAGES = [
   { href: "/settings", label: "Settings" },
 ] as const;
 
+/** The Accounts page: the wallet's sub-accounts and the cash between them, linked once the server runs V98 or later. */
+export const ACCOUNTS_PAGE = { href: "/accounts", label: "Accounts" } as const;
+
+/** The pages the top bar links to: `PAGES`, with Accounts after Funding while the server takes sub-accounts and a wallet that can sign is connected. */
+export function pagesFor(offered: boolean): readonly { href: string; label: string }[] {
+  if (!offered) return PAGES;
+  const at = PAGES.findIndex((page) => page.href === "/funding") + 1;
+  return [...PAGES.slice(0, at), ACCOUNTS_PAGE, ...PAGES.slice(at)];
+}
+
 /** One of a page's section tabs: a sub-route and the label the tab bar shows for it. */
 export interface SectionTab {
   readonly href: string;

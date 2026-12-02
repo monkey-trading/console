@@ -1,0 +1,51 @@
+/** Tests for the Accounts page's read of the wallet's accounts and how the stream keeps it current. */
+
+import { describe, expect, it, vi } from "vitest";
+
+import { settle } from "../engine/test-kit";
+import { fixedFromInt } from "../fixed";
+import { accountsFeed, accountsKey } from "./accounts-feed";
+import { rig, sub } from "./acting-kit";
+import { openSubAccount, transferCash } from "./sub-account-actions";
+
+describe("the accounts read", () => {
+  it("reads the main account and each sub-account, an account the node holds nothing for as null", async () => {
+    const { store } = await rig(2, 20_000);
+    const state = store.getSnapshot();
+    const read = await accountsFeed(store, state).read(null, () => true);
+    expect(Object.keys(read)).toEqual([state.wallet?.address.toLowerCase(), sub(0), sub(1)]);
+    expect(read[sub(0)]?.balance).toBe(fixedFromInt(20_000));
+    expect(read[sub(1)]).toBeNull();
+    expect(read[state.wallet?.address.toLowerCase() ?? ""]?.balance).toBe(fixedFromInt(80_000));
+  });
+
+  it("is a new feed when a sub-account opens, so the page follows it", async () => {
+    const { store } = await rig(1);
+    const before = accountsKey(store.getSnapshot());
+    await openSubAccount(store);
+    await settle();
+    expect(accountsKey(store.getSnapshot())).not.toBe(before);
+    expect(store.getSnapshot().subAccounts.owned).toHaveLength(2);
+  });
+});
+
+describe("keeping the page current", () => {
+  it("reads the accounts again at once when the stream names an event of any of the wallet's accounts", async () => {
+    const { node, store } = await rig(2, 20_000);
+    const refresh = vi.spyOn(store.houseStats, "refresh");
+    node.client.state.emit({ type: "tick" }, [{ type: "order_cancelled", account: sub(1), order_id: 7, reason: "unfillable" }]);
+    await settle();
+    expect(refresh).toHaveBeenCalledWith(accountsKey(store.getSnapshot()));
+  });
+
+  it("shows a taken transfer in both accounts' reads, with no refresh control", async () => {
+    const { store } = await rig(2, 20_000);
+    const refresh = vi.spyOn(store.houseStats, "refresh");
+    const owner = store.getSnapshot().wallet?.address ?? "";
+    expect(await transferCash(store, owner, sub(1), fixedFromInt(1_500))).toBe(true);
+    expect(refresh).toHaveBeenCalledWith(accountsKey(store.getSnapshot()));
+    const read = await accountsFeed(store, store.getSnapshot()).read(null, () => true);
+    expect(read[sub(1)]?.balance).toBe(fixedFromInt(1_500));
+    expect(read[owner.toLowerCase()]?.balance).toBe(fixedFromInt(78_500));
+  });
+});
