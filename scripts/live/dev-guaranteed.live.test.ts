@@ -138,7 +138,7 @@ describe("guaranteed stops against a dev node", () => {
     stop = awayFromMark(-300);
     const { prices, levels } = ticket("buy", qty, stopFields(stop, true));
     expect(levels).toMatchObject({ blocked: false, named: { stopLoss: stop, guaranteed: true } });
-    expect(levels?.guaranteeNote).toMatch(/^The premium on this position would be \$[\d,.]+\. It is charged only if/);
+    expect(levels?.guaranteeNote).toMatch(/^The premium on this position would be \$[\d,.]+, charged only if the stop loss is triggered\.$/);
     expect(await placeOrder(rig.store, { market: BTC, side: "buy", qty, kind: { kind: "market", quoted: prices.price ?? 0n, slippageBps: SLIPPAGE_BPS }, reduceOnly: false, levels: levels?.named ?? NO_LEVELS })).toBe(true);
     await wait(() => position()?.levels?.guaranteed === true && position()?.guaranteedPremium !== undefined, 30_000, "the position's guaranteed stop");
     const read = await rig.store.deps.client.account(ACCOUNT);
