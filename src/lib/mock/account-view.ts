@@ -11,6 +11,7 @@ import { closeoutsOf } from "./closeout-price";
 import { holdingOf } from "./notes";
 import { closeoutShare, portfolioStanding } from "./portfolio";
 import { levelsWire } from "../levels";
+import { trailingStopOf } from "./level-state";
 import type { MockState } from "./state";
 
 /** `GET /v1/accounts/{address}` now, without waiting; null for an account the node has never credited. */
@@ -30,7 +31,10 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
   }
   // From V79 each position's levels, by market, and the field absent while none holds any, as the node serves them.
   const levels: NonNullable<AccountView["levels"]> = {};
-  for (const [id, held] of account.levels) levels[id] = levelsWire(held);
+  for (const [id, held] of account.levels) {
+    const stop = trailingStopOf(account, Number(id));
+    levels[id] = { ...levelsWire(held), ...(stop === null ? {} : { trailing_stop: fixedToWire(stop) }) };
+  }
   const orders: AccountView["orders"] = {};
   for (const [id, order] of account.orders) orders[id] = order;
   const pending = account.pending.reduce((sum, deposit) => sum + deposit.amount, 0n);

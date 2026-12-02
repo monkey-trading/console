@@ -32,7 +32,7 @@ function levelEvents(state: MockState, req: PositionLevelsRequest, account: Acco
   const reject = (reason: Reject): EngineEvent[] => [{ type: "order_rejected", account: req.account, client_id: 0, reason }];
   if (!state.markets.has(req.market)) return reject({ kind: "unknown_market" });
   const named = namedLevels(req);
-  if (named.kind === "invalid") return reject({ kind: "invalid_order", reason: "level out of range" });
+  if (named.kind === "invalid") return reject({ kind: "invalid_order", reason: named.reason });
   const levels = named.kind === "levels" ? named.levels : NO_LEVELS;
   const position = account.positions.get(req.market);
   if (position === undefined) return reject({ kind: "invalid_order", reason: "no position to set levels on" });
@@ -46,5 +46,5 @@ function levelEvents(state: MockState, req: PositionLevelsRequest, account: Acco
     if (refused !== null) return reject(refused);
   }
   const slot = noLevels(held) && !noLevels(levels) ? slotRefusal(state, account) : null;
-  return slot !== null ? reject(slot) : [writeLevels(account, req.account, req.market, levels)];
+  return slot !== null ? reject(slot) : [writeLevels(state, account, req.account, req.market, levels)];
 }

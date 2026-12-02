@@ -4,7 +4,7 @@ import { metaFor } from "./engine/meta";
 import type { AccountView, CloseFee, EligibilityClass, HouseView, MarketId, MarketView, PriceRules, RestingOrder } from "./engine/types";
 import { fixedFromWire, parseFixed, type Fixed } from "./fixed";
 import { decodeHouseScan, type HouseScan } from "./house-scan";
-import { decodeLevels, noLevels, type Levels } from "./levels";
+import { decodeLevels, decodeTrailingStop, noLevels, type Levels } from "./levels";
 import { decodeHolding, type HoldingModel } from "./notes-view";
 import { decodePortfolio, type PortfolioModel } from "./portfolio";
 import { decodeVolume, type VolumeModel } from "./volume-tier";
@@ -51,8 +51,10 @@ export interface PositionModel {
   closeout: CloseoutModel | null;
   /** From V55, when the position opened and what a close of it paid at the read; null before V55 or from a node that does not serve it. */
   closeFee: CloseFeeModel | null;
-  /** From V79, the position's take profit and stop loss; absent while it holds neither. */
+  /** From V79, the position's take profit and stop loss, or from V96 its trailing stop; absent while it holds none. */
   levels?: Levels;
+  /** From V96, the level a trailing stop stands at now; absent without one, or while the node gives none. */
+  trailingStop?: Fixed;
 }
 
 /** A position's close fee as the account read gave it: its open time, the rate a gain paid then, and when that rate next fell. */
@@ -149,10 +151,11 @@ export function decodeAccount(view: AccountView): AccountModel {
   };
 }
 
-/** The levels the read gives the position in market `id`, or nothing while it holds neither. */
-function positionLevels(view: AccountView, id: string): { levels?: Levels } {
+/** The levels the read gives the position in market `id`, and where its trailing stop stands, or nothing while it holds none. */
+function positionLevels(view: AccountView, id: string): { levels?: Levels; trailingStop?: Fixed } {
   const levels = decodeLevels(view.levels?.[id]);
-  return noLevels(levels) ? {} : { levels };
+  const trailingStop = levels.trailBps === null ? null : decodeTrailingStop(view.levels?.[id]);
+  return noLevels(levels) ? {} : { levels, ...(trailingStop === null ? {} : { trailingStop }) };
 }
 
 /** `{ key: value }`, or nothing for an absent value, so a model from a node that predates a field has no key for it. */

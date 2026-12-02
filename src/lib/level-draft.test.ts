@@ -7,15 +7,39 @@ import { dialogAnnouncement, fieldsOf, focusUnmoved, landedSave, openDraft, posi
 import { NO_LEVELS } from "./levels";
 
 const OWNER = "0xabc";
-const LEVELS = { takeProfit: fixedFromInt(105_000), stopLoss: fixedFromInt(95_000) };
+const LEVELS = { takeProfit: fixedFromInt(105_000), stopLoss: fixedFromInt(95_000), trailBps: null };
 const HELD: HeldPosition = { market: 1, levels: LEVELS };
 /** A draft opened on `LEVELS`, its take profit as it opened and its stop loss edited. */
-const DRAFT: LevelsDraft = { market: 1, owner: OWNER, base: LEVELS, sent: [], fields: { takeProfit: "105000", stopLoss: "94000" }, instance: 3 };
+const DRAFT: LevelsDraft = { market: 1, owner: OWNER, base: LEVELS, sent: [], fields: { takeProfit: "105000", stopLoss: "94000", trail: "", stopMode: "price" as const }, instance: 3 };
 
 describe("fieldsOf", () => {
   it("prefills each level as the plain digits it was set with, and a level not set as empty", () => {
-    expect(fieldsOf({ takeProfit: fixedFromInt(105_000), stopLoss: null })).toEqual({ takeProfit: "105000", stopLoss: "" });
-    expect(fieldsOf(NO_LEVELS)).toEqual({ takeProfit: "", stopLoss: "" });
+    expect(fieldsOf({ takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: null })).toEqual({ takeProfit: "105000", stopLoss: "", trail: "", stopMode: "price" as const });
+    expect(fieldsOf(NO_LEVELS)).toEqual({ takeProfit: "", stopLoss: "", trail: "", stopMode: "price" as const });
+  });
+});
+
+describe("a trailing stop's fields", () => {
+  const TRAIL = { takeProfit: null, stopLoss: null, trailBps: 150 };
+
+  it("prefills a trailing stop as its distance in percent, with the trailing choice made, and keeps a stop loss price empty", () => {
+    expect(fieldsOf(TRAIL)).toEqual({ takeProfit: "", stopLoss: "", trail: "1.5", stopMode: "trail" });
+    expect(fieldsOf({ ...TRAIL, trailBps: 5 }).trail).toBe("0.05");
+  });
+
+  it("takes a stop changed elsewhere whole, a trailing stop replacing the stop loss shown, while a stop the trader edited stays", () => {
+    const opened = openDraft({ ...DRAFT, fields: fieldsOf(LEVELS) }, OWNER, [HELD]);
+    const trailed = { takeProfit: LEVELS.takeProfit, stopLoss: null, trailBps: 150 };
+    expect(openDraft(opened, OWNER, [{ ...HELD, levels: trailed }])?.fields).toEqual({ takeProfit: "105000", stopLoss: "", trail: "1.5", stopMode: "trail" });
+    // A choice of the other stop, made and not yet typed in, is an edit: the position changing under it does not take it back.
+    const switched = { ...DRAFT, fields: { ...fieldsOf(LEVELS), stopMode: "trail" as const } };
+    expect(openDraft(switched, OWNER, [{ ...HELD, levels: trailed }])?.fields).toEqual({ takeProfit: "105000", stopLoss: "95000", trail: "", stopMode: "trail" });
+  });
+
+  it("keeps the draft while the position holds the trailing distance it opened with, and treats another distance as a change from elsewhere", () => {
+    const draft = { ...DRAFT, base: TRAIL, fields: fieldsOf(TRAIL) };
+    expect(openDraft(draft, OWNER, [{ ...HELD, levels: TRAIL }])).toBe(draft);
+    expect(openDraft(draft, OWNER, [{ ...HELD, levels: { ...TRAIL, trailBps: 200 } }])?.fields).toEqual({ takeProfit: "", stopLoss: "", trail: "2", stopMode: "trail" });
   });
 });
 
@@ -36,10 +60,10 @@ describe("openDraft", () => {
   });
 
   it("takes levels changed by anything but its own save as its base, a field still showing the old level showing the new one and an edited field kept", () => {
-    const moved = { takeProfit: fixedFromInt(106_000), stopLoss: fixedFromInt(96_000) };
-    expect(openDraft(DRAFT, OWNER, [{ ...HELD, levels: moved }])).toEqual({ ...DRAFT, base: moved, fields: { takeProfit: "106000", stopLoss: "94000" } });
+    const moved = { takeProfit: fixedFromInt(106_000), stopLoss: fixedFromInt(96_000), trailBps: null };
+    expect(openDraft(DRAFT, OWNER, [{ ...HELD, levels: moved }])).toEqual({ ...DRAFT, base: moved, fields: { takeProfit: "106000", stopLoss: "94000", trail: "", stopMode: "price" as const } });
     // A reversal removes the levels: the take profit as it opened goes, and the edited stop loss stays for the check to measure on the new side.
-    expect(openDraft(DRAFT, OWNER, [{ ...HELD, levels: NO_LEVELS }])).toEqual({ ...DRAFT, base: NO_LEVELS, fields: { takeProfit: "", stopLoss: "94000" } });
+    expect(openDraft(DRAFT, OWNER, [{ ...HELD, levels: NO_LEVELS }])).toEqual({ ...DRAFT, base: NO_LEVELS, fields: { takeProfit: "", stopLoss: "94000", trail: "", stopMode: "price" as const } });
   });
 
   it("keeps it while the position holds the levels it opened with or those any of its own saves sent, taking the newest the account shows as its base", () => {
@@ -51,7 +75,7 @@ describe("openDraft", () => {
     expect(openDraft(sending, OWNER, [{ ...HELD, levels: first }])).toEqual({ ...sending, base: first, sent: [second] });
     expect(openDraft(sending, OWNER, [{ ...HELD, levels: second }])).toEqual({ ...sending, base: second, sent: [] });
     // Levels none of its saves sent are a change from elsewhere, which leaves the saves still on their way.
-    expect(openDraft(sending, OWNER, [{ ...HELD, levels: NO_LEVELS }])).toEqual({ ...sending, base: NO_LEVELS, fields: { takeProfit: "", stopLoss: "94000" } });
+    expect(openDraft(sending, OWNER, [{ ...HELD, levels: NO_LEVELS }])).toEqual({ ...sending, base: NO_LEVELS, fields: { takeProfit: "", stopLoss: "94000", trail: "", stopMode: "price" as const } });
     // Once the account shows a later save's levels, the levels before them are no longer the position's, but a change from elsewhere.
     const shown = openDraft(sending, OWNER, [{ ...HELD, levels: second }]);
     expect(openDraft(shown, OWNER, [HELD])).toEqual({ ...shown, base: LEVELS });
@@ -59,7 +83,7 @@ describe("openDraft", () => {
 
   it("keeps newer fields typed while a save was on its way when the save lands but its account read fails", () => {
     const sent = { ...LEVELS, stopLoss: fixedFromInt(94_000) };
-    const typed = { ...sentFrom(DRAFT, sent), fields: { takeProfit: "106000", stopLoss: "94000" } };
+    const typed = { ...sentFrom(DRAFT, sent), fields: { takeProfit: "106000", stopLoss: "94000", trail: "", stopMode: "price" as const } };
     // The save lands with other fields open, so it is announced and leaves the draft as it is.
     expect(landedSave(typed, 3, DRAFT.fields)).toBe("announce");
     // The account read after it failed, so the account still shows the levels the editor opened with.
@@ -96,7 +120,7 @@ describe("landedSave", () => {
   });
 
   it("only says what was saved while fields typed since are open", () => {
-    expect(landedSave({ ...DRAFT, fields: { takeProfit: "106000", stopLoss: "94000" } }, 3, DRAFT.fields)).toBe("announce");
+    expect(landedSave({ ...DRAFT, fields: { takeProfit: "106000", stopLoss: "94000", trail: "", stopMode: "price" as const } }, 3, DRAFT.fields)).toBe("announce");
   });
 
   it("reports the save of an editor closed, or closed and opened again, since it was sent, above the positions", () => {

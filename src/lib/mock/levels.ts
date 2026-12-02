@@ -2,31 +2,34 @@
  * The mock's take-profit and stop-loss levels, as the engine's V79 checks, attaches and fires them
  * (`levels/request.rs`, `levels/closing.rs`, `levels/trigger.rs`): a level lies at least its market's
  * minimum distance beyond the closing price of the whole position, or a working order's own price, on
- * its own side; it fires when that closing price reaches it, the stop loss first.
+ * its own side; it fires when that closing price reaches it, the stop loss first. From V96 the stop
+ * loss may be a trailing stop (`levels/trail.rs`), standing a distance behind the best index price
+ * since it attached.
  */
 
 import type { EngineEvent, LevelKind, MarketId, OrderRequest, Reject, Side } from "../engine/types";
 import { absFixed, fixedToWire, parseFixed, type Fixed } from "../fixed";
-import { checkLevels, levelOf, levelsWire, MAX_INPUT, movedLevels, NO_LEVELS, noLevels, type Levels } from "../levels";
+import { checkLevels, checkTrailStart, levelOf, levelsWire, MAX_INPUT, MAX_TRAIL_BPS, movedLevels, NO_LEVELS, noLevels, type Levels } from "../levels";
 import { fillEvents, fillOrder, liveQuote } from "./execute";
-import { slotRefusal, writeLevels } from "./level-state";
+import { followTrails, slotRefusal, trailingStopOf, writeLevels } from "./level-state";
 import type { AccountState, MockState } from "./state";
 
-/** What a request names: no level, the levels, or a level that is not a price the engine takes (`Fixed::is_valid_input`). */
-export type Named = { kind: "none" } | { kind: "levels"; levels: Levels } | { kind: "invalid" };
+/** What a request names: no level, the levels, or a level the engine does not take: one that is not a price (`Fixed::is_valid_input`), or a stop loss with a trailing stop. */
+export type Named = { kind: "none" } | { kind: "levels"; levels: Levels } | { kind: "invalid"; reason: string };
 
 const invalid = (reason: string): Reject => ({ kind: "invalid_order", reason });
 
 /** The levels a request's wire fields name. */
-export function namedLevels(wire: { take_profit?: string; stop_loss?: string }): Named {
-  if (wire.take_profit === undefined && wire.stop_loss === undefined) return { kind: "none" };
+export function namedLevels(wire: { take_profit?: string; stop_loss?: string; trail_bps?: number }): Named {
+  if (wire.take_profit === undefined && wire.stop_loss === undefined && wire.trail_bps === undefined) return { kind: "none" };
+  if (wire.stop_loss !== undefined && wire.trail_bps !== undefined) return { kind: "invalid", reason: "a stop loss and a trailing stop are not both named" };
   const read = (text: string | undefined): Fixed | null | false => {
     if (text === undefined) return null;
     const value = parseFixed(text);
     return value !== null && value > 0n && value <= MAX_INPUT ? value : false;
   };
   const [takeProfit, stopLoss] = [read(wire.take_profit), read(wire.stop_loss)];
-  return takeProfit === false || stopLoss === false ? { kind: "invalid" } : { kind: "levels", levels: { takeProfit, stopLoss } };
+  return takeProfit === false || stopLoss === false ? { kind: "invalid", reason: "level out of range" } : { kind: "levels", levels: { takeProfit, stopLoss, trailBps: wire.trail_bps ?? null } };
 }
 
 /** The price a reduce-only close of a whole position of `held` in `market` fills at now, as the engine's `closing_price_at` prices it; null with no price. */
@@ -35,12 +38,27 @@ export function closingPrice(state: MockState, address: string, market: MarketId
   return priced?.kind === "priced" ? priced.price : null;
 }
 
-/** The engine's `check_level_distances`: each level in `levels` at least the market's minimum distance beyond `reference` on its own side. */
-export function distanceRefusal(state: MockState, market: MarketId, levels: Levels, long: boolean, reference: Fixed): Reject | null {
+/** The engine's `check_trail_bounds`: a trailing stop's distance from the market's minimum level distance to 50%. */
+export function trailBoundsRefusal(state: MockState, market: MarketId, trailBps: number): Reject | null {
+  const bps = state.markets.get(market)?.listed.spec.min_level_distance_bps;
+  if (bps === undefined) return invalid("the market names no minimum level distance");
+  return trailBps >= bps && trailBps <= MAX_TRAIL_BPS ? null : { kind: "trail_out_of_range", bps: trailBps, min_bps: bps, max_bps: MAX_TRAIL_BPS };
+}
+
+/**
+ * The engine's `check_level_distances` and, for a trailing stop, `check_trail`: each level in `levels` at least the market's minimum
+ * distance beyond `reference` on its own side, and a trailing stop's first stop, measured from `mid`, as far beyond it as a stop loss must be.
+ */
+export function distanceRefusal(state: MockState, market: MarketId, levels: Levels, long: boolean, reference: Fixed, mid: Fixed | undefined = state.markets.get(market)?.mid): Reject | null {
   const bps = state.markets.get(market)?.listed.spec.min_level_distance_bps;
   if (bps === undefined) return invalid("the market names no minimum level distance");
   const refused = checkLevels(levels, long, reference, bps);
-  return refused === null ? null : { kind: "level_too_close", level: fixedToWire(refused.level), min_distance_bps: bps, reference: fixedToWire(refused.reference) };
+  if (refused !== null) return { kind: "level_too_close", level: fixedToWire(refused.level), min_distance_bps: bps, reference: fixedToWire(refused.reference) };
+  if (levels.trailBps === null || mid === undefined) return null;
+  const bounds = trailBoundsRefusal(state, market, levels.trailBps);
+  if (bounds !== null) return bounds;
+  const { first, refusal } = checkTrailStart(levels.trailBps, long, mid, reference, bps);
+  return refusal === null ? null : { kind: "level_too_close", level: fixedToWire(first), min_distance_bps: bps, reference: fixedToWire(reference) };
 }
 
 /**
@@ -52,8 +70,10 @@ export function checkNamedLevels(state: MockState, req: OrderRequest, price: Fix
   const named = namedLevels(req);
   if (named.kind === "none") return null;
   if (req.reduce_only === true) return invalid("a reduce-only order names no levels");
-  if (named.kind === "invalid") return invalid("level out of range");
-  return price === null ? null : distanceRefusal(state, req.market, named.levels, req.side === "buy", price);
+  if (named.kind === "invalid") return invalid(named.reason);
+  // A market order's trailing stop is measured against its fill, but its bounds hold whatever the fill leaves; a working order's is measured from its own price.
+  if (price === null) return named.levels.trailBps === null ? null : trailBoundsRefusal(state, req.market, named.levels.trailBps);
+  return distanceRefusal(state, req.market, named.levels, req.side === "buy", price, price);
 }
 
 /**
@@ -81,11 +101,13 @@ export function marketOrderLevels(state: MockState, address: string, account: Ac
 }
 
 /** Gives the position a fill on `side` left the levels an order named, each in place of its own, or drops them when the fill left none on that side. */
-export function attachLevels(account: AccountState, address: string, market: MarketId, side: Side, levels: Levels): EngineEvent {
+export function attachLevels(state: MockState, account: AccountState, address: string, market: MarketId, side: Side, levels: Levels): EngineEvent {
   const qty = account.positions.get(market)?.qty ?? 0n;
   if (qty === 0n || (qty > 0n) !== (side === "buy")) return { type: "position_levels_removed", account: address, market, ...levelsWire(levels), reason: "not_opened" };
   const held = account.levels.get(market) ?? NO_LEVELS;
-  return writeLevels(account, address, market, { takeProfit: levels.takeProfit ?? held.takeProfit, stopLoss: levels.stopLoss ?? held.stopLoss });
+  // A stop loss or a trailing stop the order names replaces the position's stop of either kind.
+  const namesStop = levels.stopLoss !== null || levels.trailBps !== null;
+  return writeLevels(state, account, address, market, { takeProfit: levels.takeProfit ?? held.takeProfit, stopLoss: namesStop ? levels.stopLoss : held.stopLoss, trailBps: namesStop ? levels.trailBps : held.trailBps });
 }
 
 /** The level of the account's position in `market` its closing price reaches now, the stop loss first; null while it reaches neither or the market cannot trade. */
@@ -97,7 +119,8 @@ function reachedLevel(state: MockState, address: string, account: AccountState, 
   const long = position.qty > 0n;
   const price = closingPrice(state, address, market, position.qty);
   if (price === null) return null;
-  if (levels.stopLoss !== null && (long ? price <= levels.stopLoss : price >= levels.stopLoss)) return "stop_loss";
+  const stop = levels.stopLoss ?? trailingStopOf(account, market);
+  if (stop !== null && (long ? price <= stop : price >= stop)) return "stop_loss";
   if (levels.takeProfit !== null && (long ? price >= levels.takeProfit : price <= levels.takeProfit)) return "take_profit";
   return null;
 }
@@ -105,7 +128,7 @@ function reachedLevel(state: MockState, address: string, account: AccountState, 
 /** Closes the whole position on its `kind` level at the closing price that reached it, which is the take profit's level or better; a refusal leaves the level for the next price. */
 function fireLevel(state: MockState, address: string, account: AccountState, market: MarketId, kind: LevelKind): EngineEvent[] {
   const position = account.positions.get(market);
-  const level = levelOf(account.levels.get(market) ?? NO_LEVELS, kind);
+  const level = kind === "stop_loss" ? (account.levels.get(market)?.stopLoss ?? trailingStopOf(account, market)) : levelOf(account.levels.get(market) ?? NO_LEVELS, kind);
   if (position === undefined || level === null) return [];
   const orderId = state.nextOrderId++;
   const outcome = fillOrder(state, { address, market, side: position.qty > 0n ? "sell" : "buy", qty: absFixed(position.qty), reduceOnly: true, orderId, cause: kind });
@@ -121,6 +144,7 @@ export function checkAttachedLevels(state: MockState, address: string, account: 
 
 /** Fires every level a price reaches, market by market and account by account, as each price's round runs after resting orders and before close-outs. */
 export function triggerLevels(state: MockState): EngineEvent[] {
+  followTrails(state);
   const events: EngineEvent[] = [];
   for (const market of state.markets.keys()) {
     for (const [address, account] of state.accounts) events.push(...checkAttachedLevels(state, address, account, market));

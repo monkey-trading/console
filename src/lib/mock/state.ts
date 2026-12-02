@@ -61,8 +61,10 @@ export interface AccountState {
   pending: PendingDeposit[];
   positions: Map<MarketId, Holding>;
   orders: Map<OrderId, RestingOrder>;
-  /** Each position's take profit and stop loss, by market, from V79; a market with neither has no entry. */
+  /** Each position's take profit and stop loss, or from V96 its trailing stop, by market; a market with none has no entry. */
   levels: Map<MarketId, Levels>;
+  /** The best index price each trailing stop has seen since it attached, by market, from V96: the highest for a long, the lowest for a short. */
+  trailBest: Map<MarketId, Fixed>;
   nextNonce: number;
   /** The last withdrawal approval nonce issued: one counter per account, starting at 1, never reused. */
   approvalNonce: number;
@@ -105,8 +107,8 @@ export const FINALITY_MS = 6_000;
  * too; the engine's own is its config's.
  */
 export const CHECKPOINT_EVERY = 50;
-/** The protocol version the mock states: V84, the newest whose rules it models. */
-export const MOCK_PROTOCOL = 84;
+/** The protocol version the mock states: V96, the newest whose rules it models. */
+export const MOCK_PROTOCOL = 96;
 const LOG_LIMIT = 1_000;
 
 /** The volume tiers the mock mirrors from the engine's production genesis (`config/production-genesis.toml`): the counted volume that reaches each, the best-price share, the margin floor, and the resting-order limit and request rate, and from V68 the fee and financing discounts and the emissions boost. */
@@ -228,7 +230,7 @@ export class MockState {
     const key = address.toLowerCase();
     let state = this.accounts.get(key);
     if (!state) {
-      state = { balance: 0n, pending: [], positions: new Map(), orders: new Map(), levels: new Map(), nextNonce: 0, approvalNonce: 0, eligibility: null, volume: newBook() };
+      state = { balance: 0n, pending: [], positions: new Map(), orders: new Map(), levels: new Map(), trailBest: new Map(), nextNonce: 0, approvalNonce: 0, eligibility: null, volume: newBook() };
       this.accounts.set(key, state);
     }
     return state;

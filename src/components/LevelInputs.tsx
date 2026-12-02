@@ -6,8 +6,8 @@ import { useId, type ReactNode } from "react";
 
 import type { LevelKind } from "@/lib/engine/types";
 import { formatUsd } from "@/lib/fixed";
-import type { LevelCheck, LevelFields } from "@/lib/level-check";
-import { describeEstimate, headline, LEVELS_HELP, levelName } from "@/lib/level-words";
+import type { LevelCheck, LevelFields, StopMode } from "@/lib/level-check";
+import { describeEstimate, headline, LEVELS_HELP, levelName, TRAIL_NOTE } from "@/lib/level-words";
 
 import { AMOUNT_INPUT } from "./amount-input";
 import { Term } from "./house/Panel";
@@ -20,15 +20,17 @@ interface InDialog {
 const INPUT = "mt-1 min-h-11 w-full rounded border border-edge bg-ink px-2 py-2 text-base text-fg lg:min-h-0 lg:text-data focus-visible:outline-2 focus-visible:outline-glow aria-invalid:border-ember";
 const FIELD: Record<LevelKind, keyof LevelFields> = { take_profit: "takeProfit", stop_loss: "stopLoss" };
 const KINDS: readonly LevelKind[] = ["take_profit", "stop_loss"];
+const STOP_MODES: readonly (readonly [StopMode, string])[] = [["price", "Stop loss price"], ["trail", "Trailing stop"]];
 
 /**
  * The two fields under `title`, whose help explains how a level triggers and fills, with the check's note
  * under them. A refusal names the price it is measured from, which moves with the market, so the fields
  * describe themselves by the whole text while only its unchanging first sentence is read out as it changes.
  * In the dialog (`dialog`), whose title and help show above them, the fields stand one under the other, each
- * with its own problem under it, and a refusal that names a field under that field.
+ * with its own problem under it, and a refusal that names a field under that field. Where the server takes a
+ * trailing stop (`trails`), the stop is chosen as a price or as a distance in percent, and its field follows the choice.
  */
-export function LevelInputs({ title, check, fields, onChange, dialog }: { title: string; check: LevelCheck; fields: LevelFields; onChange: (next: LevelFields) => void; dialog?: InDialog }) {
+export function LevelInputs({ title, check, fields, onChange, trails, dialog }: { title: string; check: LevelCheck; fields: LevelFields; onChange: (next: LevelFields) => void; trails: boolean; dialog?: InDialog }) {
   const id = useId();
   const problems = [check.problems.take_profit, check.problems.stop_loss, check.general].filter((p) => p !== null);
   // In the dialog each field's problem shows under it, so the list under both holds only the one that concerns neither.
@@ -40,12 +42,14 @@ export function LevelInputs({ title, check, fields, onChange, dialog }: { title:
         {KINDS.map((kind) => {
           const estimate = check.estimates[kind];
           const own = dialog === undefined ? "" : ` ${id}-${kind}-problem`;
+          // The stop's field holds a distance in percent while a trailing stop is chosen.
+          const field = trails && kind === "stop_loss" && fields.stopMode === "trail" ? "trail" : FIELD[kind];
           return (
             <div key={kind}>
-              <label htmlFor={`${id}-${kind}`} className="block text-label text-fg-3">{levelName(kind, true)}</label>
-              <input {...AMOUNT_INPUT} id={`${id}-${kind}`} value={fields[FIELD[kind]]} inputMode="decimal" maxLength={24} aria-invalid={check.problems[kind] !== null} aria-describedby={`${id}-${kind}-estimate${own} ${id}-problems`}
-                onChange={(event) => onChange({ ...fields, [FIELD[kind]]: event.target.value })} className={INPUT} />
-              <p id={`${id}-${kind}-estimate`} className="mt-1 text-label leading-relaxed text-fg-3">{estimate === null ? "" : describeEstimate(kind, estimate, formatUsd, check.estimatedOn)}</p>
+              <label htmlFor={`${id}-${kind}`} className="block text-label text-fg-3">{field === "trail" ? "Trailing distance (%)" : levelName(kind, true)}</label>
+              <input {...AMOUNT_INPUT} id={`${id}-${kind}`} value={fields[field]} inputMode="decimal" maxLength={24} aria-invalid={check.problems[kind] !== null} aria-describedby={`${id}-${kind}-estimate${own} ${id}-problems`}
+                onChange={(event) => onChange({ ...fields, [field]: event.target.value })} className={INPUT} />
+              <p id={`${id}-${kind}-estimate`} className="mt-1 text-label leading-relaxed text-fg-3">{field === "trail" ? (check.trailNote ?? "") : estimate === null ? "" : describeEstimate(kind, estimate, formatUsd, check.estimatedOn)}</p>
               {dialog !== undefined && (
                 <div id={`${id}-${kind}-problem`} className="text-label leading-relaxed text-ember">
                   {check.problems[kind] !== null && <p className="mt-1">{check.problems[kind]}</p>}
@@ -56,6 +60,17 @@ export function LevelInputs({ title, check, fields, onChange, dialog }: { title:
           );
         })}
       </div>
+      {trails && (
+        <div role="radiogroup" aria-label="Type of stop" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-label text-fg-2">
+          {STOP_MODES.map(([mode, label]) => (
+            <label key={mode} className="flex min-h-6 items-center gap-1.5">
+              <input type="radio" name={`${id}-stop-mode`} checked={fields.stopMode === mode} onChange={() => onChange({ ...fields, stopMode: mode })} className="accent-glow focus-visible:outline-2 focus-visible:outline-glow" />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+      {trails && fields.stopMode === "trail" && <p className="mt-1 text-label leading-relaxed text-fg-3">{TRAIL_NOTE}</p>}
       {check.note !== null && <p className="mt-1 text-label leading-relaxed text-fg-3">{check.note}</p>}
       <div id={`${id}-problems`} className="space-y-1 text-label leading-relaxed text-ember">
         {listed.map((p) => <p key={p} className="mt-1">{p}</p>)}

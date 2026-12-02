@@ -2,21 +2,23 @@
  * Take-profit and stop-loss levels on a position, as the engine's V79 holds them (`engine_core::levels`):
  * which side of its reference price a level must lie on and how far (`Engine::check_level_distances`),
  * the levels a change sets anew or moves (`PositionLevels::moved_from`), which a request checks alone,
- * and what a level would realise.
+ * and what a level would realise; from V96 a trailing stop in place of the stop loss, as `engine_core::levels::trail` holds it.
  */
 
 import type { LevelKind, PositionLevelsWire } from "./engine/level-types";
 import type { MarketView } from "./engine/types";
+import { spokenRate } from "./fee-words";
 import { absFixed, fixedFromInt, fixedToWire, formatFixedPlaces, parseFixed, type Fixed } from "./fixed";
 import { mulBpsRounded, mulRounded } from "./fixed-rounding";
 
-/** A position's take profit and stop loss, either absent. */
+/** A position's take profit and stop loss, either absent, or a trailing stop's distance in bps in place of the stop loss: a position holds a stop loss or a trailing stop, never both. */
 export interface Levels {
   takeProfit: Fixed | null;
   stopLoss: Fixed | null;
+  trailBps: number | null;
 }
 
-export const NO_LEVELS: Levels = { takeProfit: null, stopLoss: null };
+export const NO_LEVELS: Levels = { takeProfit: null, stopLoss: null, trailBps: null };
 
 /** The largest price the engine accepts as input (`Fixed::MAX_INPUT`). */
 export const MAX_INPUT = fixedFromInt(1_000_000_000);
@@ -49,10 +51,27 @@ export function offeredLevelDistance(view: MarketView, protocolVersion: number |
   return protocolVersion !== null && protocolVersion >= LEVELS_PROTOCOL ? minLevelDistance(view) : null;
 }
 
+/** The protocol version from which a stop loss may be a trailing stop (V96). */
+export const TRAILS_PROTOCOL = 96;
+
+/** The widest a trailing stop may be, in bps of the best price (`MAX_TRAIL_BPS`). */
+export const MAX_TRAIL_BPS = 5_000;
+
+/** Whether the node takes a trailing stop in place of a stop loss in this market: it runs `protocolVersion` V96 or later and the market takes levels. */
+export function offeredTrails(view: MarketView, protocolVersion: number | null): boolean {
+  return protocolVersion !== null && protocolVersion >= TRAILS_PROTOCOL && offeredLevelDistance(view, protocolVersion) !== null;
+}
+
 /** The levels the account read gives a position, a malformed one read as absent. */
 export function decodeLevels(wire: PositionLevelsWire | undefined): Levels {
   const read = (text: string | undefined) => (text === undefined ? null : parseFixed(text));
-  return { takeProfit: read(wire?.take_profit), stopLoss: read(wire?.stop_loss) };
+  const bps = wire?.trail_bps;
+  return { takeProfit: read(wire?.take_profit), stopLoss: read(wire?.stop_loss), trailBps: bps !== undefined && Number.isSafeInteger(bps) && bps > 0 ? bps : null };
+}
+
+/** The level a position's trailing stop stands at now, from the account read; null while it holds none or the read is malformed. */
+export function decodeTrailingStop(wire: PositionLevelsWire | undefined): Fixed | null {
+  return wire?.trailing_stop === undefined ? null : parseFixed(wire.trailing_stop);
 }
 
 /** Levels in their wire form, each left out while unset, as a request names them and the account read lists them. */
@@ -60,6 +79,7 @@ export function levelsWire(levels: Levels): PositionLevelsWire {
   return {
     ...(levels.takeProfit === null ? {} : { take_profit: fixedToWire(levels.takeProfit) }),
     ...(levels.stopLoss === null ? {} : { stop_loss: fixedToWire(levels.stopLoss) }),
+    ...(levels.trailBps === null ? {} : { trail_bps: levels.trailBps }),
   };
 }
 
@@ -68,9 +88,9 @@ export function levelOf(levels: Levels, kind: LevelKind): Fixed | null {
   return kind === "take_profit" ? levels.takeProfit : levels.stopLoss;
 }
 
-/** Whether neither level is set. */
+/** Whether no level is set. */
 export function noLevels(levels: Levels): boolean {
-  return levels.takeProfit === null && levels.stopLoss === null;
+  return levels.takeProfit === null && levels.stopLoss === null && levels.trailBps === null;
 }
 
 /** Whether a level of `kind` lies above its reference: a long position's take profit and a short position's stop loss. */
@@ -78,11 +98,12 @@ export function levelAbove(kind: LevelKind, long: boolean): boolean {
   return (kind === "take_profit") === long;
 }
 
-/** The levels in `next` that `held` does not already hold, which are the only ones a change checks, as the engine's `moved_from` reads them. */
+/** The levels in `next` that `held` does not already hold, which are the only ones a change checks, as the engine's `moved_from` reads them; a trailing stop of the distance held is not moved. */
 export function movedLevels(next: Levels, held: Levels): Levels {
   return {
     takeProfit: next.takeProfit !== held.takeProfit ? next.takeProfit : null,
     stopLoss: next.stopLoss !== held.stopLoss ? next.stopLoss : null,
+    trailBps: next.trailBps !== held.trailBps ? next.trailBps : null,
   };
 }
 
@@ -107,6 +128,45 @@ export function checkLevels(levels: Levels, long: boolean, reference: Fixed, min
     if (refused !== null) return refused;
   }
   return null;
+}
+
+/** A trailing distance in bps as its field holds it, in percent with no trailing zeros: `150` is `1.5`. */
+export const trailText = (bps: number): string => spokenRate(bps).slice(0, -1);
+
+/** The stop a trailing stop of `bps` stands at when the best index price since it was set is `best`: that far below it for a long position, above it for a short one, the distance rounded up (`stop_at`). */
+export function trailStopAt(long: boolean, best: Fixed, bps: number): Fixed {
+  const distance = mulBpsRounded(best, bps, "up");
+  return long ? best - distance : best + distance;
+}
+
+/** The first stop a trailing stop of `bps` has when set at `mid`, checked as a stop loss against `reference`, and the refusal when it lies too close (`check_trail`); null when it is accepted. */
+export function checkTrailStart(bps: number, long: boolean, mid: Fixed, reference: Fixed, minDistanceBps: number): { first: Fixed; refusal: LevelRefusal | null } {
+  const first = trailStopAt(long, mid, bps);
+  return { first, refusal: first <= 0n || first > MAX_INPUT ? { kind: "stop_loss", why: "too_close", level: first, bound: first, reference, minDistanceBps } : checkLevel("stop_loss", first, long, reference, minDistanceBps) };
+}
+
+/** The smallest distance in whole basis points, within the market's limits, whose first stop at `mid` is accepted against `reference`; null when none is. */
+export function nearestTrail(long: boolean, mid: Fixed, reference: Fixed, minDistanceBps: number): number | null {
+  for (let bps = Math.max(minDistanceBps, 1); bps <= MAX_TRAIL_BPS; bps += 1) {
+    if (checkTrailStart(bps, long, mid, reference, minDistanceBps).refusal === null) return bps;
+  }
+  return null;
+}
+
+/** What a trailing distance's field holds: nothing, a distance, or text it refuses with the reason. */
+export type TrailInput = { kind: "empty" } | { kind: "trail"; bps: number } | { kind: "refused"; message: string };
+
+/** Reads a trailing distance's field as a percentage typed exactly: digits and one decimal point, above zero, with at most two decimal places, the basis point being the engine's unit. */
+export function parseTrail(text: string): TrailInput {
+  const trimmed = text.trim();
+  if (trimmed === "") return { kind: "empty" };
+  const match = /^(\d{1,5})(?:\.(\d*))?$/.exec(trimmed);
+  if (match === null || match[2] === "") return { kind: "refused", message: "Enter the trailing distance as a percentage in digits, such as 1.5." };
+  const [, whole = "0", fraction = ""] = match;
+  if (fraction.length > 2) return { kind: "refused", message: "Enter the trailing distance with at most two decimal places, such as 1.25." };
+  const bps = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  if (bps === 0) return { kind: "refused", message: "Enter a trailing distance above zero." };
+  return { kind: "trail", bps };
 }
 
 /** What a level's field holds: nothing, a level, or text it refuses with the reason. */

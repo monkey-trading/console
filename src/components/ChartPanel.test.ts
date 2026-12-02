@@ -84,11 +84,24 @@ describe("markersFor", () => {
       const held = account(qty, []);
       const position = held.positions[0];
       if (position === undefined) throw new Error("no position");
-      const state = withAccount(base, { ...held, positions: [{ ...position, levels: { takeProfit: fixedFromInt(take), stopLoss: fixedFromInt(stop) } }] });
+      const state = withAccount(base, { ...held, positions: [{ ...position, levels: { takeProfit: fixedFromInt(take), stopLoss: fixedFromInt(stop), trailBps: null } }] });
       const levels = markersFor(state, market).filter((l) => l.style === "solid");
       expect(levels).toEqual([{ price: take, tone: "glow", style: "solid", title: "Take profit" }, { price: stop, tone: "ember", style: "solid", title: "Stop loss" }]);
       expect(markersFor(state, market, false).map((l) => l.title)).toEqual(["Close-out"]);
     }
+  });
+
+  it("draws a trailing stop where it stands now, in the stop loss's colour, and none while the account read gives no level", async () => {
+    const { market, base } = await fixture();
+    const held = account(fixedFromInt(1), []);
+    const position = held.positions[0];
+    if (position === undefined) throw new Error("no position");
+    const trailing = { ...position, levels: { takeProfit: fixedFromInt(62_000), stopLoss: null, trailBps: 150 }, trailingStop: fixedFromInt(59_500) };
+    const state = withAccount(base, { ...held, positions: [trailing] });
+    expect(markersFor(state, market).filter((l) => l.style === "solid")).toEqual([{ price: 62_000, tone: "glow", style: "solid", title: "Take profit" }, { price: 59_500, tone: "ember", style: "solid", title: "Trailing stop" }]);
+    expect(markersFor(state, market, false).map((l) => l.title)).toEqual(["Close-out"]);
+    const unread = withAccount(base, { ...held, positions: [{ ...trailing, trailingStop: undefined }] });
+    expect(markersFor(unread, market).map((l) => l.title)).toEqual(["Long entry", "Take profit", "Close-out"]);
   });
 
   it("draws one level alone, and no line for a level another market's position holds", async () => {
@@ -96,9 +109,9 @@ describe("markersFor", () => {
     const held = account(fixedFromInt(1), []);
     const position = held.positions[0];
     if (position === undefined) throw new Error("no position");
-    const stopOnly = withAccount(base, { ...held, positions: [{ ...position, levels: { takeProfit: null, stopLoss: fixedFromInt(58_000) } }] });
+    const stopOnly = withAccount(base, { ...held, positions: [{ ...position, levels: { takeProfit: null, stopLoss: fixedFromInt(58_000), trailBps: null } }] });
     expect(markersFor(stopOnly, market).map((l) => l.title)).toEqual(["Long entry", "Stop loss", "Close-out"]);
-    const elsewhere = withAccount(base, { ...held, positions: [{ ...position, market: 2, levels: { takeProfit: fixedFromInt(1), stopLoss: null } }] });
+    const elsewhere = withAccount(base, { ...held, positions: [{ ...position, market: 2, levels: { takeProfit: fixedFromInt(1), stopLoss: null, trailBps: null } }] });
     expect(markersFor(elsewhere, market)).toEqual([]);
   });
 });

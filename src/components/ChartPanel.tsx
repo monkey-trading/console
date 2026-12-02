@@ -31,6 +31,7 @@ export function markersFor(state: ConsoleState, market: MarketModel, lines = tru
     const { takeProfit, stopLoss } = position.levels ?? NO_LEVELS;
     if (lines && takeProfit !== null) out.push({ price: fixedToNumber(takeProfit), tone: "glow", style: "solid", title: "Take profit" });
     if (lines && stopLoss !== null) out.push({ price: fixedToNumber(stopLoss), tone: "ember", style: "solid", title: "Stop loss" });
+    if (lines && position.trailingStop !== undefined) out.push({ price: fixedToNumber(position.trailingStop), tone: "ember", style: "solid", title: "Trailing stop" });
     const liq = closeOutMarker(state.account, market);
     if (liq !== null) out.push({ price: fixedToNumber(liq), tone: "fg-3", style: "dashed", title: "Close-out" });
   }

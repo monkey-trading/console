@@ -8,7 +8,7 @@ import { pressBatch } from "@/lib/close-all";
 import { CONFIRM_MIN_GAP_MS, CONFIRM_MS } from "@/lib/confirm-window";
 import { fixedFromWire, formatFixedPlaces } from "@/lib/fixed";
 import { CANCEL_ALL_KEEPS_LEVELS } from "@/lib/level-words";
-import { decodeLevels, formatLevel } from "@/lib/levels";
+import { decodeLevels, formatLevel, trailText } from "@/lib/levels";
 import type { RestingOrder } from "@/lib/engine/types";
 import { cancelOrder } from "@/lib/store/actions";
 import { cancelAll } from "@/lib/store/batch-actions";
@@ -122,6 +122,7 @@ export function OrdersView() {
 
 /** The take profit and stop loss a working order attaches when it fills, each null while it names none. */
 function levelsOf(order: RestingOrder, places: number): { takeProfit: string | null; stopLoss: string | null } {
-  const { takeProfit, stopLoss } = decodeLevels(order);
-  return { takeProfit: takeProfit === null ? null : formatLevel(takeProfit, places), stopLoss: stopLoss === null ? null : formatLevel(stopLoss, places) };
+  const { takeProfit, stopLoss, trailBps } = decodeLevels(order);
+  // A trailing stop attaches at the market's price when the order is executed, so only its distance is known now.
+  return { takeProfit: takeProfit === null ? null : formatLevel(takeProfit, places), stopLoss: trailBps !== null ? `Trailing ${trailText(trailBps)}%` : stopLoss === null ? null : formatLevel(stopLoss, places) };
 }

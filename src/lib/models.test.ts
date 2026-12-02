@@ -65,11 +65,21 @@ describe("decodeAccount's levels", () => {
     const view = { balance: "1", equity: "1", margin: "0", toxicity_bps: 0, orders: {}, positions: { "1": { qty: "1", entry: "100" }, "2": { qty: "-1", entry: "100" }, "3": { qty: "1", entry: "100" } } };
     const levels = { "1": { take_profit: "110", stop_loss: "95.5" }, "2": { stop_loss: "104" }, "3": {} };
     expect(decodeAccount({ ...view, levels }).positions.map((p) => p.levels)).toEqual([
-      { takeProfit: fixedFromInt(110), stopLoss: 95_500_000_000n },
-      { takeProfit: null, stopLoss: fixedFromInt(104) },
+      { takeProfit: fixedFromInt(110), stopLoss: 95_500_000_000n, trailBps: null },
+      { takeProfit: null, stopLoss: fixedFromInt(104), trailBps: null },
       undefined,
     ]);
     expect(decodeAccount(view).positions.every((p) => !("levels" in p))).toBe(true);
+  });
+
+  it("gives a position's trailing stop its distance and the level it stands at, and reads a malformed distance as none", () => {
+    const view = { balance: "1", equity: "1", margin: "0", toxicity_bps: 0, orders: {}, positions: { "1": { qty: "1", entry: "100" }, "2": { qty: "-1", entry: "100" }, "3": { qty: "1", entry: "100" } } };
+    const levels = { "1": { take_profit: "110", trail_bps: 150, trailing_stop: "98.5" }, "2": { trail_bps: 200 }, "3": { trail_bps: 0, trailing_stop: "98" } };
+    const [long, short, malformed] = decodeAccount({ ...view, levels }).positions;
+    expect(long).toMatchObject({ levels: { takeProfit: fixedFromInt(110), stopLoss: null, trailBps: 150 }, trailingStop: 98_500_000_000n });
+    expect(short?.levels).toEqual({ takeProfit: null, stopLoss: null, trailBps: 200 });
+    expect(short !== undefined && "trailingStop" in short).toBe(false);
+    expect(malformed !== undefined && "levels" in malformed).toBe(false);
   });
 });
 

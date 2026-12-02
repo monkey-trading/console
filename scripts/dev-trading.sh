@@ -24,6 +24,12 @@
 # BTC-USD's mock mid under the stop loss closing the position in one fill below it, and a new long's take profit filling at its
 # level or better after a restart past it.
 #
+# TRADING_SCENARIO=trails runs the trailing stop scenario instead (scripts/live/dev-trails.live.test.ts): a distance below the market's minimum,
+# one above 50% and one whose first stop is too close to the closing price stopped at the ticket, the first refused by the node too, a BTC-USD
+# long opened with a take profit and a 1% trailing stop, then a restart with the mid 3% higher raising the stop and one with the mid back inside
+# the trail leaving it, the distance moved from the position row, the trailing stop replaced by a stop loss price and set again, and a last restart
+# with the mid under the stop closing the position in one fill below it.
+#
 # TRADING_SCENARIO=portfolio runs the portfolio margin scenario instead (scripts/live/dev-portfolio.live.test.ts), on a node whose
 # genesis keeps the dev BTC-USD and ETH-USD offset group and gives tier 0 a 5% margin floor: a lone BTC-USD long shows no portfolio
 # detail, a hedge of it is previewed and earns an offset, closing its ETH-USD leg alone is refused at the ticket and at its Close as the
@@ -60,9 +66,10 @@ case "$scenario" in
   trading) test_file=scripts/live/dev-trading.live.test.ts ;;
   tiers) test_file=scripts/live/dev-volume-tier.live.test.ts ;;
   levels) test_file=scripts/live/dev-levels.live.test.ts ;;
+  trails) test_file=scripts/live/dev-trails.live.test.ts ;;
   portfolio) test_file=scripts/live/dev-portfolio.live.test.ts ;;
   notes) test_file=scripts/live/dev-notes.live.test.ts ;;
-  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, portfolio or notes, not $scenario" >&2; exit 1 ;;
+  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, portfolio or notes, not $scenario" >&2; exit 1 ;;
 esac
 api_port="${TRADING_API_PORT:-18080}"
 access_port="${TRADING_ACCESS_PORT:-28846}"
@@ -209,6 +216,10 @@ if [[ "$scenario" == notes ]]; then
 fi
 if [[ "$scenario" == portfolio ]]; then
   echo "PASS: a lone long showed no portfolio detail, a hedge was previewed and earned an offset, a lone close was refused at the ticket and its Close as the node refused it, a stop on that leg filled when triggered, and a reopened pair closed from Close hedge"
+  exit 0
+fi
+if [[ "$scenario" == trails ]]; then
+  echo "PASS: a trailing distance outside the limits or too close to the closing price stopped at the ticket and the first refused by the node, a long's take profit and 1% trailing stop from the ticket, the stop raised by a higher mid and left by a lower one, the distance moved from the position row, replaced by a stop loss price and set again, and the position closed in one fill below the stop"
   exit 0
 fi
 if [[ "$scenario" == levels ]]; then

@@ -81,7 +81,10 @@ export function describeReject(reject: Reject): string {
     case "batch_unsupported": return "This server does not yet support cancelling or closing everything in a single request.";
     case "notes_refused": return describeNotesRefusal(reject.reason);
     case "level_too_close":
-    case "levels_unsupported": return describeLevelReject(reject);
+    case "levels_unsupported":
+    case "trails_unsupported":
+    case "trail_out_of_range":
+    case "too_many_trails": return describeLevelReject(reject);
   }
   // A refusal the engine adds later must get a case above; until then the user still sees that one happened.
   return unnamed(reject);
@@ -103,6 +106,7 @@ function describeInvalidOrder(reason: string): string {
   if (reason === "no price to measure levels from") return "No price is available for this market, so the take profit and stop loss cannot be checked. Please try again once prices are updating.";
   if (reason === "a reduce-only order names no levels") return "An order that only reduces a position cannot set a take profit or stop loss.";
   if (reason === "the market names no minimum level distance") return "This market does not accept take-profit and stop-loss levels.";
+  if (reason === "a stop loss and a trailing stop are not both named") return "A position has either a stop loss or a trailing stop. Choose one of them and try again.";
   return `This order cannot be placed. ${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.$/, "")}.`;
 }
 
