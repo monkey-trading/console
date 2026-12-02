@@ -9,6 +9,7 @@ import { saveChoice } from "../engine/wallet-persist";
 import { UntrustedError } from "../engine/trust-errors";
 import { fixedFromWire, fixedToWire, formatFixedPlaces, parseFixed, type Fixed } from "../fixed";
 import { formatUsdc } from "../vault";
+import { describeGuaranteeMargin } from "../guaranteed-words";
 import { describeNamedLevels, describeTrailTooClose } from "../level-words";
 import { levelsWire, type Levels } from "../levels";
 import { describeReject } from "../messages";
@@ -237,7 +238,7 @@ export async function placeOrder(store: ConsoleStore, params: OrderParams, surfa
   // A trailing stop's refusal names its first stop, a price the trader never typed, so it is worded as a distance.
   const trail = params.levels?.trailBps ?? null;
   const trailClose = refused?.kind === "level_too_close" && trail !== null && fixedFromWire(refused.level) !== params.levels?.takeProfit ? describeTrailTooClose(refused, trail) : null;
-  if (refused !== null && refused.kind !== "no_price") store.notify(surface, trailClose ?? describeReject(refused));
+  if (refused !== null && refused.kind !== "no_price") store.notify(surface, trailClose ?? (refused.kind === "insufficient_margin" && params.levels?.guaranteed === true ? describeGuaranteeMargin(refused, true) : describeReject(refused)));
   else if (refused === null && !filled && cancelled) store.notify(surface, "Your order could not be filled, so it has been cancelled.");
   await store.refresh(true);
   // A refusal for want of a price names why from the market's pricing the read above brought.

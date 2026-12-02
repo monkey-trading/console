@@ -8,6 +8,7 @@ import type { SpreadTier } from "./engine/types";
 import { absFixed, type Fixed } from "./fixed";
 import { checkTicketLevels, type LevelCheck, type LevelFields } from "./level-check";
 import { levelsWait } from "./level-words";
+import { guaranteeTermsOf } from "./guarantee-terms";
 import { NO_LEVELS, offeredLevelDistance, offeredTrails } from "./levels";
 import type { HouseParams } from "./house";
 import type { AccountModel, MarketModel } from "./models";
@@ -79,7 +80,7 @@ export function ticketLevels(state: ConsoleState, market: MarketModel, order: Ti
   const capped = closing !== null && !closingExact(market) ? market.mark : null;
   return checkTicketLevels({
     market, side: order.side, qty: order.qty, resting: order.resting, price: order.resting ? order.triggerPrice : figures.prices.price,
-    held, heldLevels: position?.levels ?? NO_LEVELS, closing, capped, unmeasured, limits: figures.limits, trails: offeredTrails(market.view, state.protocolVersion), fields,
+    held, heldLevels: position?.levels ?? NO_LEVELS, closing, capped, unmeasured, limits: figures.limits, trails: offeredTrails(market.view, state.protocolVersion), guarantee: guaranteeTermsOf(market, state.protocolVersion, params?.stressLevels, market.stress), fields,
     toUsdDown: market.mark === null ? null : usdConverter(market.view, market.mark, "down"),
   });
 }

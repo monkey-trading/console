@@ -1,6 +1,7 @@
 /** What an order ticket shows before the user places the order: the quote, the margin it uses, the limits. */
 
 import { absFixed, bpsOf, divFixed, divFixedDown, fixedFromWire, fixedToWire, mulFixed, mulFixedDown, parseFixed, SCALE, type Fixed } from "./fixed";
+import { mulRounded, divRounded } from "./fixed-rounding";
 import { capFor } from "./house";
 import type { MarketView, Side, SpreadTier } from "./engine/types";
 import { describeReject } from "./messages";
@@ -191,14 +192,14 @@ export function contractUnit(market: MarketModel): string {
  * truncated; the engine's margin and cap figures round up, a difference of a billionth the ticket's
  * estimates ignore): through the market's FX mark, the pair's own listing (USD-JPY) at `price`
  * itself. Null when the market has no FX price to convert at; the identity for a USD market. `rounding` is
- * toward zero unless a caller says `"down"`, the rounding the engine's equity gives a profit or loss.
+ * toward zero unless a caller says `"down"`, the rounding the engine's equity gives a profit or loss, or `"up"`, the rounding a guaranteed stop's premium takes.
  */
-export function usdConverter(view: MarketView, price: Fixed, rounding: "toward-zero" | "down" = "toward-zero"): ((amount: Fixed) => Fixed) | null {
+export function usdConverter(view: MarketView, price: Fixed, rounding: "toward-zero" | "down" | "up" = "toward-zero"): ((amount: Fixed) => Fixed) | null {
   const currency = view.quote_currency;
   if (currency === undefined) return (amount) => amount;
   const fx = currency.fx_market === view.id ? price : view.fx_mark == null ? null : fixedFromWire(view.fx_mark);
   if (fx === null) return null;
-  const [mul, div] = rounding === "down" ? [mulFixedDown, divFixedDown] : [mulFixed, divFixed];
+  const [mul, div] = rounding === "down" ? [mulFixedDown, divFixedDown] : rounding === "up" ? [(a: Fixed, b: Fixed) => mulRounded(a, b, "up"), (a: Fixed, b: Fixed) => divRounded(a, b, "up")] : [mulFixed, divFixed];
   return currency.currency === "jpy" ? (amount) => div(amount, fx) : (amount) => mul(amount, fx);
 }
 

@@ -10,8 +10,10 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef } from "react";
 
 import { spokenRate } from "@/lib/fee-words";
-import type { Fixed } from "@/lib/fixed";
+import { formatUsd, type Fixed } from "@/lib/fixed";
 import { checkEditorLevels, type LevelFields } from "@/lib/level-check";
+import type { GuaranteeTerms } from "@/lib/guarantee-check";
+import { premiumHeldWords } from "@/lib/guaranteed-words";
 import { LEVELS_HELP, levelsSavedWords } from "@/lib/level-words";
 import { NO_LEVELS, type Levels } from "@/lib/levels";
 import type { MarketModel, PositionModel } from "@/lib/models";
@@ -33,10 +35,14 @@ interface Props {
   /** What closing the whole position fills at now, or null with `noClosing` saying why; and the mark while that close is the console's estimate, which a take profit is measured from instead. */
   closing: Fixed | null;
   noClosing: string;
+  /** Whether the market is shut or has no price, which holds a guaranteed stop to the shut-market rules. */
+  shut: boolean;
   capped: Fixed | null;
   limits: TicketLimits | null;
   /** Whether the server takes a trailing stop in place of a stop loss. */
   trails: boolean;
+  /** What the market offers a guaranteed stop at; null where it offers none. */
+  guarantee: GuaranteeTerms | null;
   toUsdDown: ((amount: Fixed) => Fixed) | null;
   /** Closes the dialog without saving: Cancel, or Escape, even while a save waits on the wallet, which the request then carries on with. */
   onCancel: () => void;
@@ -62,7 +68,7 @@ const BUTTON = "min-h-11 rounded border px-4 py-1.5 text-caption focus-visible:o
 /** A full-screen sheet on a phone; from 1024 px, a dialog centred over the page. */
 const SHEET = "m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto bg-ink-1 p-0 text-fg backdrop:bg-ink/70 lg:m-auto lg:h-fit lg:max-h-[calc(100dvh-2rem)] lg:w-[calc(100%-2rem)] lg:max-w-md lg:rounded-xl lg:border lg:border-line-2";
 
-export function LevelsEditor({ market, position, fields, onChange, closing, noClosing, capped, limits, trails, toUsdDown, onCancel, onSend, onSaved, saving, onSettled, readOnly, describedBy, onRemovedWithFocus, announced, hedged }: Props) {
+export function LevelsEditor({ market, position, fields, onChange, closing, noClosing, shut, capped, limits, trails, guarantee, toUsdDown, onCancel, onSend, onSaved, saving, onSettled, readOnly, describedBy, onRemovedWithFocus, announced, hedged }: Props) {
   const { store } = useSession();
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -101,7 +107,7 @@ export function LevelsEditor({ market, position, fields, onChange, closing, noCl
   // The field a refusal names, under which the dialog's notice shows; with none, it shows under the buttons. Every place keeps its regions mounted.
   const refusedAt = useConsoleValue((state) => state.notices.levels?.field ?? null);
   const long = position.qty > 0n;
-  const check = checkEditorLevels({ market, qty: position.qty, entry: position.entry, held: position.levels ?? NO_LEVELS, closing, noClosing, capped, limits, trails, fields, toUsdDown });
+  const check = checkEditorLevels({ market, qty: position.qty, entry: position.entry, held: position.levels ?? NO_LEVELS, closing, noClosing, shut, capped, limits, trails, guarantee, fields, toUsdDown });
   // The session's busy flag clears once the node answers; the save holds Save until its account read has landed too.
   const canSave = check.changed && !check.blocked && !busy && !saving && !readOnly;
   const rate = spokenRate(market.view.min_level_distance_bps ?? 0);
@@ -125,6 +131,7 @@ export function LevelsEditor({ market, position, fields, onChange, closing, noCl
         <div className="px-4 pb-4">
           <p id={help} className="mt-3 text-caption leading-relaxed text-fg-2">{LEVELS_HELP}</p>
           <LevelInputs title={`Take profit and stop loss for your ${market.symbol} ${long ? "long" : "short"} position`} check={check} fields={fields} onChange={onChange} trails={trails} dialog={{ notice: (kind) => <Notice surface="levels" shown={refusedAt === kind} /> }} />
+          {position.guaranteedPremium !== undefined && <p className="mt-2 text-label leading-relaxed text-fg-3">{premiumHeldWords(formatUsd(position.guaranteedPremium))}</p>}
           {closing !== null && <p className="mt-2 text-label leading-relaxed text-fg-3">The price at which your entire position would close is currently {capped === null ? "" : "estimated at "}{formatMark(closing, market.places)}{capped === null ? "" : `, and the market price is ${formatMark(capped, market.places)}`}. {capped === null
             ? `A new or moved take profit must be at least ${rate} ${long ? "above" : "below"} that closing price, and a new or moved stop loss at least ${rate} ${long ? "below" : "above"} it.`
             : `A new or moved stop loss must be at least ${rate} ${long ? "below" : "above"} that closing price, and a new or moved take profit at least ${rate} ${long ? "above" : "below"} the market price.`}</p>}

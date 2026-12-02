@@ -104,6 +104,7 @@ export function orderEvents(state: MockState, req: OrderRequest, account: Accoun
     const outcome = fillOrder(state, {
       address: req.account, market: req.market, side: req.side, qty, reduceOnly: req.reduce_only ?? false, orderId, cause, closeChecked: cause !== "close_all",
       slippage: { quoted, maxBps: req.kind.max_slippage_bps ?? runtime.listed.spec.max_slippage_bps },
+      ...(named.kind === "levels" && (named.levels.stopLoss !== null || named.levels.trailBps !== null) ? { namedStop: { guaranteed: named.levels.guaranteed ? named.levels.stopLoss : null } } : {}),
       ...(named.kind === "levels" ? { check: marketOrderLevels(state, req.account, account, { market: req.market, side: req.side, qty }, named.levels) } : {}),
     });
     if (!outcome.ok) return rejected(req, outcome.reject);
@@ -182,7 +183,9 @@ export function triggerResting(state: MockState, only?: string, orderId?: number
     const hit = limit !== null ? limitHit : buy ? runtime.mid >= level : runtime.mid <= level;
     if (!hit) continue;
     account.orders.delete(order.order_id);
-    const outcome = fillOrder(state, { address, market: order.market, side: order.side, qty, reduceOnly: order.reduce_only, orderId: order.order_id });
+    // A stop the order names replaces the guarantee the position holds, which the fill's reserve and caps leave out (`named_stop`).
+    const namesStop = order.stop_loss !== undefined || order.trail_bps !== undefined;
+    const outcome = fillOrder(state, { address, market: order.market, side: order.side, qty, reduceOnly: order.reduce_only, orderId: order.order_id, ...(namesStop ? { namedStop: { guaranteed: null } } : {}) });
     if (outcome.ok) events.push(...fillEvents(outcome), ...attachOrderLevels(state, address, account, order));
     else if (outcome.reject.kind === "close_spread_ceiling") events.push(...fillClosingSlice(state, address, order, qty, limit));
     else events.push({ type: "order_cancelled", account: address, order_id: order.order_id, reason: "unfillable" });

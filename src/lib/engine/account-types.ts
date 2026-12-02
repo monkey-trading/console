@@ -33,6 +33,8 @@ export interface AccountView extends MarginStandingWire {
   volume?: VolumeStandingWire;
   /** From V79, each position's take profit and stop loss, keyed by market id; absent while no position holds one. */
   levels?: Record<string, PositionLevelsWire>;
+  /** From V97, the premium each guaranteed stop would charge now on its position, in USD, keyed by market id; absent while none is set. */
+  guaranteed_stops?: Record<string, string>;
   /** From V81, while the parameters name an offset grid, the portfolio requirement and each offset group the account holds a member of. */
   portfolio_margin?: PortfolioMarginWire;
   /** From V95, the account's senior notes; absent while it holds none. */

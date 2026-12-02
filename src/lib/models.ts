@@ -55,6 +55,8 @@ export interface PositionModel {
   levels?: Levels;
   /** From V96, the level a trailing stop stands at now; absent without one, or while the node gives none. */
   trailingStop?: Fixed;
+  /** From V97, the premium its guaranteed stop would charge now, in USD, which is held back from free margin; absent without a guaranteed stop. */
+  guaranteedPremium?: Fixed;
 }
 
 /** A position's close fee as the account read gave it: its open time, the rate a gain paid then, and when that rate next fell. */
@@ -151,11 +153,13 @@ export function decodeAccount(view: AccountView): AccountModel {
   };
 }
 
-/** The levels the read gives the position in market `id`, and where its trailing stop stands, or nothing while it holds none. */
-function positionLevels(view: AccountView, id: string): { levels?: Levels; trailingStop?: Fixed } {
+/** The levels the read gives the position in market `id`, where its trailing stop stands and the premium its guaranteed stop holds back, or nothing while it holds none. */
+function positionLevels(view: AccountView, id: string): { levels?: Levels; trailingStop?: Fixed; guaranteedPremium?: Fixed } {
   const levels = decodeLevels(view.levels?.[id]);
   const trailingStop = levels.trailBps === null ? null : decodeTrailingStop(view.levels?.[id]);
-  return noLevels(levels) ? {} : { levels, ...(trailingStop === null ? {} : { trailingStop }) };
+  const text = levels.guaranteed ? view.guaranteed_stops?.[id] : undefined;
+  const premium = text === undefined ? null : parseFixed(text);
+  return noLevels(levels) ? {} : { levels, ...(trailingStop === null ? {} : { trailingStop }), ...(premium === null ? {} : { guaranteedPremium: premium }) };
 }
 
 /** `{ key: value }`, or nothing for an absent value, so a model from a node that predates a field has no key for it. */

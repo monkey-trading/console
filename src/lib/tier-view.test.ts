@@ -107,8 +107,8 @@ describe("orderLimitProblem", () => {
   });
 
   it("counts each position's take profit and stop loss together as one working order, and says so", () => {
-    const position = (market: number, levels?: { takeProfit: bigint | null; stopLoss: bigint | null; trailBps: number | null }) => ({ market, qty: 1n, entry: 1n, closeout: null, closeFee: null, ...(levels === undefined ? {} : { levels }) });
-    const held = { ...account(0, 23), positions: [position(1, { takeProfit: 2n, stopLoss: null, trailBps: null }), position(2, { takeProfit: 3n, stopLoss: 1n, trailBps: null }), position(3)] };
+    const position = (market: number, levels?: { takeProfit: bigint | null; stopLoss: bigint | null; trailBps: number | null, guaranteed: false }) => ({ market, qty: 1n, entry: 1n, closeout: null, closeFee: null, ...(levels === undefined ? {} : { levels }) });
+    const held = { ...account(0, 23), positions: [position(1, { takeProfit: 2n, stopLoss: null, trailBps: null, guaranteed: false }), position(2, { takeProfit: 3n, stopLoss: 1n, trailBps: null, guaranteed: false }), position(3)] };
     expect(ticketLimits(held, 1)).toMatchObject({ resting: 25, levelSlots: 2 });
     expect(orderLimitProblem(ticketLimits(held, 1), true)).toBe("Working order limit reached. Volume tier 0 allows up to 25 working orders at a time, and you have 25, counting the take profit and stop loss on each position as one. Cancel a working order or remove the levels from a position to place a new one, or trade more to reach a higher tier.");
   });

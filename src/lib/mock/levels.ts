@@ -9,6 +9,10 @@
 
 import type { EngineEvent, LevelKind, MarketId, OrderRequest, Reject, Side } from "../engine/types";
 import { absFixed, fixedToWire, parseFixed, type Fixed } from "../fixed";
+import { mulRounded } from "../fixed-rounding";
+import { EngineError } from "../engine/client";
+import { houseNav } from "./accounts";
+import { capRefusal, contributionOf, premiumOf, specOf, tooCloseRefusal } from "./guaranteed";
 import { checkLevels, checkTrailStart, levelOf, levelsWire, MAX_INPUT, MAX_TRAIL_BPS, movedLevels, NO_LEVELS, noLevels, type Levels } from "../levels";
 import { fillEvents, fillOrder, liveQuote } from "./execute";
 import { followTrails, slotRefusal, trailingStopOf, writeLevels } from "./level-state";
@@ -20,8 +24,11 @@ export type Named = { kind: "none" } | { kind: "levels"; levels: Levels } | { ki
 const invalid = (reason: string): Reject => ({ kind: "invalid_order", reason });
 
 /** The levels a request's wire fields name. */
-export function namedLevels(wire: { take_profit?: string; stop_loss?: string; trail_bps?: number }): Named {
-  if (wire.take_profit === undefined && wire.stop_loss === undefined && wire.trail_bps === undefined) return { kind: "none" };
+export function namedLevels(wire: { take_profit?: string; stop_loss?: string; trail_bps?: number; guaranteed_stop?: boolean }): Named {
+  const guaranteed = wire.guaranteed_stop === true;
+  // The node refuses a guaranteed trailing stop with a 400 before the request reaches the log, as no signed struct covers the pair.
+  if (guaranteed && wire.trail_bps !== undefined) throw new EngineError(400, "a guaranteed stop needs a stop loss and no trail");
+  if (wire.take_profit === undefined && wire.stop_loss === undefined && wire.trail_bps === undefined && !guaranteed) return { kind: "none" };
   if (wire.stop_loss !== undefined && wire.trail_bps !== undefined) return { kind: "invalid", reason: "a stop loss and a trailing stop are not both named" };
   const read = (text: string | undefined): Fixed | null | false => {
     if (text === undefined) return null;
@@ -29,7 +36,7 @@ export function namedLevels(wire: { take_profit?: string; stop_loss?: string; tr
     return value !== null && value > 0n && value <= MAX_INPUT ? value : false;
   };
   const [takeProfit, stopLoss] = [read(wire.take_profit), read(wire.stop_loss)];
-  return takeProfit === false || stopLoss === false ? { kind: "invalid", reason: "level out of range" } : { kind: "levels", levels: { takeProfit, stopLoss, trailBps: wire.trail_bps ?? null } };
+  return takeProfit === false || stopLoss === false ? { kind: "invalid", reason: "level out of range" } : { kind: "levels", levels: { takeProfit, stopLoss, trailBps: wire.trail_bps ?? null, guaranteed } };
 }
 
 /** The price a reduce-only close of a whole position of `held` in `market` fills at now, as the engine's `closing_price_at` prices it; null with no price. */
@@ -54,11 +61,35 @@ export function distanceRefusal(state: MockState, market: MarketId, levels: Leve
   if (bps === undefined) return invalid("the market names no minimum level distance");
   const refused = checkLevels(levels, long, reference, bps);
   if (refused !== null) return { kind: "level_too_close", level: fixedToWire(refused.level), min_distance_bps: bps, reference: fixedToWire(refused.reference) };
+  const guaranteed = guaranteedDistanceRefusal(state, market, levels, long, reference);
+  if (guaranteed !== null) return guaranteed;
   if (levels.trailBps === null || mid === undefined) return null;
   const bounds = trailBoundsRefusal(state, market, levels.trailBps);
   if (bounds !== null) return bounds;
   const { first, refusal } = checkTrailStart(levels.trailBps, long, mid, reference, bps);
   return refusal === null ? null : { kind: "level_too_close", level: fixedToWire(first), min_distance_bps: bps, reference: fixedToWire(reference) };
+}
+
+const unavailable = (reason: string): Reject => ({ kind: "guaranteed_stop_unavailable", reason });
+
+/** The engine's check of a guaranteed flag that needs no price: a stop loss to guarantee, and a market that offers guaranteed stops. */
+export function guaranteeRefusal(state: MockState, market: MarketId, levels: Levels): Reject | null {
+  if (!levels.guaranteed) return null;
+  if (levels.stopLoss === null || levels.trailBps !== null) return unavailable("a guaranteed stop needs a stop loss and no trail");
+  return specOf(state, market) === undefined ? unavailable("the market offers no guaranteed stops") : null;
+}
+
+/** The engine's `check_guaranteed_distance` for a guaranteed stop set anew or moved against `reference`, the closing price of a position that is long when `long`. */
+export function guaranteedDistanceRefusal(state: MockState, market: MarketId, levels: Levels, long: boolean, reference: Fixed): Reject | null {
+  const spec = specOf(state, market);
+  if (!levels.guaranteed || levels.stopLoss === null || spec === undefined) return null;
+  return tooCloseRefusal(state, market, spec, long, levels.stopLoss, reference);
+}
+
+/** The cap check for the guaranteed notional a stop at `level` on `qty` units adds to `address`'s account in `market`; null where it adds none. */
+export function guaranteedCapRefusal(state: MockState, account: AccountState, market: MarketId, qty: Fixed, level: Fixed): Reject | null {
+  const delta = mulRounded(absFixed(qty), level, "up") - contributionOf(account, market);
+  return delta > 0n ? capRefusal(state, market, delta, houseNav(state)) : null;
 }
 
 /**
@@ -71,6 +102,9 @@ export function checkNamedLevels(state: MockState, req: OrderRequest, price: Fix
   if (named.kind === "none") return null;
   if (req.reduce_only === true) return invalid("a reduce-only order names no levels");
   if (named.kind === "invalid") return invalid(named.reason);
+  const flagged = guaranteeRefusal(state, req.market, named.levels);
+  if (flagged !== null) return flagged;
+  if (named.levels.guaranteed && req.kind.kind !== "market") return unavailable("only a market order carries a guaranteed stop");
   // A market order's trailing stop is measured against its fill, but its bounds hold whatever the fill leaves; a working order's is measured from its own price.
   if (price === null) return named.levels.trailBps === null ? null : trailBoundsRefusal(state, req.market, named.levels.trailBps);
   return distanceRefusal(state, req.market, named.levels, req.side === "buy", price, price);
@@ -107,7 +141,7 @@ export function attachLevels(state: MockState, account: AccountState, address: s
   const held = account.levels.get(market) ?? NO_LEVELS;
   // A stop loss or a trailing stop the order names replaces the position's stop of either kind.
   const namesStop = levels.stopLoss !== null || levels.trailBps !== null;
-  return writeLevels(state, account, address, market, { takeProfit: levels.takeProfit ?? held.takeProfit, stopLoss: namesStop ? levels.stopLoss : held.stopLoss, trailBps: namesStop ? levels.trailBps : held.trailBps });
+  return writeLevels(state, account, address, market, { takeProfit: levels.takeProfit ?? held.takeProfit, stopLoss: namesStop ? levels.stopLoss : held.stopLoss, trailBps: namesStop ? levels.trailBps : held.trailBps, guaranteed: namesStop ? levels.guaranteed : held.guaranteed });
 }
 
 /** The level of the account's position in `market` its closing price reaches now, the stop loss first; null while it reaches neither or the market cannot trade. */
@@ -131,9 +165,20 @@ function fireLevel(state: MockState, address: string, account: AccountState, mar
   const level = kind === "stop_loss" ? (account.levels.get(market)?.stopLoss ?? trailingStopOf(account, market)) : levelOf(account.levels.get(market) ?? NO_LEVELS, kind);
   if (position === undefined || level === null) return [];
   const orderId = state.nextOrderId++;
-  const outcome = fillOrder(state, { address, market, side: position.qty > 0n ? "sell" : "buy", qty: absFixed(position.qty), reduceOnly: true, orderId, cause: kind });
+  // The position as it stands before the fill closes it, which its premium and shortfall are worked out on.
+  const qty = position.qty;
+  // A guaranteed stop closes at exactly its level with no spread, and the account pays its premium beside the fill (V97).
+  const guaranteed = kind === "stop_loss" && account.levels.get(market)?.guaranteed === true;
+  const closing = guaranteed ? closingPrice(state, address, market, qty) : null;
+  const premium = guaranteed ? premiumOf(state, market, qty, level) : 0n;
+  const outcome = fillOrder(state, { address, market, side: position.qty > 0n ? "sell" : "buy", qty: absFixed(position.qty), reduceOnly: true, orderId, cause: kind, ...(guaranteed ? { atLevel: level, premium } : {}) });
   if (!outcome.ok) return [];
-  return [{ type: "position_level_triggered", account: address, market, level: kind, price: fixedToWire(level), order_id: orderId }, ...fillEvents(outcome)];
+  const triggered: EngineEvent = { type: "position_level_triggered", account: address, market, level: kind, price: fixedToWire(level), order_id: orderId };
+  if (!guaranteed || closing === null) return [triggered, ...fillEvents(outcome)];
+  const better = qty > 0n ? level - closing : closing - level;
+  const shortfall = mulRounded(absFixed(qty), better > 0n ? better : 0n, "up");
+  const filled: EngineEvent = { type: "guaranteed_stop_filled", account: address, market, level: fixedToWire(level), closing_price: fixedToWire(closing), shortfall: fixedToWire(shortfall), premium: fixedToWire(premium), order_id: orderId };
+  return [triggered, filled, ...fillEvents(outcome)];
 }
 
 /** Fires a level of the account's position in `market` its closing price reaches now, after an entry's fill attached it. */
@@ -145,9 +190,18 @@ export function checkAttachedLevels(state: MockState, address: string, account: 
 /** Fires every level a price reaches, market by market and account by account, as each price's round runs after resting orders and before close-outs. */
 export function triggerLevels(state: MockState): EngineEvent[] {
   followTrails(state);
+  return everyAccount(state, (address, account, market) => checkAttachedLevels(state, address, account, market));
+}
+
+/** Fires the guaranteed stop losses a price reaches, never a take profit, before any working order fills, so that units a gap buys cannot inherit a guarantee already reached (V97). */
+export function triggerGuaranteedStops(state: MockState): EngineEvent[] {
+  return everyAccount(state, (address, account, market) => (account.levels.get(market)?.guaranteed === true && reachedLevel(state, address, account, market) === "stop_loss" ? fireLevel(state, address, account, market, "stop_loss") : []));
+}
+
+function everyAccount(state: MockState, each: (address: string, account: AccountState, market: MarketId) => EngineEvent[]): EngineEvent[] {
   const events: EngineEvent[] = [];
   for (const market of state.markets.keys()) {
-    for (const [address, account] of state.accounts) events.push(...checkAttachedLevels(state, address, account, market));
+    for (const [address, account] of state.accounts) events.push(...each(address, account, market));
   }
   return events;
 }

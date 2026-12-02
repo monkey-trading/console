@@ -65,8 +65,8 @@ describe("decodeAccount's levels", () => {
     const view = { balance: "1", equity: "1", margin: "0", toxicity_bps: 0, orders: {}, positions: { "1": { qty: "1", entry: "100" }, "2": { qty: "-1", entry: "100" }, "3": { qty: "1", entry: "100" } } };
     const levels = { "1": { take_profit: "110", stop_loss: "95.5" }, "2": { stop_loss: "104" }, "3": {} };
     expect(decodeAccount({ ...view, levels }).positions.map((p) => p.levels)).toEqual([
-      { takeProfit: fixedFromInt(110), stopLoss: 95_500_000_000n, trailBps: null },
-      { takeProfit: null, stopLoss: fixedFromInt(104), trailBps: null },
+      { takeProfit: fixedFromInt(110), stopLoss: 95_500_000_000n, trailBps: null, guaranteed: false },
+      { takeProfit: null, stopLoss: fixedFromInt(104), trailBps: null, guaranteed: false },
       undefined,
     ]);
     expect(decodeAccount(view).positions.every((p) => !("levels" in p))).toBe(true);
@@ -76,10 +76,22 @@ describe("decodeAccount's levels", () => {
     const view = { balance: "1", equity: "1", margin: "0", toxicity_bps: 0, orders: {}, positions: { "1": { qty: "1", entry: "100" }, "2": { qty: "-1", entry: "100" }, "3": { qty: "1", entry: "100" } } };
     const levels = { "1": { take_profit: "110", trail_bps: 150, trailing_stop: "98.5" }, "2": { trail_bps: 200 }, "3": { trail_bps: 0, trailing_stop: "98" } };
     const [long, short, malformed] = decodeAccount({ ...view, levels }).positions;
-    expect(long).toMatchObject({ levels: { takeProfit: fixedFromInt(110), stopLoss: null, trailBps: 150 }, trailingStop: 98_500_000_000n });
-    expect(short?.levels).toEqual({ takeProfit: null, stopLoss: null, trailBps: 200 });
+    expect(long).toMatchObject({ levels: { takeProfit: fixedFromInt(110), stopLoss: null, trailBps: 150, guaranteed: false }, trailingStop: 98_500_000_000n });
+    expect(short?.levels).toEqual({ takeProfit: null, stopLoss: null, trailBps: 200, guaranteed: false });
     expect(short !== undefined && "trailingStop" in short).toBe(false);
     expect(malformed !== undefined && "levels" in malformed).toBe(false);
+  });
+});
+
+describe("decodeAccount's guaranteed stops", () => {
+  it("gives a guaranteed stop its flag and the premium it holds back, and no flag to a trailing stop or a stop the read does not name", () => {
+    const view = { balance: "1", equity: "1", margin: "0", toxicity_bps: 0, orders: {}, positions: { "1": { qty: "1", entry: "100" }, "2": { qty: "1", entry: "100" }, "3": { qty: "1", entry: "100" } } };
+    const levels = { "1": { stop_loss: "95", guaranteed_stop: true }, "2": { stop_loss: "95" }, "3": { trail_bps: 100, guaranteed_stop: true } };
+    const [guaranteed, ordinary, trailing] = decodeAccount({ ...view, levels, guaranteed_stops: { "1": "49", "2": "7" } }).positions;
+    expect(guaranteed).toMatchObject({ levels: { stopLoss: fixedFromInt(95), guaranteed: true }, guaranteedPremium: fixedFromInt(49) });
+    expect(ordinary?.levels?.guaranteed).toBe(false);
+    expect(ordinary !== undefined && "guaranteedPremium" in ordinary).toBe(false);
+    expect(trailing?.levels?.guaranteed).toBe(false);
   });
 });
 

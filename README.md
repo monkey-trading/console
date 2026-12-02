@@ -273,6 +273,8 @@ restarts twice with moved prices so that a stop loss and then a take profit clos
 `TRADING_SCENARIO=trails` runs the trailing stop scenario instead, in which a long's trailing stop rises with a higher
 price after a restart, stays where it was when the price falls back, and closes the position once the price falls
 through it.
+`TRADING_SCENARIO=guaranteed` runs the guaranteed stop scenario instead, in which a long's guaranteed stop closes the
+position at exactly its level after a gap and the account pays the premium.
 `TRADING_SCENARIO=portfolio` runs the portfolio margin scenario instead, in which a BTC-USD and ETH-USD
 hedge earns a margin offset, closing one of its positions alone is refused, a stop order on that
 position is executed when it is triggered, and Close hedge closes the hedge whole.

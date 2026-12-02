@@ -12,10 +12,10 @@ import type { HouseScanView } from "./stats-types";
 import type { CurvePoint, MarketPricing, SpreadTier, StressLevel } from "./pricing-types";
 import type { VolumeTierWire } from "./volume-types";
 export type { VolumeTierWire } from "./volume-types";
-import type { LevelReject } from "./level-types";
+import type { GuaranteedStopSpecWire, LevelReject } from "./level-types";
 import type { NotesReject } from "./notes-types";
 import type { PortfolioGridWire } from "./portfolio-types";
-export type { LevelEvent, LevelKind, LevelReject, LevelsRemovedReason, PositionLevelsRequest, PositionLevelsWire } from "./level-types";
+export type { GuaranteedStopSpecWire, LevelEvent, LevelKind, LevelReject, LevelsRemovedReason, PositionLevelsRequest, PositionLevelsWire } from "./level-types";
 export type { Fill } from "./fill-types";
 export type { CloseFee, CurvePoint, ListingNotice, ListingNotices, MarketPricing, SpreadTier, StressLevel } from "./pricing-types";
 
@@ -75,6 +75,8 @@ export interface MarketView {
   weekend_margin?: { weekend_margin_bps: number; from: number; close: number; reopen: number };
   /** From V79, how far beyond its reference price a take profit or stop loss must lie, in bps; absent before V79, where a position takes no levels. */
   min_level_distance_bps?: number;
+  /** From V97, present only for a market that offers guaranteed stops. */
+  guaranteed_stop?: GuaranteedStopSpecWire;
 }
 
 /** `GET /v1/house`. */
@@ -130,6 +132,8 @@ export interface OrderRequest {
   stop_loss?: string;
   /** From V96, a trailing stop in place of `stop_loss`: its distance in bps. */
   trail_bps?: number;
+  /** From V97, whether the stop loss the order names is guaranteed. */
+  guaranteed_stop?: boolean;
   auth?: RequestAuth;
 }
 

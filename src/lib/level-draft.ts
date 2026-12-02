@@ -29,15 +29,15 @@ export interface HeldPosition {
   levels: Levels;
 }
 
-const sameLevels = (a: Levels, b: Levels) => a.takeProfit === b.takeProfit && a.stopLoss === b.stopLoss && a.trailBps === b.trailBps;
+const sameLevels = (a: Levels, b: Levels) => a.takeProfit === b.takeProfit && a.stopLoss === b.stopLoss && a.trailBps === b.trailBps && a.guaranteed === b.guaranteed;
 
 /** Whether two sets of fields hold the same stop: its mode and the text of each. */
-const sameStop = (a: LevelFields, b: LevelFields) => a.stopMode === b.stopMode && a.stopLoss === b.stopLoss && a.trail === b.trail;
+const sameStop = (a: LevelFields, b: LevelFields) => a.stopMode === b.stopMode && a.stopLoss === b.stopLoss && a.trail === b.trail && a.guaranteed === b.guaranteed;
 
 /** The fields a position's levels prefill: each as the plain digits it was set with, or empty; a trailing stop as its distance in percent, with the trailing mode chosen. */
 export function fieldsOf(levels: Levels): LevelFields {
   const wire = levelsWire(levels);
-  return { takeProfit: wire.take_profit ?? "", stopLoss: wire.stop_loss ?? "", trail: levels.trailBps === null ? "" : trailText(levels.trailBps), stopMode: levels.trailBps === null ? "price" : "trail" };
+  return { takeProfit: wire.take_profit ?? "", stopLoss: wire.stop_loss ?? "", trail: levels.trailBps === null ? "" : trailText(levels.trailBps), stopMode: levels.trailBps === null ? "price" : "trail", guaranteed: levels.guaranteed };
 }
 
 /**
@@ -57,7 +57,7 @@ export function openDraft(draft: LevelsDraft | null, owner: string | null, held:
   // The stop is one choice in two fields: it is replaced whole, or kept whole.
   const fields = {
     takeProfit: draft.fields.takeProfit === was.takeProfit ? now.takeProfit : draft.fields.takeProfit,
-    ...(sameStop(draft.fields, was) ? { stopLoss: now.stopLoss, trail: now.trail, stopMode: now.stopMode } : { stopLoss: draft.fields.stopLoss, trail: draft.fields.trail, stopMode: draft.fields.stopMode }),
+    ...(sameStop(draft.fields, was) ? { stopLoss: now.stopLoss, trail: now.trail, stopMode: now.stopMode, guaranteed: now.guaranteed } : { stopLoss: draft.fields.stopLoss, trail: draft.fields.trail, stopMode: draft.fields.stopMode, guaranteed: draft.fields.guaranteed }),
   };
   return { ...draft, base: position.levels, fields };
 }

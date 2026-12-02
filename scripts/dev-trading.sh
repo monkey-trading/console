@@ -30,6 +30,11 @@
 # the trail leaving it, the distance moved from the position row, the trailing stop replaced by a stop loss price and set again, and a last restart
 # with the mid under the stop closing the position in one fill below it.
 #
+# TRADING_SCENARIO=guaranteed runs the guaranteed stop scenario instead (scripts/live/dev-guaranteed.live.test.ts): a stop inside the market's distance
+# stopped at the ticket, a working order not offered the guarantee, both refused by the node with the refusals worded at the ticket, a BTC-USD long opened
+# with a guaranteed stop loss whose premium the account read states, the stop made ordinary (releasing the premium) and guaranteed again from the
+# position row, and a restart with the mid far under the stop closing the position at exactly its level with no spread and the premium charged.
+#
 # TRADING_SCENARIO=portfolio runs the portfolio margin scenario instead (scripts/live/dev-portfolio.live.test.ts), on a node whose
 # genesis keeps the dev BTC-USD and ETH-USD offset group and gives tier 0 a 5% margin floor: a lone BTC-USD long shows no portfolio
 # detail, a hedge of it is previewed and earns an offset, closing its ETH-USD leg alone is refused at the ticket and at its Close as the
@@ -67,9 +72,10 @@ case "$scenario" in
   tiers) test_file=scripts/live/dev-volume-tier.live.test.ts ;;
   levels) test_file=scripts/live/dev-levels.live.test.ts ;;
   trails) test_file=scripts/live/dev-trails.live.test.ts ;;
+  guaranteed) test_file=scripts/live/dev-guaranteed.live.test.ts ;;
   portfolio) test_file=scripts/live/dev-portfolio.live.test.ts ;;
   notes) test_file=scripts/live/dev-notes.live.test.ts ;;
-  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, portfolio or notes, not $scenario" >&2; exit 1 ;;
+  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio or notes, not $scenario" >&2; exit 1 ;;
 esac
 api_port="${TRADING_API_PORT:-18080}"
 access_port="${TRADING_ACCESS_PORT:-28846}"
@@ -216,6 +222,10 @@ if [[ "$scenario" == notes ]]; then
 fi
 if [[ "$scenario" == portfolio ]]; then
   echo "PASS: a lone long showed no portfolio detail, a hedge was previewed and earned an offset, a lone close was refused at the ticket and its Close as the node refused it, a stop on that leg filled when triggered, and a reopened pair closed from Close hedge"
+  exit 0
+fi
+if [[ "$scenario" == guaranteed ]]; then
+  echo "PASS: a guaranteed stop inside the market's distance stopped at the ticket, one on a working order not offered, both refused by the node and worded at the ticket, a long's guaranteed stop loss with its premium from the ticket, made ordinary and guaranteed again from the position row, and the position closed at exactly the stop's level with the premium charged"
   exit 0
 fi
 if [[ "$scenario" == trails ]]; then

@@ -3,7 +3,9 @@
 import type { LevelEvent, LevelKind, LevelReject, LevelsRemovedReason } from "./engine/level-types";
 import type { MarketId } from "./engine/types";
 import { spokenRate } from "./fee-words";
-import { fixedFromWire, formatFixedPlaces, type Fixed } from "./fixed";
+import { decimal } from "./decimal-text";
+import { describeGuaranteedFilled, describeGuaranteedReject } from "./guaranteed-words";
+import type { Fixed } from "./fixed";
 import { roundToPlaces } from "./fixed-rounding";
 import { formatLevel, levelAbove, MAX_TRAIL_BPS, NO_LEVELS, type LevelRefusal, type Levels } from "./levels";
 import { formatMark } from "./price-format";
@@ -112,18 +114,13 @@ export function levelSlotProblem(limits: TicketLimits | null, needsSlot: boolean
   return `Working order limit reached. Volume tier ${limits.tier} allows up to ${limits.orderLimit} working orders at a time, and the take profit and stop loss on a position together count as one. Cancel a working order, or remove the levels from another position, to set levels here.`;
 }
 
-/** A wire decimal grouped in thousands, with at most `places` places and no trailing zeros: `97500.50` is `97,500.5`. */
-function decimal(wire: string, places = 9): string {
-  const text = formatFixedPlaces(fixedFromWire(wire), places);
-  return text.replace(/0+$/, "").replace(/\.$/, "");
-}
-
 /**
  * The engine's refusal of a level, after the request reached it: one closer than the market's minimum distance to the price it
  * is measured from, or on the wrong side of it. That price is a position's closing price or a working order's own price, so it
  * is named as the price the level was measured from, to five places as the other refusals name a price, the level as it was set.
  */
 export function describeLevelReject(reject: LevelReject): string {
+  if (reject.kind === "guaranteed_stop_unavailable" || reject.kind === "guaranteed_stop_cap" || reject.kind === "guaranteed_stop_too_close") return describeGuaranteedReject(reject);
   if (reject.kind === "levels_unsupported") return "This server does not support take-profit and stop-loss levels yet.";
   if (reject.kind === "trails_unsupported") return "This server does not support trailing stops yet.";
   if (reject.kind === "trail_out_of_range") return describeTrailBounds(reject.min_bps);
@@ -138,13 +135,13 @@ export function describeLevelSlotReject(reject: { kind: "tier_order_limit"; tier
 }
 
 /** The stop an event names, as its name and where it stands: a stop loss at its price, a trailing stop at its distance; null when it names neither. */
-function stopOf(event: { stop_loss?: string; trail_bps?: number }): { name: string; at: string } | null {
-  if (event.stop_loss !== undefined) return { name: "stop loss", at: `at ${decimal(event.stop_loss)}` };
+function stopOf(event: { stop_loss?: string; trail_bps?: number; guaranteed_stop?: boolean }): { name: string; at: string } | null {
+  if (event.stop_loss !== undefined) return { name: event.guaranteed_stop === true ? "guaranteed stop loss" : "stop loss", at: `at ${decimal(event.stop_loss)}` };
   return event.trail_bps === undefined ? null : { name: "trailing stop", at: `at a distance of ${spokenRate(event.trail_bps)}` };
 }
 
 /** The levels an event names, as a phrase: `take profit at 105,000 and stop loss at 95,000`. */
-function namedLevels(event: { take_profit?: string; stop_loss?: string; trail_bps?: number }): string | null {
+function namedLevels(event: { take_profit?: string; stop_loss?: string; trail_bps?: number; guaranteed_stop?: boolean }): string | null {
   const stop = stopOf(event);
   const parts = [event.take_profit === undefined ? null : `take profit at ${decimal(event.take_profit)}`, stop === null ? null : `${stop.name} ${stop.at}`].filter((p) => p !== null);
   return parts.length === 0 ? null : parts.join(" and ");
@@ -177,6 +174,7 @@ export function describeLevelEvent(event: LevelEvent, symbolOf: (id: MarketId) =
       if (take === undefined) return `The ${stop.name} on the ${symbol} position was set ${stop.at}, with no take profit`;
       return `The take profit on the ${symbol} position was set at ${decimal(take)} and the ${stop.name} ${stop.at}`;
     }
+    case "guaranteed_stop_filled": return describeGuaranteedFilled(event, symbol);
     case "position_level_triggered": return `The ${NAMES[event.level]} at ${decimal(event.price)} on ${symbol} was reached, and the whole position was closed`;
     case "position_levels_removed": {
       const named = namedLevels(event) ?? "take profit and stop loss";
@@ -190,7 +188,7 @@ export function describeLevelEvent(event: LevelEvent, symbolOf: (id: MarketId) =
 
 /** The levels `levels` names, as the wallet's prompt states them at the market's places: `a take profit at 105,000.00 and a stop loss at 95,000.00`, or a trailing stop of its distance; null for none. */
 export function describeNamedLevels(levels: Levels, places: number): string | null {
-  const stop = levels.trailBps !== null ? `a trailing stop of ${spokenRate(levels.trailBps)}` : levels.stopLoss === null ? null : `a stop loss at ${formatLevel(levels.stopLoss, places)}`;
+  const stop = levels.trailBps !== null ? `a trailing stop of ${spokenRate(levels.trailBps)}` : levels.stopLoss === null ? null : `a ${levels.guaranteed ? "guaranteed " : ""}stop loss at ${formatLevel(levels.stopLoss, places)}`;
   const parts = [levels.takeProfit === null ? null : `a take profit at ${formatLevel(levels.takeProfit, places)}`, stop].filter((part) => part !== null);
   return parts.length === 0 ? null : parts.join(" and ");
 }
@@ -205,12 +203,15 @@ export function levelsSavedWords(symbol: string, levels: Levels, places: number,
   }
   if (take === null && stop === null) {
     // Names the stop a trailing stop's removal took away, as the levels it replaces were.
-    const was = held.trailBps !== null ? "trailing stop" : "stop loss";
+    const was = held.trailBps !== null ? "trailing stop" : held.guaranteed ? "guaranteed stop loss" : "stop loss";
     return `The take profit and ${was} on your ${symbol} position have been removed.`;
   }
+  const name = levels.guaranteed ? "guaranteed stop loss" : "stop loss";
+  // A stop the position held guaranteed that is now ordinary no longer holds a premium back.
+  const dropped = held.guaranteed && !levels.guaranteed ? " It is no longer guaranteed, so no premium is held back for it." : "";
   if (stop === null) return `The take profit on your ${symbol} position is now ${take}, and it has no stop loss.`;
-  if (take === null) return `The stop loss on your ${symbol} position is now ${stop}, and it has no take profit.`;
-  return `The take profit on your ${symbol} position is now ${take}, and the stop loss is ${stop}.`;
+  if (take === null) return `The ${name} on your ${symbol} position is now ${stop}, and it has no take profit.${dropped}`;
+  return `The take profit on your ${symbol} position is now ${take}, and the ${name} is ${stop}.${dropped}`;
 }
 
 /** The account notice for a trailing stop an order named whose position it could not attach to: what failed, and that the order was executed without it. */
@@ -229,8 +230,8 @@ export function levelClosedSentence(kind: LevelKind, symbol: string, level: stri
 export type EstimateBasis = "order" | "position";
 
 /** The level fields' estimate in words: what the level would realise on `basis` before the profit fee, a stop loss's marked as not guaranteed. */
-export function describeEstimate(kind: LevelKind, result: Fixed, usd: (value: Fixed) => string, basis: EstimateBasis): string {
+export function describeEstimate(kind: LevelKind, result: Fixed, usd: (value: Fixed) => string, basis: EstimateBasis, guaranteed = false): string {
   const what = result >= 0n ? "Estimated profit" : "Estimated loss";
   const on = basis === "order" ? "for the size this order opens" : "for the whole position";
-  return `${what} ${usd(result < 0n ? -result : result)} ${on}, before the profit fee${kind === "stop_loss" ? ", not guaranteed" : ""}`;
+  return `${what} ${usd(result < 0n ? -result : result)} ${on}, before the profit fee${kind !== "stop_loss" ? "" : guaranteed ? " and the premium" : ", not guaranteed"}`;
 }

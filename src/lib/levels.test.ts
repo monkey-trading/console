@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { LevelKind, MarketView } from "./engine/types";
 import { fixedFromInt, parseFixed, type Fixed } from "./fixed";
-import { checkLevel, checkTrailStart, decodeLevels, decodeTrailingStop, formatLevel, levelsWire, minLevelDistance, movedLevels, nearestTrail, NO_LEVELS, noLevels, offeredLevelDistance, offeredTrails, parseLevel, parseTrail, resultAtLevel, trailStopAt, trailText } from "./levels";
+import { guaranteedMinDistanceBps, guaranteedPremium, guaranteedSpecOf, checkLevel, checkTrailStart, decodeLevels, decodeTrailingStop, formatLevel, levelsWire, minLevelDistance, movedLevels, nearestTrail, NO_LEVELS, noLevels, offeredLevelDistance, offeredTrails, parseLevel, parseTrail, resultAtLevel, trailStopAt, trailText } from "./levels";
 
 const f = (text: string): Fixed => parseFixed(text) ?? 0n;
 const REF = fixedFromInt(100_000);
@@ -45,11 +45,11 @@ describe("checkLevel", () => {
 
 describe("movedLevels", () => {
   it("keeps only the levels a change sets anew or moves, as the engine measures them", () => {
-    const held = { takeProfit: fixedFromInt(110), stopLoss: fixedFromInt(90), trailBps: null };
-    expect(movedLevels({ takeProfit: fixedFromInt(110), stopLoss: fixedFromInt(95), trailBps: null }, held)).toEqual({ takeProfit: null, stopLoss: fixedFromInt(95), trailBps: null });
-    expect(movedLevels({ takeProfit: fixedFromInt(120), stopLoss: fixedFromInt(90), trailBps: null }, held)).toEqual({ takeProfit: fixedFromInt(120), stopLoss: null, trailBps: null });
-    expect(movedLevels({ takeProfit: null, stopLoss: null, trailBps: null }, held)).toEqual({ takeProfit: null, stopLoss: null, trailBps: null });
-    expect(movedLevels(held, { takeProfit: null, stopLoss: null, trailBps: null })).toEqual(held);
+    const held = { takeProfit: fixedFromInt(110), stopLoss: fixedFromInt(90), trailBps: null, guaranteed: false };
+    expect(movedLevels({ takeProfit: fixedFromInt(110), stopLoss: fixedFromInt(95), trailBps: null, guaranteed: false }, held)).toEqual({ takeProfit: null, stopLoss: fixedFromInt(95), trailBps: null, guaranteed: false });
+    expect(movedLevels({ takeProfit: fixedFromInt(120), stopLoss: fixedFromInt(90), trailBps: null, guaranteed: false }, held)).toEqual({ takeProfit: fixedFromInt(120), stopLoss: null, trailBps: null, guaranteed: false });
+    expect(movedLevels({ takeProfit: null, stopLoss: null, trailBps: null, guaranteed: false }, held)).toEqual({ takeProfit: null, stopLoss: null, trailBps: null, guaranteed: false });
+    expect(movedLevels(held, { takeProfit: null, stopLoss: null, trailBps: null, guaranteed: false })).toEqual(held);
   });
 });
 
@@ -66,9 +66,9 @@ describe("parseLevel", () => {
 
 describe("the wire", () => {
   it("decodes the account read's levels, a malformed one as absent, and writes each set level back", () => {
-    expect(decodeLevels({ take_profit: "105000", stop_loss: "nope" })).toEqual({ takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: null });
-    expect(decodeLevels(undefined)).toEqual({ takeProfit: null, stopLoss: null, trailBps: null });
-    expect(levelsWire({ takeProfit: null, stopLoss: f("97500.5"), trailBps: null })).toEqual({ stop_loss: "97500.5" });
+    expect(decodeLevels({ take_profit: "105000", stop_loss: "nope" })).toEqual({ takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: null, guaranteed: false });
+    expect(decodeLevels(undefined)).toEqual({ takeProfit: null, stopLoss: null, trailBps: null, guaranteed: false });
+    expect(levelsWire({ takeProfit: null, stopLoss: f("97500.5"), trailBps: null, guaranteed: false })).toEqual({ stop_loss: "97500.5" });
   });
 
   it("takes a market's distance only from a positive whole number, as every V79 listing names one", () => {
@@ -171,7 +171,7 @@ describe("a trailing stop", () => {
   });
 
   it("is read from the account as its distance, and its level apart from the levels", () => {
-    expect(decodeLevels({ take_profit: "110", trail_bps: 150, trailing_stop: "98.5" })).toEqual({ takeProfit: fixedFromInt(110), stopLoss: null, trailBps: 150 });
+    expect(decodeLevels({ take_profit: "110", trail_bps: 150, trailing_stop: "98.5" })).toEqual({ takeProfit: fixedFromInt(110), stopLoss: null, trailBps: 150, guaranteed: false });
     expect(decodeTrailingStop({ trail_bps: 150, trailing_stop: "98.5" })).toBe(f("98.5"));
     expect(decodeTrailingStop({ trail_bps: 150 })).toBeNull();
     expect(decodeTrailingStop(undefined)).toBeNull();
@@ -180,17 +180,17 @@ describe("a trailing stop", () => {
   });
 
   it("is named on the wire by its distance, in place of a stop loss, and counts as a level", () => {
-    expect(levelsWire({ takeProfit: null, stopLoss: null, trailBps: 150 })).toEqual({ trail_bps: 150 });
-    expect(levelsWire({ takeProfit: fixedFromInt(110), stopLoss: null, trailBps: 150 })).toEqual({ take_profit: "110", trail_bps: 150 });
-    expect(noLevels({ ...NO_LEVELS, trailBps: 150 })).toBe(false);
+    expect(levelsWire({ takeProfit: null, stopLoss: null, trailBps: 150, guaranteed: false })).toEqual({ trail_bps: 150 });
+    expect(levelsWire({ takeProfit: fixedFromInt(110), stopLoss: null, trailBps: 150, guaranteed: false })).toEqual({ take_profit: "110", trail_bps: 150 });
+    expect(noLevels({ ...NO_LEVELS, trailBps: 150, guaranteed: false })).toBe(false);
     expect(noLevels(NO_LEVELS)).toBe(true);
   });
 
   it("is moved only by a distance the position does not already hold", () => {
-    const held = { takeProfit: null, stopLoss: null, trailBps: 150 };
+    const held = { takeProfit: null, stopLoss: null, trailBps: 150, guaranteed: false };
     expect(movedLevels({ ...held }, held).trailBps).toBeNull();
-    expect(movedLevels({ ...held, trailBps: 200 }, held).trailBps).toBe(200);
-    expect(movedLevels({ ...NO_LEVELS, trailBps: 150 }, { ...NO_LEVELS, stopLoss: fixedFromInt(95) }).trailBps).toBe(150);
+    expect(movedLevels({ ...held, trailBps: 200, guaranteed: false }, held).trailBps).toBe(200);
+    expect(movedLevels({ ...NO_LEVELS, trailBps: 150, guaranteed: false }, { ...NO_LEVELS, stopLoss: fixedFromInt(95) }).trailBps).toBe(150);
     expect(movedLevels({ ...NO_LEVELS, stopLoss: fixedFromInt(95) }, held).stopLoss).toBe(fixedFromInt(95));
   });
 
@@ -198,5 +198,45 @@ describe("a trailing stop", () => {
     const view = { min_level_distance_bps: 30 } as MarketView;
     expect([null, 95, 96, 97].map((version) => offeredTrails(view, version))).toEqual([false, false, true, true]);
     expect(offeredTrails({} as MarketView, 96)).toBe(false);
+  });
+});
+
+describe("a guaranteed stop's terms", () => {
+  const SPEC = { premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 };
+  const view = { min_level_distance_bps: 30, guaranteed_stop: SPEC } as MarketView;
+
+  it("are offered once the server runs V97 or later in a market whose listing names them", () => {
+    expect([null, 96, 97, 98].map((version) => guaranteedSpecOf(view, version))).toEqual([null, null, SPEC, SPEC]);
+    expect(guaranteedSpecOf({ ...view, guaranteed_stop: undefined } as MarketView, 97)).toBeNull();
+    expect(guaranteedSpecOf({ ...view, min_level_distance_bps: undefined } as MarketView, 97)).toBeNull();
+    expect(guaranteedSpecOf({ ...view, guaranteed_stop: { ...SPEC, premium_tenth_bps: 0 } } as MarketView, 97)).toBeNull();
+  });
+
+  it("widen the distance to the larger of the listing's and the stress level's multiple of it, rounded up", () => {
+    expect([10_000, 25_000, 5_000, 0, 10_001].map((multiplier) => guaranteedMinDistanceBps(SPEC, multiplier))).toEqual([100, 250, 100, 100, 101]);
+  });
+
+  it("charge the rate on the position's value at the level, in USD rounded up", () => {
+    const usd = (amount: Fixed) => amount;
+    expect(guaranteedPremium(fixedFromInt(1), fixedFromInt(98_000), SPEC, usd)).toBe(fixedFromInt(49));
+    expect(guaranteedPremium(fixedFromInt(-1), f("98000.000000001"), SPEC, usd)).toBe(fixedFromInt(49) + 1n);
+    expect(guaranteedPremium(fixedFromInt(1), fixedFromInt(98_000), SPEC, (amount) => amount * 2n)).toBe(fixedFromInt(98));
+  });
+
+  it("are read from the account as a flag on a stop loss, and sent as one", () => {
+    expect(decodeLevels({ stop_loss: "98000", guaranteed_stop: true })).toEqual({ takeProfit: null, stopLoss: fixedFromInt(98_000), trailBps: null, guaranteed: true });
+    expect(decodeLevels({ guaranteed_stop: true }).guaranteed).toBe(false);
+    expect(decodeLevels({ stop_loss: "98000" }).guaranteed).toBe(false);
+    expect(levelsWire({ takeProfit: null, stopLoss: fixedFromInt(98_000), trailBps: null, guaranteed: true })).toEqual({ stop_loss: "98000", guaranteed_stop: true });
+    expect(levelsWire({ takeProfit: null, stopLoss: null, trailBps: null, guaranteed: true })).toEqual({});
+  });
+
+  it("are checked again for a stop that becomes guaranteed, though it lies where it did", () => {
+    const held = { takeProfit: null, stopLoss: fixedFromInt(98_000), trailBps: null, guaranteed: false };
+    expect(movedLevels({ ...held, guaranteed: true }, held)).toEqual({ takeProfit: null, stopLoss: fixedFromInt(98_000), trailBps: null, guaranteed: true });
+    expect(movedLevels({ ...held, guaranteed: true }, { ...held, guaranteed: true })).toEqual(NO_LEVELS);
+    expect(movedLevels({ ...held, stopLoss: fixedFromInt(97_000), guaranteed: true }, { ...held, guaranteed: true })).toMatchObject({ stopLoss: fixedFromInt(97_000), guaranteed: true });
+    // Made ordinary again, it is a stop loss moved by nothing.
+    expect(movedLevels(held, { ...held, guaranteed: true })).toEqual(NO_LEVELS);
   });
 });
