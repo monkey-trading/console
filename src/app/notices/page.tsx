@@ -45,7 +45,7 @@ export default function Page() {
         <p className={P}>
           If your account has sub-accounts, the app saves which one you last used in your browser&apos;s storage, so
           that a later page load opens the same account: the address of that sub-account, with no keys or secrets. It
-          is removed when you go back to your main account, and ignored when that sub-account no longer exists. Each
+          is removed when you go back to your main account, and ignored when that sub-account no longer exists. The app also keeps the addresses of your sub-accounts there, as your account last listed them, so that disconnecting, or a different wallet taking over, can remove their session keys. Each
           sub-account you trade in also has a session key of its own, which is saved and removed as the session key
           above is, except that the server refusing it ends only that sub-account&apos;s authorization and leaves your
           wallet connected. It can place and cancel orders in that sub-account alone.

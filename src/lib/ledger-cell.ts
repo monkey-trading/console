@@ -47,12 +47,12 @@ export function scheduleNotice(status: LedgerState["scheduleStatus"]): string | 
 }
 
 /** What the header's totals cover, so a total over a part of the history says so; `begins` is where the results held are complete from, once every list is read to its end. */
-export function coverageNote(held: number, totals: LedgerTotals, more: boolean, full: boolean, begins: number | null = null): string {
+export function coverageNote(held: number, totals: LedgerTotals, more: boolean, full: boolean, begins: number | null = null, pooled = false): string {
   const results = `${groupThousands(held)} result${held === 1 ? "" : "s"}`;
   const covers = full
     ? `The totals cover the ${results} loaded, which is the maximum this list can hold. Older results are not included.`
     : more ? `The totals cover the ${results} loaded so far. Select Load more to include older results.` : begins === null ? "The totals cover all of your realised results." : `The totals cover all of your realised results since ${historyStart(begins)}.`;
-  return totals.monkeyShort ? `${covers} The MONKEY total excludes losses shown as Pending, Loading or —.` : covers;
+  return totals.monkeyShort && !pooled ? `${covers} The MONKEY total excludes losses shown as Pending, Loading or —.` : covers;
 }
 
 /** The line under the rows saying that older results are not available: with the rows held, or while older pages remain behind a tab whose loaded rows realise nothing; null when no page has stated a start, or nothing is held and nothing remains, which the empty state says. */
@@ -65,9 +65,9 @@ export function startNote(begins: number | null, held: number, more: boolean): s
  * that one row), and the status line gives a read's error together with the coverage note, so a failed
  * "Load more" leaves the totals qualified.
  */
-export function ledgerHeader(state: Pick<LedgerState, "status" | "error" | "scheduleStatus">, held: number, totals: LedgerTotals, more: boolean, full: boolean, begins: number | null = null): { blank: boolean; status: string } {
+export function ledgerHeader(state: Pick<LedgerState, "status" | "error" | "scheduleStatus">, held: number, totals: LedgerTotals, more: boolean, full: boolean, begins: number | null = null, pooled = false): { blank: boolean; status: string } {
   const ready = state.status === "ready";
-  const parts = [state.error ?? "", ready ? coverageNote(held, totals, more, full, begins) : "", scheduleNotice(state.scheduleStatus) ?? ""];
+  const parts = [state.error ?? "", ready ? coverageNote(held, totals, more, full, begins, pooled) : "", scheduleNotice(state.scheduleStatus) ?? ""];
   return { blank: !ready, status: parts.filter(Boolean).join(" ") };
 }
 

@@ -10,6 +10,7 @@ import type { Progress, Wallet } from "../engine/wallet";
 import { describeReject, describeTierRate } from "../messages";
 import type { BlockReason, NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
+import { notifyFor } from "./acting";
 import { offChain } from "./wallet-chain";
 
 /** A signed request stays valid this long past the node's signed time, within the engine's five-minute cap (`MAX_EXPIRY_AHEAD_MS`). */
@@ -87,6 +88,8 @@ export async function signed(
   send: (auth: RequestAuth, wallet: Wallet, account: string) => Promise<ActionResult>,
   onNonceTaken: OnNonceTaken,
   forAccount?: string,
+  /** Whether a failure is said only while the terminal still acts for `forAccount`: for a request of the account in use, as a trade is, and not for the wallet's own, as Funding's are. */
+  gated = false,
 ): Promise<Outcome> {
   store.clearNotice(surface);
   const wallet = usableWallet(store, "sign", surface);
@@ -121,7 +124,8 @@ export async function signed(
     // A wallet that declines or fails after its connection ended has nothing to tell the connection that came next.
     if (error === DISCONNECTED || (!left && store.liveWallet !== wallet)) return { ok: false };
     if (store.noteAccess(error)) return { ok: false };
-    store.notify(surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
+    if (gated) notifyFor(store, account, surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
+    else store.notify(surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
     // A sent request the node refused, left unanswered, or answered unverifiably may still have run: the account is read again, but not waited for, since every tick can ask that read to run again and the controls would stay busy for as long as ticks keep coming.
     if (left) void store.refresh(true);
     return { ok: false };

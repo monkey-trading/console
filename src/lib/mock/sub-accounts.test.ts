@@ -121,7 +121,7 @@ describe("a sub-account", () => {
 });
 
 describe("a sub-account's session key", () => {
-  it("trades for the sub-account only, and a transfer it signs is refused in the log", async () => {
+  it("trades for the sub-account only, and a transfer it signs is answered 401 before the log", async () => {
     const node = await funded(100_000);
     await open(node, 0);
     const sub = subAccountAddress(ME, 0);
@@ -132,8 +132,9 @@ describe("a sub-account's session key", () => {
     expect(types(registered.events)).toEqual(["session_key_registered"]);
     // The registration spent the sub-account's own nonce 0; the key signs on its own sequence.
     expect((await node.client.nonce(key)).next_nonce).toBe(0);
-    const refused = await node.client.subAccounts.transfer({ account: sub, to: ME, amount: "10", auth: { nonce: 0, expires_at: node.client.state.now + 60_000, signature: sig } });
-    expect(refused.events[0]).toMatchObject({ type: "transfer_rejected", reason: { kind: "session_key_scope" } });
+    const before = node.client.headSeq;
+    await expect(node.client.subAccounts.transfer({ account: sub, to: ME, amount: "10", auth: { nonce: 0, expires_at: node.client.state.now + 60_000, signature: sig } })).rejects.toMatchObject({ status: 401 });
+    expect(node.client.headSeq).toBe(before);
   });
 });
 
@@ -189,3 +190,21 @@ describe("MONKEY emissions", () => {
     expect(close(node)).toEqual([]);
   });
 });
+
+describe("one tier across the owner's accounts", () => {
+  it("counts a lot that matured in a sub-account for the owner too, with no fill since to settle it", async () => {
+    const node = await funded(100_000);
+    await open(node, 0);
+    const sub = subAccountAddress(ME, 0);
+    await transfer(node, sub, "50000");
+    const mark = (await node.client.markets()).find((m) => m.id === 1)?.mark ?? "0";
+    await node.client.placeOrder({ account: sub, client_id: 1, market: 1, side: "buy", qty: "0.1", kind: { kind: "market", quoted: mark, max_slippage_bps: 50 }, auth: { nonce: 0, expires_at: node.client.state.now + 60_000, signature: `0x${"ab".repeat(65)}` } });
+    expect(Number((await node.client.account(ME)).volume?.pending)).toBeGreaterThan(0);
+    node.client.tick(node.client.state.now + 120_000);
+    const [owner, held] = [await node.client.account(ME), await node.client.account(sub)];
+    expect(Number(owner.volume?.matured)).toBeGreaterThan(0);
+    expect(owner.volume?.matured).toBe(held.volume?.matured);
+    expect(owner.volume?.pending).toBe("0");
+  });
+});
+

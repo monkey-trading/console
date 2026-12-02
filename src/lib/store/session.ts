@@ -17,7 +17,8 @@ import { sessionKeySigner } from "../engine/session-key-class";
 import type { Wallet } from "../engine/wallet";
 import { formatStamp } from "../time";
 import { describeReject } from "../messages";
-import { actingAddress, accountNameOf, MAIN_NAME } from "../sub-accounts";
+import { actingAddress, accountNameOf, isActing, MAIN_NAME } from "../sub-accounts";
+import { notifyFor } from "./acting";
 import { DISCONNECTED, domainOf, errorText, notBusy, prompting, REQUEST_TTL_MS } from "./signing";
 import type { NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
@@ -93,9 +94,10 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
     if (store.liveWallet !== wallet) return false;
     const refused = result.events.find((e) => e.type === "session_key_rejected");
     if (refused && refused.type === "session_key_rejected") {
-      store.patch({ sessionRefusal: refused.reason });
+      // Said, and held for signing, only while the account the login was for is the one in use.
+      if (isActing(store.getSnapshot(), account)) store.patch({ sessionRefusal: refused.reason });
       // The setup step shows the refusal itself, with the way out; anywhere else it is said where the login was asked for.
-      if (surface !== "setup") store.notify(surface, describeReject(refused.reason));
+      if (surface !== "setup") notifyFor(store, account, surface, describeReject(refused.reason));
       return false;
     }
     if (!result.events.some((e) => e.type === "session_key_registered")) throw new Error("The server did not authorize this browser to trade.");
@@ -107,7 +109,7 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
     return true;
   } catch (error) {
     if (store.liveWallet !== wallet) return false; // disconnected mid-login: nothing to report
-    if (!store.noteAccess(error)) store.notify(surface, errorText(error));
+    if (!store.noteAccess(error)) notifyFor(store, account, surface, errorText(error));
     return false;
   }
 }

@@ -14,7 +14,7 @@ import { isMine } from "./feed";
  * no control the trader pressed to say why. A level that closed a position did what the trader set it to do,
  * so it is a status; the others are failures.
  */
-export function accountNotice(message: StreamMessage, viewer: string | readonly string[] | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string, nameOf: (account: string) => string | null = () => null): Pick<Notice, "text" | "tone"> | null {
+export function accountNotice(message: StreamMessage, viewer: string | readonly string[] | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string, nameOf: (account: string) => string | null = () => null, inUse?: string): Pick<Notice, "text" | "tone"> | null {
   // A wallet with sub-accounts hears of each one's events. What one account's events say never hides another's, so each account is judged alone and the notice names it: "In Sub-account 2: ...".
   const owners = [...new Set(message.events.flatMap((e) => ("account" in e && e.account !== null && isMine(e, viewer) ? [e.account.toLowerCase()] : [])))];
   const found = (owners.length > 1 ? owners : [undefined]).flatMap((owner) => {
@@ -22,7 +22,10 @@ export function accountNotice(message: StreamMessage, viewer: string | readonly 
     const one = accountNoticeOf({ ...message, events }, owner ?? viewer, params, symbolOf);
     if (one === null) return [];
     const names = [...new Set(one.accounts.flatMap((a) => nameOf(a) ?? []))].map((name) => (name === MAIN_NAME ? "your main account" : name));
-    return [{ text: names.length === 0 ? one.text : `In ${names.join(" and ")}: ${one.text}`, tone: one.tone }];
+    // History shows the account in use: another account's details are there once it is selected.
+    const elsewhere = inUse !== undefined && one.accounts.some((a) => a !== inUse.toLowerCase());
+    const text = elsewhere ? one.text.replace("The details are shown in History.", "Select that account to see the details in its History.").replace("and the details are shown in History.", "and you can see the details in its History once you select that account.") : one.text;
+    return [{ text: names.length === 0 ? text : `In ${names.join(" and ")}: ${text}`, tone: one.tone }];
   });
   if (found.length === 0) return null;
   return { text: found.map((one) => one.text).join(" "), tone: found.some((one) => one.tone === "error") ? "error" : "info" };

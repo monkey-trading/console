@@ -237,7 +237,7 @@ export class ConsoleStore {
     const state = this.snapshot;
     // The activity and the ledger follow the account the terminal acts for; notices come from every account the wallet owns, naming it once it owns more than one.
     const viewer = actingAddress(state) ?? this.viewer;
-    const said = accountNotice(message, state.wallet === null ? this.viewer : ownedAddresses(state), state.houseParams, (id) => state.markets.find((m) => m.id === id)?.symbol ?? `market ${id}`, (account) => (state.subAccounts.owned.length === 0 ? null : accountNameOf(state, account)));
+    const said = accountNotice(message, state.wallet === null ? this.viewer : ownedAddresses(state), state.houseParams, (id) => state.markets.find((m) => m.id === id)?.symbol ?? `market ${id}`, (account) => (state.subAccounts.owned.length === 0 ? null : accountNameOf(state, account)), actingAddress(state) ?? undefined);
     if (said !== null) this.notify("account", said.text, said.tone);
     this.pacing?.observe(message);
     if (message.events.some((event) => event.type === "admin_applied")) stalePricing(this); // parameters, listings or notices may have changed

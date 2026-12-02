@@ -51,7 +51,7 @@ export function PnlLedger() {
   const full = atBound(ledger.data);
   const complete = completeFrom(ledger.data);
   const start = startNote(begins, items.length, more);
-  const { blank, status } = ledgerHeader(ledger, items.length, totals, more, full, complete);
+  const { blank, status } = ledgerHeader(ledger, items.length, totals, more, full, complete, pooled);
   const rowFor = (item: (typeof items)[number]) => ({ item, symbol: names.get(item.row.market)?.symbol ?? `market ${item.row.market}`, places: names.get(item.row.market)?.places ?? 2, scheduleStatus: ledger.scheduleStatus });
   const empty = !ready ? (ledger.status === "failed" ? "Your realised results could not be loaded." : "Loading your realised results…") : more ? "The results loaded so far include no realised profit or loss. Select Load more to see older results." : `${complete === null ? "You have no realised profit or loss yet." : emptySince("results", complete)} Closed positions, close-outs and cash paid in lieu after a stock split will be listed here.`;
 
@@ -70,7 +70,7 @@ export function PnlLedger() {
           <ul className="lg:hidden" aria-label="Realised results">{items.map((item) => <PnlLedgerCard key={item.row.cursor} {...rowFor(item)} />)}</ul>
           <div role="region" aria-label="Realised results table" tabIndex={0} className="hidden overflow-x-auto outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow lg:block">
             <table className="w-full min-w-[720px] text-caption">
-              <thead><tr className="border-b border-line"><th className={TH}>Time</th><th className={TH}>Market</th><th className={TH}>Closed</th><th className={TH}>Contracts</th><th className={TH}>Price</th><th className={TH}>Realised P&amp;L</th><th className={TH}>Profit fee</th><th className={TH} title={ACCRUES}>MONKEY</th></tr></thead>
+              <thead><tr className="border-b border-line"><th className={TH}>Time</th><th className={TH}>Market</th><th className={TH}>Closed</th><th className={TH}>Contracts</th><th className={TH}>Price</th><th className={TH}>Realised P&amp;L</th><th className={TH}>Profit fee</th><th className={TH} title={pooled ? POOLED : ACCRUES}>MONKEY</th></tr></thead>
               <tbody>{items.map((item) => <PnlLedgerTableRow key={item.row.cursor} {...rowFor(item)} />)}</tbody>
             </table>
           </div>
@@ -80,7 +80,7 @@ export function PnlLedger() {
         {ledger.status === "failed" && <button type="button" className={BUTTON} onClick={(event) => { keepFocus(event.currentTarget); store.ledger.open(address); }}>Try again</button>}
         {ready && more && !full && <button type="button" className={BUTTON} disabled={ledger.more} onClick={(event) => { keepFocus(event.currentTarget); void store.ledger.loadMore(); }}>{ledger.more ? "Loading" : "Load more"}</button>}
         {ready && start !== null && <p className="mt-2">{start}</p>}
-        <p className="mt-2">{COLUMN_NOTE}</p>
+        {!pooled && <p className="mt-2">{COLUMN_NOTE}</p>}
       </div>
     </div>
   );

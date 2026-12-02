@@ -42,6 +42,15 @@ describe("accountNotice for a wallet's accounts", () => {
     expect(say([closeOut(STRANGER)])).toBeNull();
   });
 
+  it("sends the trader to the History of an account that is not in use, and leaves the one in use as it was", () => {
+    const stop: EngineEvent = { type: "position_level_triggered", account: SUB1, market: 1, level: "stop_loss", price: "95000", order_id: 7 };
+    const say = (inUse: string) => accountNotice(message([stop]), [MAIN, SUB1, SUB2], null, symbolOf, (a) => names[a] ?? null, inUse)?.text;
+    expect(say(SUB1)).toContain("The details are shown in History.");
+    expect(say(MAIN)).toContain("Select that account to see the details in its History.");
+    expect(say(MAIN)).not.toContain("are shown in History");
+    expect(accountNotice(message([closeOut(SUB1)]), [MAIN, SUB1], null, symbolOf, (a) => names[a] ?? null, MAIN)?.text).toContain("you can see the details in its History once you select that account.");
+  });
+
   it("names a stop that closed a position in the account it belongs to", () => {
     const stop: EngineEvent = { type: "position_level_triggered", account: SUB1, market: 1, level: "stop_loss", price: "95000", order_id: 7 };
     expect(say([stop])).toBe("In Sub-account 1: Your stop loss at 95,000 on BTC-USD was reached, so the entire position was closed. The details are shown in History.");

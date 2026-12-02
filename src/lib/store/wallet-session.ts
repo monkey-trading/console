@@ -63,6 +63,7 @@ export function walletSessionEnded(store: ConsoleStore, topic: string): void {
   if (store.deps.persistence !== undefined) {
     clearChoiceIf(store.deps.persistence, { kind: "walletconnect", topic });
     removeHeldKey(store, store.liveWallet);
+    forgetAccounts(store, store.liveWallet);
   }
   // The dead session cannot sign a revocation, so the key's registration is left to expire.
   dropWallet(store, false);

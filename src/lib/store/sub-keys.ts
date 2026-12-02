@@ -11,6 +11,8 @@ interface Held {
 export class SubKeys {
   private readonly held = new Map<string, Held>();
   private readonly candidates = new Map<string, SessionKeySigner>();
+  /** The sub-account a move to another server carries, taken up by the successor's first account read once that read lists it. */
+  selection: string | null = null;
 
   /** The registered key for `account` while the node's clock `now` is before its expiry, or null. */
   live(account: string, now: number): SessionKeySigner | null {
@@ -44,6 +46,11 @@ export class SubKeys {
   /** The address of the key held for `account`, if any, whatever its expiry. */
   addressOf(account: string): string | undefined {
     return this.held.get(account.toLowerCase())?.signer.address.toLowerCase();
+  }
+
+  /** Every held key with its expiry, for a move to another server to carry. */
+  entries(): { account: string; signer: SessionKeySigner; expiresAt: number }[] {
+    return [...this.held].map(([account, { signer, expiresAt }]) => ({ account, signer, expiresAt }));
   }
 
   clear(): void {

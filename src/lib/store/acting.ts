@@ -13,10 +13,34 @@ import { creditDeposits } from "./deposits";
 import { eventAccount } from "./feed";
 import { keyScope } from "./session";
 import { noteSessionRevoked } from "./wallet-session";
-import { KEPT_ON_WALLET_CHANGE, type NoticeSurface } from "./state";
+import { type NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
 
+/** The surfaces of the account in use, which a change of account clears. */
+const ACCOUNT_SURFACES: readonly NoticeSurface[] = ["ticket", "orders", "positions", "levels", "accountRead", "notesSubscribe", "notesRedeem"];
+
 const choiceName = (store: ConsoleStore, owner: string): string => `monkeytrading.account.${store.deps.client.deployment.chainId}.${store.deps.client.deployment.vault.toLowerCase()}.${owner.toLowerCase()}`;
+
+const ownedName = (store: ConsoleStore, owner: string): string => `monkeytrading.accounts.${store.deps.client.deployment.chainId}.${store.deps.client.deployment.vault.toLowerCase()}.${owner.toLowerCase()}`;
+
+/** The addresses of the wallet's sub-accounts as the last read listed them, kept so that forgetting the connection reaches their keys before any read of this page load; read tolerantly. */
+function ownedStored(store: ConsoleStore, owner: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(store.deps.persistence?.getItem(ownedName(store, owner)) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((a): a is string => typeof a === "string" && /^0x[0-9a-f]{40}$/.test(a)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberOwned(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): void {
+  try {
+    if (owned.length === 0) store.deps.persistence?.removeItem(ownedName(store, owner));
+    else store.deps.persistence?.setItem(ownedName(store, owner), JSON.stringify(owned.map((a) => a.account)));
+  } catch {
+    // storage denied or full: the keys are still found through the connection's own list
+  }
+}
 
 /** The sub-account this browser remembers for `owner`, by lower-case address, or null: none, or storage that cannot be read. */
 function rememberedAccount(store: ConsoleStore, owner: string): string | null {
@@ -43,15 +67,24 @@ export function ownedFrom(listed: readonly { index: number; account: string }[] 
   return (listed ?? []).filter((a) => Number.isInteger(a.index) && a.index >= 0 && typeof a.account === "string" && /^0x[0-9a-fA-F]{40}$/.test(a.account)).map((a) => ({ index: a.index, account: a.account.toLowerCase() })).sort((a, b) => a.index - b.index);
 }
 
-/** The account to act for once `owned` is listed: the selection, or on a wallet's first read what its browser remembers, when `owned` still holds it; otherwise the main account (null). */
-export function settleActing(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): string | null {
+/**
+ * The account to act for once `owned` is listed: the selection, or on a wallet's first read what a move to another server carried or its
+ * browser remembers, when `owned` still holds it; otherwise the main account (null). It changes nothing: `commitSettled` does, once the read
+ * is known to be the wallet's and current. `gone` is a wanted account that is not the wallet's any more.
+ */
+export function settleActing(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): { acting: string | null; gone: boolean } {
   const { acting, read } = store.getSnapshot().subAccounts;
-  const wanted = acting ?? (read ? null : rememberedAccount(store, owner));
+  const wanted = acting ?? (read ? null : store.subKeys.selection ?? rememberedAccount(store, owner));
   const found = wanted !== null && owned.some((o) => o.account === wanted);
-  if (wanted !== null && !found) remember(store, owner, null);
-  // A selection restored by a page load takes up the key this browser stored for it, with no signature.
-  if (found && store.liveWallet !== null) adoptSubKey(store, store.liveWallet, wanted);
-  return found ? wanted : null;
+  return { acting: found ? wanted : null, gone: wanted !== null && !found };
+}
+
+/** What `settleActing` decided, now that the read is current: a vanished choice is forgotten, and a restored one takes up the key this browser stored for it, with no signature. */
+export function commitSettled(store: ConsoleStore, owner: string, settled: { acting: string | null; gone: boolean }, owned: readonly OwnedAccount[]): void {
+  if (settled.gone) remember(store, owner, null);
+  store.subKeys.selection = null;
+  rememberOwned(store, owner, owned);
+  if (settled.acting !== null && store.liveWallet !== null) adoptSubKey(store, store.liveWallet, settled.acting);
 }
 
 /** Takes up the stored key of the sub-account `acting` for this browser, if it holds a live one, with no signature. */
@@ -88,14 +121,15 @@ export function applyActing(store: ConsoleStore, acting: string | null): void {
   store.patch({
     subAccounts: { ...state.subAccounts, acting },
     account: null, accountRead: false, history: [], historyBegins: null, accountHistory: "waiting", quotes: {}, quoteError: null, quoted: [], sessionRefusal: null,
-    notices: Object.fromEntries(Object.entries(state.notices).filter(([surface]) => KEPT_ON_WALLET_CHANGE.includes(surface as NoticeSurface))),
+    // Only what belongs to the account goes: the wallet's own notices (an account's close-out, Funding, the exit, staking) stay.
+    notices: Object.fromEntries(Object.entries(state.notices).filter(([surface]) => !ACCOUNT_SURFACES.includes(surface as NoticeSurface))),
     feed: state.feed.filter((line) => line.account === undefined || line.account === address),
   });
 }
 
 /** Puts `text` on `surface` only while the terminal still acts for `account`, the account a request went out for: a refusal of an order says nothing on the screen of another account the trader has switched to. */
-export function notifyFor(store: ConsoleStore, account: string, surface: NoticeSurface, text: string): void {
-  if (isActing(store.getSnapshot(), account)) store.notify(surface, text);
+export function notifyFor(store: ConsoleStore, account: string, surface: NoticeSurface, text: string, tone: "error" | "info" = "error"): void {
+  if (isActing(store.getSnapshot(), account)) store.notify(surface, text, tone);
 }
 
 /** A sub-account's key `key` was refused as dead while it signed: it is forgotten, and its stored entry too unless another tab has stored a newer key since, and the request, which did not run, is asked for again where the account is still in use. */
@@ -126,7 +160,12 @@ export function forgetAccounts(store: ConsoleStore, wallet: Wallet): void {
   const storage = store.deps.persistence;
   if (storage !== undefined) {
     const { owned } = store.getSnapshot().subAccounts;
-    for (const account of new Set([...store.subKeys.accounts(), ...owned.map((a) => a.account)])) removeSessionKey(storage, keyScope(store, wallet, account));
+    for (const account of new Set([...store.subKeys.accounts(), ...owned.map((a) => a.account), ...ownedStored(store, wallet.address)])) removeSessionKey(storage, keyScope(store, wallet, account));
+    try {
+      storage.removeItem(ownedName(store, wallet.address));
+    } catch {
+      // storage denied: nothing to remove
+    }
   }
   remember(store, wallet.address, null);
   store.subKeys.clear();

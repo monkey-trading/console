@@ -6,7 +6,7 @@ import { UntrustedError } from "../engine/trust-errors";
 import { asSentence } from "../format";
 import { decodeAccount } from "../models";
 import { actingAddress } from "../sub-accounts";
-import { applyActing, ownedFrom, settleActing } from "./acting";
+import { applyActing, commitSettled, ownedFrom, settleActing } from "./acting";
 import { emptyHistoryKey, NOT_CREDITED_MS, uncreditedKey, UNTIL_EVENT } from "./quiet-reads";
 import { decideSetup } from "./setup";
 import type { ConsoleStore } from "./store";
@@ -52,7 +52,8 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     // The wallet's own account lists its sub-accounts, so it is read whichever account the terminal acts for; the reads of the others are those of the sub-account.
     const main = await readOrNull(() => client.account(wallet.address));
     const owned = ownedFrom(main?.sub_accounts);
-    const settled = settleActing(store, wallet.address, owned);
+    const decided = settleActing(store, wallet.address, owned);
+    const settled = decided.acting;
     const view = settled === null ? main : await readOrNull(() => client.account(settled));
     const mainAccount = main === null ? null : decodeAccount(main);
     const account = settled === null ? mainAccount : view === null ? null : decodeAccount(view);
@@ -60,6 +61,7 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     if (account === null) quiet?.rest(uncreditedKey(readFor), NOT_CREDITED_MS, mark);
     // The wallet or the selection may have changed while the reads ran: an answer for another account is dropped.
     if (store.getSnapshot().wallet?.address !== wallet.address || actingAddress(store.getSnapshot()) !== acting) return;
+    commitSettled(store, wallet.address, decided, owned);
     // A selection restored from the browser changes the account as a choice does: what was read for the other is dropped first.
     if (settled !== store.getSnapshot().subAccounts.acting) applyActing(store, settled);
     store.patch({ subAccounts: { acting: settled, owned, read: true }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });

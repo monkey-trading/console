@@ -31,7 +31,7 @@ export async function subscribeNotes(store: ConsoleStore, amount: Fixed): Promis
   const wire = fixedToWire(amount);
   const sender = actingAddress(store.getSnapshot()) ?? undefined;
   const out = await signed(store, "notesSubscribe", `subscribe ${wire} USDC to senior notes`, (t, account) => subscribeNotesTypedData(domainOf(store), account, wire, t), (auth, _wallet, account) =>
-    store.deps.client.notes.subscribe({ account, amount: wire, auth }), "report", sender,
+    store.deps.client.notes.subscribe({ account, amount: wire, auth }), "report", sender, true,
   );
   return out.ok && settle(store, "notesSubscribe", sender, out.result);
 }
@@ -41,7 +41,7 @@ export async function redeemNotes(store: ConsoleStore, amount: Fixed, whole: boo
   const wire = fixedToWire(amount);
   const sender = actingAddress(store.getSnapshot()) ?? undefined;
   const out = await signed(store, "notesRedeem", whole ? "redeem all of your senior notes" : `redeem ${wire} USDC of senior notes`, (t, account) => redeemNotesTypedData(domainOf(store), account, wire, whole, t), (auth, _wallet, account) =>
-    store.deps.client.notes.redeem({ account, amount: wire, whole, auth }), "report", sender,
+    store.deps.client.notes.redeem({ account, amount: wire, whole, auth }), "report", sender, true,
   );
   return out.ok && settle(store, "notesRedeem", sender, out.result);
 }

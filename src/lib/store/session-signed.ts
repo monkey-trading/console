@@ -13,7 +13,7 @@ import type { Wallet } from "../engine/wallet";
 import { describeTierRate } from "../messages";
 import { actingAddress, accountNameOf } from "../sub-accounts";
 import { actingKey, authorizeBrowser } from "./session";
-import { subKeyEnded } from "./acting";
+import { notifyFor, subKeyEnded } from "./acting";
 import { openSetup } from "./setup";
 import { DISCONNECTED, errorText, MAY_HAVE_RUN, mayHaveRun, notBusy, REQUEST_TTL_MS, signed, type OnNonceTaken, type Outcome, usableWallet, wentOut } from "./signing";
 import type { NoticeSurface } from "./state";
@@ -52,7 +52,7 @@ export async function sessionSigned(
   const key = actingKey(store);
   if (key === null) {
     // The ticket's note already says why a refused registration sends each request through the wallet.
-    if (store.getSnapshot().sessionRefusal !== null) return signed(store, surface, summary, build, send, onNonceTaken, account);
+    if (store.getSnapshot().sessionRefusal !== null) return signed(store, surface, summary, build, send, onNonceTaken, account, true);
     // An undeclared wallet starts with the popup. A declared one is asked for the signature itself, and presses again.
     if (store.getSnapshot().eligibility === null) openSetup(store);
     else if (await authorizeBrowser(store, surface)) {
@@ -96,15 +96,15 @@ export async function sessionSigned(
       const forSub = account.toLowerCase() !== wallet.address.toLowerCase();
       if (store.liveWallet === wallet && forSub && store.subKeys.addressOf(account) === key.address.toLowerCase()) subKeyEnded(store, account, surface, key.address);
       else if (store.liveWallet === wallet && !forSub && store.sessionKey?.address === key.address) sessionEnded(store, KEY_REFUSED);
-      else if (store.liveWallet === wallet) store.notify(surface, "This browser's trading session changed while your request was being sent, so the request was not accepted. Please try again.");
+      else if (store.liveWallet === wallet) notifyFor(store, account, surface, "This browser's trading session changed while your request was being sent, so the request was not accepted. Please try again.");
       return { ok: false };
     }
     if (error instanceof EngineError && error.status === 429) {
-      store.notify(surface, error.tierLimit === null ? "Too many requests have been sent from your account in a short time. Please try again in a moment." : describeTierRate(error.tierLimit));
+      notifyFor(store, account, surface, error.tierLimit === null ? "Too many requests have been sent from your account in a short time. Please try again in a moment." : describeTierRate(error.tierLimit));
       return { ok: false };
     }
     if (store.noteAccess(error)) return { ok: false };
-    store.notify(surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
+    notifyFor(store, account, surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
     // A sent request the node refused, left unanswered, or answered unverifiably may still have run: the account is read again, but not waited for, since every tick can ask that read to run again and the controls would stay busy for as long as ticks keep coming.
     if (left) void store.refresh(true);
     return { ok: false };

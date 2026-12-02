@@ -25,7 +25,7 @@ import { noteDeposit } from "./setup";
 import { readWalletUsdc } from "./wallet-usdc";
 import { followWallet } from "./wallet-follow";
 import { SUB_ACCOUNT_WITHDRAW_NOTE } from "../sub-accounts";
-import { notifyFor } from "./acting";
+import { forgetAccounts, notifyFor } from "./acting";
 import { adoptStoredKey, KEY_EXPIRED, NO_ACCOUNT, NO_SESSION, release, sessionEnded } from "./wallet-session";
 
 export { REQUEST_TTL_MS, STATEMENTS };
@@ -67,7 +67,9 @@ export async function connectWallet(store: ConsoleStore, optionId: string, quiet
       return false;
     }
     if (store.liveWallet !== wallet) {
-      release(store, store.liveWallet); // the wallet this one replaces keeps no session open
+      // The wallet this one replaces keeps no session open, and nothing of its sub-accounts stays in the browser.
+      if (store.liveWallet !== null) forgetAccounts(store, store.liveWallet);
+      release(store, store.liveWallet);
       // The old connection's key, expiry, in-flight login, refusal and setup do not carry to the new wallet.
       // A wallet the connector just put on the deployment's chain is there; one handed over, such as the
       // account a wallet switched to, stays where the wallet said it was.

@@ -57,5 +57,6 @@ export async function setPositionLevels(store: ConsoleStore, market: MarketId, l
     if (sentFor !== null && isActing(store.getSnapshot(), sentFor)) store.notify(surface, text, "error", reason.kind === "level_too_close" ? field : reason.kind === "trail_out_of_range" || reason.kind === "guaranteed_stop_too_close" ? "stop_loss" : undefined);
   }
   await store.refresh(true);
-  return refused === undefined;
+  // Saved for the account it was sent for; what is said of it belongs on that account's screen, so it is not reported as saved to another's.
+  return refused === undefined && sentFor !== null && isActing(store.getSnapshot(), sentFor);
 }

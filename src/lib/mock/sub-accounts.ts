@@ -47,7 +47,8 @@ export function openSubAccount(state: MockState, req: OpenSubAccountRequest): Ac
   const owner = state.account(req.account);
   const signer = identifySigner(state, req.account, owner, req.auth);
   const refuse = (reason: Reject) => logged(state, "access_open_sub_account", { type: "sub_account_rejected", account: req.account, index: req.index, reason });
-  if (signer.kind === "session") return refuse({ kind: "session_key_scope" });
+  // The node admits these routes to the owner's own key alone: a session key's signature is answered 401, never logged.
+  if (signer.kind === "session") throw new EngineError(401, "invalid signature", { kind: "invalid_signature" });
   if (owner.eligibility === null) return refuse({ kind: "access", reason: "eligibility_required" });
   const opened = state.subAccounts.of(req.account).length;
   if (opened >= MAX_SUB_ACCOUNTS) return refuse({ kind: "too_many_sub_accounts", max: MAX_SUB_ACCOUNTS });
@@ -56,7 +57,10 @@ export function openSubAccount(state: MockState, req: OpenSubAccountRequest): Ac
   const sub = state.account(address);
   // Its screening and tier are its owner's: the declaration stands, and one map of counted volume by day serves every account of the owner. Pending volume stays each account's own, as the engine's lots are.
   sub.eligibility = owner.eligibility;
-  sub.volume = { ...sub.volume, days: owner.volume.days };
+  // The owner's books and each sub-account's are one family: standing counts every lot of all of them.
+  const family = (owner.volume.family ??= [owner.volume]);
+  sub.volume = { ...sub.volume, days: owner.volume.days, family };
+  family.push(sub.volume);
   state.subAccounts.add(req.account, req.index, address);
   const event: EngineEvent = { type: "sub_account_opened", account: req.account, sub_account: address, index: req.index };
   return logged(state, "access_open_sub_account", event);
@@ -74,7 +78,7 @@ export function transferFunds(state: MockState, req: TransferRequest): ActionRes
   const source = state.account(req.account);
   const signer = identifySigner(state, req.account, source, req.auth);
   const refuse = (reason: Reject) => logged(state, "access_transfer_funds", { type: "transfer_rejected", account: req.account, to: req.to, amount: req.amount, reason });
-  if (signer.kind === "session") return refuse({ kind: "session_key_scope" });
+  if (signer.kind === "session") throw new EngineError(401, "invalid signature", { kind: "invalid_signature" });
   const amount = parseFixed(req.amount);
   if (amount === null || amount <= 0n) return refuse({ kind: "invalid_amount" });
   if (amount < MIN_TRANSFER) return refuse({ kind: "below_minimum_transfer", minimum: "1" });

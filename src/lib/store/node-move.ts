@@ -29,7 +29,7 @@ export function carriedNotices(notices: Notices): Notices {
 export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise<void> {
   const wallet = old.liveWallet;
   const key = old.sessionKey;
-  const { sessionExpiresAt, setup } = old.getSnapshot();
+  const { sessionExpiresAt, setup, subAccounts } = old.getSnapshot();
   old.movedAway = true;
   next.exit.keeper.carry(old.getSnapshot().exit, old.exit.keeper); // a proof the browser would not keep, or the wallet has not checked, lives only in the page
   next.barsSeed.carry(old.getSnapshot()); // the chart keeps the verified bars it showed, and the new node's marks merge into them
@@ -46,6 +46,9 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
   // Before the connect's first account read, which would otherwise decide the popup afresh over a dismissal; the wallet stays on the chain it was on.
   next.patch({ setup, walletChain: old.getSnapshot().walletChain });
   if (key !== null && sessionExpiresAt > 0) installKey(next, key, sessionExpiresAt);
+  // The sub-accounts' keys and the one in use move too, whether or not the browser kept them; the successor's first read checks the choice against the wallet's list.
+  for (const held of old.subKeys.entries()) next.subKeys.install(held.account, held.signer, held.expiresAt);
+  next.subKeys.selection = subAccounts.acting;
   await connectWallet(next, wallet.topic !== undefined ? "walletconnect" : "injected", true, wallet);
 }
 

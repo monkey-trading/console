@@ -107,13 +107,14 @@ describe("sub-accounts against a dev node", () => {
     await wait(() => snapshot().account?.balance === parseFixed("20000"), 30_000, "the sub-account's figures");
     expect(snapshot()).toMatchObject({ eligibility: "eligible_client", subAccounts: { acting: derived(0) } });
     expect(snapshot().account?.positions).toEqual([]);
-    const head = Number(((await client().history(ACCOUNT, { limit: 1 })).events[0]?.cursor ?? "0:0").split(":")[0]);
+    const headOf = async (account: string) => Number(((await client().history(account, { limit: 1 })).events[0]?.cursor ?? "0:0").split(":")[0]);
+    const [ownerHead, subHead] = [await headOf(ACCOUNT), await headOf(derived(0))];
     expect(await withdraw(rig.store, fixedFromInt(100))).toBe(false);
     expect(snapshot().notices.withdraw?.text).toBe(SUB_ACCOUNT_WITHDRAW_NOTE);
     // The node's own refusal of a withdrawal signed for a sub-account is the console's sentence's reason: 403, before the request reaches the log.
     const signed = await auth(derived(0), (t) => withdrawalTypedData(domain(), derived(0), "100", t), "withdraw 100 USDC");
     await expect(client().withdraw({ account: derived(0), amount: "100", auth: signed })).rejects.toMatchObject({ status: 403, message: "a sub-account withdraws through its owner's account" });
-    expect(Number(((await client().history(ACCOUNT, { limit: 1 })).events[0]?.cursor ?? "0:0").split(":")[0])).toBe(head);
+    expect([await headOf(ACCOUNT), await headOf(derived(0))]).toEqual([ownerHead, subHead]);
   });
 
   it("asks for one wallet signature the first time it trades, then fills its orders in it alone", async () => {
