@@ -5,7 +5,7 @@ import type { MarkEntry } from "../engine/mark-types";
 import type { MarketId } from "../engine/types";
 import { correlation, dailyCloses, type Correlation, type DailyClose } from "../market-stats";
 import type { SeriesData } from "../house-series";
-import { ReadInterrupted, type FeedSpec } from "./house-stats";
+import { MAX_BACKOFF_MS, ReadInterrupted, WAITING_RETRY_MS, type FeedSpec } from "./house-stats";
 import { nodeNow, seriesFeed } from "./house-feeds";
 import type { ConsoleStore } from "./store";
 
@@ -19,6 +19,8 @@ const FINANCING_EVERY_MS = 300_000;
 const HISTORY_EVERY_MS = 3_600_000;
 /** The days of marks one read asks for: the window, with a day either side. */
 const READ_DAYS = 33;
+/** How long a failed read is held before the market is asked again: the pace a feed keeps for a server still preparing history, or for any other failure. */
+const retryAfterMs = (error: unknown): number => (error instanceof EngineError && error.status === 503 ? WAITING_RETRY_MS : MAX_BACKOFF_MS);
 /** The most pages one market's marks are followed over. */
 const PAGE_LIMIT = 3;
 
@@ -64,10 +66,11 @@ async function fetchCloses(store: ConsoleStore, market: MarketId): Promise<Daily
  * Each market's closing prices as last read, kept for `HISTORY_EVERY_MS`. Every page and feed reads a
  * market's history through here, so no market is asked for its history more than once in that time,
  * however many pages are visited and whatever the feeds that follow them are doing. A read that fails
- * is not kept, and a read in progress is shared.
+ * keeps its error until `retryAfterMs` has passed, so a failing market is not asked again before then
+ * by any page, and a read in progress is shared.
  */
 class CloseHistories {
-  private readonly held = new Map<string, { at: number; closes: DailyClose[] }>();
+  private readonly held = new Map<string, { until: number; outcome: { closes: DailyClose[] } | { error: unknown } }>();
   private readonly reading = new Map<string, Promise<DailyClose[]>>();
 
   constructor(private readonly store: ConsoleStore) {}
@@ -77,14 +80,20 @@ class CloseHistories {
     const key = `${enclave ?? "-"}:${market}`;
     const now = nodeNow(this.store);
     const kept = this.held.get(key);
-    if (kept !== undefined && now - kept.at < HISTORY_EVERY_MS) return Promise.resolve(kept.closes);
+    if (kept !== undefined && now < kept.until) return "error" in kept.outcome ? Promise.reject(kept.outcome.error) : Promise.resolve(kept.outcome.closes);
     const reading = this.reading.get(key);
     if (reading !== undefined) return reading;
     const read = fetchCloses(this.store, market)
-      .then((closes) => {
-        this.held.set(key, { at: now, closes });
-        return closes;
-      })
+      .then(
+        (closes) => {
+          this.held.set(key, { until: now + HISTORY_EVERY_MS, outcome: { closes } });
+          return closes;
+        },
+        (error: unknown) => {
+          this.held.set(key, { until: now + retryAfterMs(error), outcome: { error } });
+          throw error;
+        },
+      )
       .finally(() => this.reading.delete(key));
     this.reading.set(key, read);
     return read;

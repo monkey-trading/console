@@ -21,7 +21,7 @@ const SCALE = "A correlation of +1 means two markets have moved together, 0 mean
 /** A correlation as a signed figure, or the reason there is none. */
 export function describeCorrelation(row: CorrelationRow): string {
   const result = row.result;
-  if (result === null) return "Unavailable";
+  if (result === null) return row.failed ? "History could not be loaded" : "Unavailable";
   if (result.kind === "few") return `Fewer than ${MIN_COMMON_DAYS} shared days`;
   if (result.kind === "flat") return "Too little price variation";
   return `${result.value < 0 ? "−" : "+"}${Math.abs(result.value).toFixed(2)}`;

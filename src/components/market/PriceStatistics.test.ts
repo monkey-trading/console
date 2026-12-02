@@ -16,6 +16,11 @@ describe("describeCorrelation", () => {
     expect(describeCorrelation(row("A", { kind: "flat", days: 20 }))).toBe("Too little price variation");
     expect(describeCorrelation(row("A", null))).toBe("Unavailable");
   });
+
+  it("says a market's history could not be loaded when it failed and gave no figure, and keeps the figure it had otherwise", () => {
+    expect(describeCorrelation({ ...row("A", null), failed: true })).toBe("History could not be loaded");
+    expect(describeCorrelation({ ...row("A", { kind: "value", value: 0.456, days: 20 }), failed: true })).toBe("+0.46");
+  });
 });
 
 describe("orderCorrelations", () => {
