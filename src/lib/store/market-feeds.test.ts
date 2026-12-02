@@ -135,15 +135,50 @@ describe("a market page's feeds", () => {
       expect(asked(client)).toEqual([1, 2, 3, 4, 2, 1, 3, 4]);
     });
 
-    it("shares a read in progress, and keeps a failed one for no time", async () => {
+    it("shares a read in progress, and holds a failed one for the pace a feed keeps for it", async () => {
       const { client, store } = setup();
       store.patch({ now: NOW });
       answer(client, [1]);
       await expect(Promise.all([closesFeed(store, 1, "0xaa").read(null, () => true), closesFeed(store, 1, "0xaa").read(null, () => true)])).rejects.toMatchObject({ status: 503 });
       expect(asked(client)).toEqual([1]);
+      // The market answers now, but nothing asks for it before ten seconds are up, whichever feed is asking.
       answer(client);
+      store.patch({ now: NOW + 9_999 });
+      await expect(closesFeed(store, 1, "0xaa").read(null, () => true)).rejects.toMatchObject({ status: 503 });
+      expect(asked(client)).toEqual([]);
+      store.patch({ now: NOW + 10_000 });
       await closesFeed(store, 1, "0xaa").read(null, () => true);
       expect(asked(client)).toEqual([1]);
+    });
+
+    it("holds any other failed read for two minutes", async () => {
+      const { client, store } = setup();
+      store.patch({ now: NOW });
+      client.marksReads = [];
+      client.marks = async (market, resolution, fromMs, toMs) => {
+        client.marksReads.push({ market, resolution, fromMs, toMs });
+        throw new EngineError(500, "failed");
+      };
+      await expect(closesFeed(store, 1, "0xaa").read(null, () => true)).rejects.toMatchObject({ status: 500 });
+      store.patch({ now: NOW + 119_999 });
+      await expect(closesFeed(store, 1, "0xaa").read(null, () => true)).rejects.toMatchObject({ status: 500 });
+      expect(asked(client)).toEqual([1]);
+      store.patch({ now: NOW + 120_000 });
+      await expect(closesFeed(store, 1, "0xaa").read(null, () => true)).rejects.toMatchObject({ status: 500 });
+      expect(asked(client)).toEqual([1, 1]);
+    });
+
+    it("does not ask a failed market for its history again when another market page is opened, and marks its row failed", async () => {
+      const { client, store } = setup();
+      store.patch({ now: NOW });
+      answer(client, [3]);
+      await correlationsFeed(store, 1, others, "0xaa").read(null, () => true);
+      expect(asked(client)).toEqual([1, 2, 3, 4]);
+      client.marksReads = [];
+      store.patch({ now: NOW + 5_000 });
+      const rows = await correlationsFeed(store, 2, others, "0xaa").read(null, () => true);
+      expect(asked(client)).toEqual([]);
+      expect(rows.map((r) => [r.symbol, r.failed])).toEqual([["M1", false], ["M3", true], ["M4", false]]);
     });
 
     it("keeps what one verified enclave signed apart from what another signs", async () => {

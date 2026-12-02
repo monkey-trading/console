@@ -14,9 +14,9 @@ export const MIN_EVERY_MS = 5_000;
 /** How long a feed whose route the node does not serve waits before asking again. */
 const UNAVAILABLE_RETRY_MS = 300_000;
 /** How long a feed the node has no scan for yet waits before asking again. */
-const WAITING_RETRY_MS = 10_000;
+export const WAITING_RETRY_MS = 10_000;
 /** The longest a failing feed backs off to. */
-const MAX_BACKOFF_MS = 120_000;
+export const MAX_BACKOFF_MS = 120_000;
 /** The unfollowed feeds kept so that switching back to one shows it at once. */
 const MAX_IDLE = 6;
 
