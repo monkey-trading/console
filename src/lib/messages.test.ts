@@ -131,3 +131,22 @@ describe("describeReject for an invalid order", () => {
     expect(describeReject({ kind: "invalid_order", reason: "market named twice" })).toBe("This order cannot be placed. Market named twice.");
   });
 });
+
+describe("senior notes events and refusals", () => {
+  const symbolOf = (id: number) => `market ${id}`;
+  const ACCOUNT = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+
+  it("words a notes refusal from the engine's reason", () => {
+    expect(describeReject({ kind: "notes_refused", reason: "the senior notes are closed" })).toMatch(/^Senior notes are closed\./);
+  });
+
+  it("gives each event of the notes a line of its own, and the coupon's accrual and a change of terms none", () => {
+    expect(describeEvent({ type: "notes_subscribed", account: ACCOUNT, amount: "250", claim: "250" }, symbolOf)).toBe("Senior notes subscribed: $250.00");
+    expect(describeEvent({ type: "notes_redemption_queued", account: ACCOUNT, ticket: 1, amount: "100", due: Date.UTC(2026, 11, 30, 8, 0, 5) }, symbolOf)).toBe("Senior notes redemption of $100.00 queued, due 2026-12-30 08:00 UTC");
+    expect(describeEvent({ type: "notes_redeemed", account: ACCOUNT, ticket: 1, amount: "100", value: "0.5", paid: "50", claim: "0" }, symbolOf)).toBe("Senior notes redeemed: $50.00 paid for a claim of $100.00");
+    expect(describeEvent({ type: "notes_rejected", account: ACCOUNT, amount: "5", reason: { kind: "notes_refused", reason: "a subscription is at least 10 USD" } }, symbolOf)).toBe("Senior notes request rejected: The minimum subscription is 10 USDC.");
+    expect(describeEvent({ type: "notes_rejected", account: ACCOUNT, amount: "500", reason: { kind: "insufficient_funds", available: "120.5" } }, symbolOf)).toBe("Senior notes request rejected: Insufficient funds. You can subscribe at most $120.50 at the moment, which is the cash you could withdraw.");
+    expect(describeEvent({ type: "notes_accrued", epoch: 3, until: 9, accrued: "1", claims: "2" }, symbolOf)).toBeNull();
+    expect(describeEvent({ type: "note_terms_set", terms: { coupon_bps: 1, tier_boosts_bps: [], coverage_bps: 0, redemption_notice_ms: 1, cut_notice_ms: 2 } }, symbolOf)).toBeNull();
+  });
+});

@@ -3,7 +3,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 
 import vectors from "./eip712-vectors.json";
-import { cancelAllTypedData, cancelTypedData, closeAllTypedData, eligibilityTypedData, orderTypedData, positionLevelsTypedData, registerSessionKeyTypedData, requestDomain, reissueTypedData, revokeSessionKeyTypedData, withdrawalTypedData, type TypedRequest } from "./eip712";
+import { cancelAllTypedData, cancelTypedData, closeAllTypedData, eligibilityTypedData, orderTypedData, positionLevelsTypedData, redeemNotesTypedData, registerSessionKeyTypedData, requestDomain, reissueTypedData, revokeSessionKeyTypedData, subscribeNotesTypedData, withdrawalTypedData, type TypedRequest } from "./eip712";
 import type { CloseAllRequest, EligibilityClass, OrderRequest, PositionLevelsRequest } from "./types";
 
 // The vectors are the engine's own fixtures: typed data a wallet signs, and the signature
@@ -33,6 +33,8 @@ function fromVector(request: (typeof vectors.requests)[number]): TypedRequest {
     case "withdrawal": return withdrawalTypedData(domain, String(body.account), String(body.amount), terms);
     case "register_session_key": return registerSessionKeyTypedData(domain, String(body.account), String(body.session_key), Number(body.expires_at), terms);
     case "revoke_session_key": return revokeSessionKeyTypedData(domain, String(body.account), String(body.session_key), terms);
+    case "notes_subscription": return subscribeNotesTypedData(domain, String(body.account), String(body.amount), terms);
+    case "notes_redemption": return redeemNotesTypedData(domain, String(body.account), String(body.amount), body.whole === true, terms);
     case "position_levels": return positionLevelsTypedData(domain, body as unknown as PositionLevelsRequest, terms);
     default: throw new Error(`unknown vector kind ${request.kind}`);
   }
@@ -121,5 +123,19 @@ describe("client request typed data", () => {
 
   it("refuses a vault that is not an address", () => {
     expect(() => requestDomain(1, "0x1234")).toThrow("not a 20-byte 0x address: 0x1234");
+  });
+});
+
+describe("senior notes typed data", () => {
+  it("signs a redemption's whole flag, so the same amount signed as a part is another request", () => {
+    const part = redeemNotesTypedData(domain, vectors.account, "100", false, { nonce: 1, expiresAt: 2 });
+    const whole = redeemNotesTypedData(domain, vectors.account, "100", true, { nonce: 1, expiresAt: 2 });
+    expect(part.message).toMatchObject({ amount: 100_000_000_000n, whole: false });
+    expect(whole.message).toMatchObject({ amount: 100_000_000_000n, whole: true });
+  });
+
+  it("signs a subscription's amount as its raw int128 with no whole flag", () => {
+    const data = subscribeNotesTypedData(domain, vectors.account, "25000", { nonce: 1, expiresAt: 2 });
+    expect(data.message).toEqual({ account: vectors.account, nonce: 1n, expiresAt: 2n, amount: 25_000_000_000_000n });
   });
 });

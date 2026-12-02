@@ -2,7 +2,8 @@
 
 import { recoverTypedDataAddress, type Hex } from "viem";
 
-import { EngineError, type ActionResult, type ClientEvent, type EngineClient } from "../engine/client";
+import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type NotesRoutes } from "../engine/client";
+import type { NotesRequest, NotesView } from "../engine/notes-types";
 import vectors from "../engine/eip712-vectors.json";
 import type { EntitlementProof } from "../engine/emissions";
 import type { TypedRequest } from "../engine/eip712";
@@ -23,7 +24,7 @@ export const VAULT = vectors.vault;
 export const BTC = { id: 1, symbol: "BTC-USD", open: true, reduce_only: false, mark: "100000", stress_level: 0, max_slippage_bps: 25, min_order_notional: "10", margin_tiers: [], spread_tiers: [], house_cap_bps: 0, schedule: { kind: "always_open" }, asset_class: "crypto" } as unknown as MarketView;
 export const NODE_TIME = 1_792_540_800_000;
 
-export type Posted = { route: string; body: OrderRequest | CancelRequest | CancelAllRequest | CloseAllRequest | PositionLevelsRequest | WithdrawalRequest | EligibilityRequest | SessionKeyRequest | SessionKeyRevocationRequest | { replaces_expires_at: number; signature: string } };
+export type Posted = { route: string; body: OrderRequest | CancelRequest | CancelAllRequest | CloseAllRequest | PositionLevelsRequest | WithdrawalRequest | NotesRequest | EligibilityRequest | SessionKeyRequest | SessionKeyRevocationRequest | { replaces_expires_at: number; signature: string } };
 
 /** A live client whose actions record what they were sent and answer as the test says. */
 export class ActionClient implements EngineClient {
@@ -95,6 +96,14 @@ export class ActionClient implements EngineClient {
   setPositionLevels(body: PositionLevelsRequest) { return this.act("levels", body); }
   preview = this.absent;
   withdraw(body: WithdrawalRequest) { return this.act("withdraw", body); }
+  /** The notes read a test canned; null answers the node's 404 of a server that predates them. */
+  notesView: NotesView | null = null;
+  notesReads = 0;
+  readonly notes: NotesRoutes = {
+    view: async () => { this.notesReads++; if (this.notesView === null) throw new EngineError(404, "not found"); return this.notesView; },
+    subscribe: (body) => this.act("notes_subscribe", body),
+    redeem: (body) => this.act("notes_redeem", body),
+  };
   registerSessionKey(body: SessionKeyRequest) { return this.act("session_key", body); }
   revokeSessionKey(body: SessionKeyRevocationRequest) { return this.act("session_key_revoke", body); }
   async reissue(_account: string, nonce: number, body: { replaces_expires_at: number; signature: string }) { await this.act(`reissue ${nonce}`, body); }

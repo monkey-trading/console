@@ -5,10 +5,11 @@
  */
 
 import type { ExitCheck, ExitClaimFacts, ExitProof, ExitStep, ExitWallet, VaultExitFacts } from "../engine/exit-types";
-import { fixedToWire } from "../fixed";
+import { fixedToWire, mulFixedDown } from "../fixed";
 import { USDC_UNIT } from "../vault";
 import { equityOf } from "./accounts";
 import { mockHex } from "./hex";
+import { claimsOf, noteValue } from "./notes";
 import type { MockState } from "./state";
 
 /** The stack's development exit period and claim window: thirty days each, in seconds. */
@@ -17,6 +18,8 @@ const CLAIM_WINDOW = 2_592_000;
 
 const rootAt = (seq: number): string => `0x${mockHex(`exit-root:${seq}`, 32)}`;
 const usdcUnits = (raw: bigint): bigint => raw / USDC_UNIT;
+/** The reserved market a holding of senior notes is a position in, at entry 0, in a market marked at a note's value. */
+const NOTES_MARKET = 4_294_967_295;
 
 /** What the mock's vault holds of its exit, one account's registered claim per address. */
 export class MockVaultExit {
@@ -71,6 +74,7 @@ export class MockVaultExit {
     const key = address.toLowerCase();
     const siblings = [`0x${mockHex(`sibling:${root}`, 32)}`];
     const held = this.state.accounts.get(key);
+    const note = this.state.notes.holdings.get(key);
     const entitled = this.state.monkey.distEntitled.get(key);
     const stand = { seq, root, siblings };
     return {
@@ -78,9 +82,15 @@ export class MockVaultExit {
       terms: { ...stand, terms: { deposit_cursor: 0, deposit_base: 0, pending: "0", held: "0", unheld: "0", held_receipts: "0", gaps: [] } },
       account: held === undefined || !this.state.credited.has(key) ? null : {
         ...stand, account: key,
-        leaf: { balance: fixedToWire(held.balance), withdrawal_nonce: held.approvalNonce, toxicity_bps: 0, open_positions: held.positions.size },
-        positions: [...held.positions].map(([market, position]) => ({ market, position: { qty: fixedToWire(position.qty), entry: fixedToWire(position.entry) }, siblings })),
-        markets: [...held.positions.keys()].map((market) => ({ market, leaf: { mark: fixedToWire(this.state.markets.get(market)?.mid ?? 0n), quote_currency: { currency: "usd" as const }, fx_mark: null, client_qty: "0", client_cost: "0", state_hash: root }, siblings })),
+        leaf: { balance: fixedToWire(held.balance), withdrawal_nonce: held.approvalNonce, toxicity_bps: 0, open_positions: held.positions.size + (note === undefined ? 0 : 1) },
+        positions: [
+          ...[...held.positions].map(([market, position]) => ({ market, position: { qty: fixedToWire(position.qty), entry: fixedToWire(position.entry) }, siblings })),
+          ...(note === undefined ? [] : [{ market: NOTES_MARKET, position: { qty: fixedToWire(note.claim), entry: "0" }, siblings }]),
+        ],
+        markets: [
+          ...[...held.positions.keys()].map((market) => ({ market, leaf: { mark: fixedToWire(this.state.markets.get(market)?.mid ?? 0n), quote_currency: { currency: "usd" as const }, fx_mark: null, client_qty: "0", client_cost: "0", state_hash: root }, siblings })),
+          ...(note === undefined ? [] : [{ market: NOTES_MARKET, leaf: { mark: fixedToWire(noteValue(this.state)), quote_currency: { currency: "usd" as const }, fx_mark: null, client_qty: fixedToWire(claimsOf(this.state)), client_cost: "0", state_hash: root }, siblings }]),
+        ],
       },
       approvals: [],
       queued: this.state.queue.filter((entry) => entry.account.toLowerCase() === key).map((entry) => ({ ...stand, queued: { account: key, amount: fixedToWire(entry.amount), remaining: fixedToWire(entry.remaining), requested_seq: entry.requestedSeq } })),
@@ -98,11 +108,12 @@ export class MockVaultExit {
     this.claimsOf.set(key, { ...this.held(key), ...change });
   }
 
-  /** What the account's balance and positions would register for: its equity, floored at zero. */
+  /** What the account's balance, positions and senior notes would register for: its equity floored at zero, and its notes at a note's value. */
   private accountWorth(key: string): bigint {
     const held = this.state.accounts.get(key);
     const equity = held === undefined ? 0n : equityOf(this.state, held);
-    return equity > 0n ? usdcUnits(equity) : 0n;
+    const notes = mulFixedDown(this.state.notes.holdings.get(key)?.claim ?? 0n, noteValue(this.state));
+    return usdcUnits((equity > 0n ? equity : 0n) + notes);
   }
 
   /** The wallet's side of the simulated exit. */

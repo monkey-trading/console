@@ -19,6 +19,7 @@ import type {
 import { MARKETS, type ListedMarket } from "./markets";
 import { MockMonkey } from "./monkey-state";
 import { MockGovernance } from "./governance";
+import { MockNotes } from "./notes-state";
 import { newBook, type VolumeBook } from "./volume";
 import { MockOperators } from "./operators";
 import { isOpen } from "../schedule";
@@ -188,6 +189,8 @@ export class MockState {
   readonly operators: MockOperators;
   /** The vote contract and what the node mirrors of it, anchored where the node's clock starts. */
   governance: MockGovernance;
+  /** The senior notes: their terms, holdings and redemption queue. */
+  readonly notes: MockNotes;
 
   /** Where the rotation's set times are counted from: the node's clock start, which a demo's backstory begins before. */
   rotationFromMs: number;
@@ -202,6 +205,7 @@ export class MockState {
     this.monkey = new MockMonkey(startMs);
     this.operators = new MockOperators(startMs);
     this.governance = new MockGovernance(startMs, this.operators.candidates);
+    this.notes = new MockNotes(startMs);
     this.emission = { period: this.monkey.periodAt(startMs), results: new Map() };
     for (const listed of MARKETS) {
       this.markets.set(listed.spec.id, {

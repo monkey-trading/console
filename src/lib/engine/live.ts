@@ -10,6 +10,7 @@ import { HouseFold, readHouseState, readProtocolVersion, type HouseState } from 
 import { QueueTotalsWalk } from "./live-queue";
 import { historyPageOf, historyPath, readEmissionSchedule } from "./live-ledger";
 import type { EmissionSchedule } from "./emission-schedule";
+import { liveNotes } from "./live-notes";
 import { liveStats, readClaim } from "./live-stats";
 import type { OperatorRoute } from "./stats-types";
 import { collateral, plainText, READ_TIMEOUT_MS } from "./live-plain";
@@ -72,6 +73,7 @@ export class LiveEngineClient implements EngineClient {
   readonly withdrawalTotals: () => Promise<QueueTotals>;
   private readonly lastRoute: { route: OperatorRoute | null } = { route: null }; // stays with a refusal
   readonly stats = liveStats((path) => this.transport.get(path), (route) => this.trust.heedOperator(route), this.lastRoute, (signer) => this.trust.heedSigner(signer));
+  readonly notes = liveNotes((path) => this.transport.get(path), (path, body) => this.action("POST", path, body));
   readonly signerNamed: EngineClient["signerNamed"] = () => this.trust.signerNamed;
   readonly heedSigner: EngineClient["heedSigner"] = (signer) => this.trust.heedSigner(signer);
   readonly holdSigner: EngineClient["holdSigner"] = (signer) => this.trust.holdSigner(signer);
@@ -202,17 +204,11 @@ export class LiveEngineClient implements EngineClient {
     return { seq: answer.seq ?? 0, events: answer.body as ActionResult["events"] };
   }
 
-  attestEligibility(request: EligibilityRequest): Promise<ActionResult> {
-    return this.action("POST", "/v1/eligibility", request);
-  }
+  attestEligibility(request: EligibilityRequest): Promise<ActionResult> { return this.action("POST", "/v1/eligibility", request); }
 
-  placeOrder(request: OrderRequest): Promise<ActionResult> {
-    return this.action("POST", "/v1/orders", request);
-  }
+  placeOrder(request: OrderRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders", request); }
 
-  cancelOrder(request: CancelRequest): Promise<ActionResult> {
-    return this.action("POST", "/v1/orders/cancel", request);
-  }
+  cancelOrder(request: CancelRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders/cancel", request); }
 
   cancelAll(request: CancelAllRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders/cancel-all", request); }
   closeAll(request: CloseAllRequest): Promise<ActionResult> { return this.action("POST", "/v1/positions/close-all", request); }
@@ -220,9 +216,7 @@ export class LiveEngineClient implements EngineClient {
   /** From V84, an exact market order's verdict: the request is unsigned, and the enclave signs the answer for it. */
   async preview(r: import("./portfolio-types").OrderPreviewRequest): Promise<import("./portfolio-types").OrderPreviewWire> { return (await this.transport.get(`/v1/accounts/${r.account}/preview?${new URLSearchParams({ market: String(r.market), side: r.side, qty: r.qty, reduce_only: String(r.reduceOnly) })}`)) as import("./portfolio-types").OrderPreviewWire; }
 
-  withdraw(request: WithdrawalRequest): Promise<ActionResult> {
-    return this.action("POST", "/v1/withdrawals", request);
-  }
+  withdraw(request: WithdrawalRequest): Promise<ActionResult> { return this.action("POST", "/v1/withdrawals", request); }
 
   registerSessionKey(request: SessionKeyRequest): Promise<ActionResult> {
     return this.action("POST", "/v1/session-keys", request);

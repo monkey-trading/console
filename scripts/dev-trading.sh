@@ -29,6 +29,12 @@
 # detail, a hedge of it is previewed and earns an offset, closing its ETH-USD leg alone is refused at the ticket and at its Close as the
 # node refuses it, a buy stop on that leg fills after a restart with ETH-USD's mid above it, and a reopened pair closes from Close hedge.
 #
+# TRADING_SCENARIO=notes runs the senior notes scenario instead (scripts/live/dev-notes.live.test.ts), on a node whose genesis opens the
+# notes at the engine's labelled fixture terms (a 5% coupon, a capacity of three times the house's own equity, a 28-day redemption notice):
+# a funded wallet reads the terms, is refused by the server, with the refusal worded at the subscription's control, for a subscription under 10 USDC and one past its cash, subscribes and holds
+# the notes at par in the account read, queues a redemption that the queue lists with its due time, and is refused a second one and a
+# subscription while it waits.
+#
 # Needs Node, curl, python3 (3.11 or later), and either ENGINE_BIN (a built `engine` binary with
 # the access_source example built beside it) with ENGINE_DIR (the engine checkout holding
 # config/dev.toml), or just ENGINE_DIR to build and run them with Cargo; set CARGO_CMD to prefix
@@ -55,7 +61,8 @@ case "$scenario" in
   tiers) test_file=scripts/live/dev-volume-tier.live.test.ts ;;
   levels) test_file=scripts/live/dev-levels.live.test.ts ;;
   portfolio) test_file=scripts/live/dev-portfolio.live.test.ts ;;
-  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels or portfolio, not $scenario" >&2; exit 1 ;;
+  notes) test_file=scripts/live/dev-notes.live.test.ts ;;
+  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, portfolio or notes, not $scenario" >&2; exit 1 ;;
 esac
 api_port="${TRADING_API_PORT:-18080}"
 access_port="${TRADING_ACCESS_PORT:-28846}"
@@ -119,6 +126,9 @@ if scenario == "tiers":
 if scenario == "portfolio":
     # The dev tiers with production's 5% margin floor at tier 0, under which closing one leg of a hedge can raise the initial margin past the equity.
     cfg["genesis"]["params"]["volume_tiers"][0]["margin_floor_bps"] = 500
+if scenario == "notes":
+    # The engine's labelled fixture (config/anvil.toml's [genesis.notes]) with a boost for tiers 1 and 2; the dev genesis names no staking, so the house's capital counts in full toward the capacity.
+    cfg["genesis"]["notes"] = {"coupon_bps": 500, "tier_boosts_bps": [0, 500, 1000], "coverage_bps": 30000, "redemption_notice_ms": 2419200000, "cut_notice_ms": 3024000000}
 cfg["metrics"]["listen"] = f"127.0.0.1:{metrics}"
 # Anvil account 0, the published access-source test authority the fixture signs with.
 cfg["access"] = {"source": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", "endpoint": f"http://127.0.0.1:{access}",
@@ -192,6 +202,10 @@ if ! ENGINE_NODE_URL="$api" ENGINE_BIN="$engine_bin" NODE_CONFIG="$node_config" 
   echo "--- the last lines of $work/access-source.log ---" >&2
   tail -n 20 "$work/access-source.log" >&2
   exit 1
+fi
+if [[ "$scenario" == notes ]]; then
+  echo "PASS: the notes' terms read, a subscription under 10 USDC and one past the cash refused by the server and worded at the control, a subscription held at par, a redemption queued with its due time, and a second redemption and a subscription refused while it waits"
+  exit 0
 fi
 if [[ "$scenario" == portfolio ]]; then
   echo "PASS: a lone long showed no portfolio detail, a hedge was previewed and earned an offset, a lone close was refused at the ticket and its Close as the node refused it, a stop on that leg filled when triggered, and a reopened pair closed from Close hedge"

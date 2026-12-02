@@ -81,6 +81,19 @@ const TYPES = {
     { name: "expiresAt", type: "int64" },
     { name: "amount", type: "int128" },
   ],
+  SubscribeNotes: [
+    { name: "account", type: "address" },
+    { name: "nonce", type: "uint64" },
+    { name: "expiresAt", type: "int64" },
+    { name: "amount", type: "int128" },
+  ],
+  RedeemNotes: [
+    { name: "account", type: "address" },
+    { name: "nonce", type: "uint64" },
+    { name: "expiresAt", type: "int64" },
+    { name: "amount", type: "int128" },
+    { name: "whole", type: "bool" },
+  ],
   EligibilityRequest: [
     { name: "account", type: "address" },
     { name: "nonce", type: "uint64" },
@@ -211,6 +224,16 @@ export function closeAllTypedData(domain: RequestDomain, close: Omit<CloseAllReq
 /** `withdrawal_hash`'s struct; `amount` is a wire decimal. */
 export function withdrawalTypedData(domain: RequestDomain, account: Address, amount: string, terms: Terms): TypedRequest {
   return typed(domain, "WithdrawalRequest", { account: hexAddress(account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt), amount: fixedFromWire(amount) });
+}
+
+/** `notes_subscription_hash`'s struct; `amount` is a wire decimal. */
+export function subscribeNotesTypedData(domain: RequestDomain, account: Address, amount: string, terms: Terms): TypedRequest {
+  return typed(domain, "SubscribeNotes", { account: hexAddress(account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt), amount: fixedFromWire(amount) });
+}
+
+/** `notes_redemption_hash`'s struct: `whole` is signed as the request carries it, so a redemption of the whole claim cannot be replayed as a part. */
+export function redeemNotesTypedData(domain: RequestDomain, account: Address, amount: string, whole: boolean, terms: Terms): TypedRequest {
+  return typed(domain, "RedeemNotes", { account: hexAddress(account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt), amount: fixedFromWire(amount), whole });
 }
 
 /** `eligibility_hash`'s struct: the declaration signs the class's exact statement. */

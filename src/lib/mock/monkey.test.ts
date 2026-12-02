@@ -117,6 +117,20 @@ describe("distribution epochs in the mock", () => {
     expect(BigInt(distributionProof(state, ME).entitled)).toBe(expectedShare + second);
   });
 
+  it("shares only the house's own equity: what the senior notes are worth is not distributed, from NAV or from cash", async () => {
+    const state = node();
+    await state.account(ME);
+    state.credited.add(ME);
+    state.account(ME).balance = fixedFromInt(1_000);
+    state.account(ME).eligibility = "professional";
+    const lastClosed = state.monkey.epochs[state.monkey.epochs.length - 1]?.closedMs ?? 0;
+    state.houseCash = FLOOR_USD + fixedFromInt(10_000);
+    state.notes.holdings.set(ME, { claim: fixedFromInt(4_000), accruedTo: state.now, redeeming: 0n });
+    state.now = lastClosed + EPOCH_MS;
+    closeDistributionEpochs(state);
+    expect(state.monkey.epochs[state.monkey.epochs.length - 1]).toMatchObject({ allocated: 6_000n * 1_000_000n });
+  });
+
   it("serves its proofs at the posted checkpoint as the newest and claimable, as the node's claim answers say", () => {
     const state = node();
     stake(state, ME, 500n * MONKEY_UNIT);

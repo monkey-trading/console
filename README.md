@@ -15,6 +15,7 @@ solvency. The console has the following pages:
 | Funding | Deposits, withdrawals and the withdrawal queue |
 | MONKEY | The MONKEY you have earned and claimed, and the latest activity |
 | Staking | Staking, delegation to operator candidates, USDC distributions, the operators and their rotation, and governance votes |
+| Notes | Senior notes: lending USDC to the house for a coupon, your holding with its value, and redeeming it through the redemption queue |
 | Dashboard | Charts of the house's net asset value, exposure and withdrawal queue, MONKEY emissions and supply, and distributions |
 | Market | One market's client positions, close-out map, history, financing, volatility, correlations and terms, from the watchlist or the House page |
 | House | The house's net asset value, cash and exposure against its limits, the withdrawal queue, and the signed checkpoints these figures rest on |
@@ -74,8 +75,8 @@ only.
 
 ### Signing
 
-You connect a browser wallet, or a wallet app through WalletConnect. Deposits, withdrawals and
-MONKEY claims are always signed by the wallet. Orders, cancellations, Cancel all and Close all are
+You connect a browser wallet, or a wallet app through WalletConnect. Deposits, withdrawals, MONKEY
+claims, and subscribing to and redeeming senior notes are always signed by the wallet. Orders, cancellations, Cancel all and Close all are
 signed by a session key: a key held in this browser that places orders without a wallet prompt.
 The wallet authorises the session key with one signature. An account that has already declared its
 eligibility gives that signature right after it connects, and a new account gives it in the setup
@@ -272,6 +273,9 @@ restarts twice with moved prices so that a stop loss and then a take profit clos
 `TRADING_SCENARIO=portfolio` runs the portfolio margin scenario instead, in which a BTC-USD and ETH-USD
 hedge earns a margin offset, closing one of its positions alone is refused, a stop order on that
 position is executed when it is triggered, and Close hedge closes the hedge whole.
+`TRADING_SCENARIO=notes` runs the senior notes scenario instead, on a server whose genesis opens the notes: a
+funded wallet is refused a subscription under 10 USDC and one above its cash, subscribes and holds the notes at
+par, and queues a redemption that the redemption queue lists with its due time.
 
 Neither script loads the browser build. To check how the page loads the verifier, and its Content
 Security Policy, run `npm run dev:live`, or a production build with the same variables, against a

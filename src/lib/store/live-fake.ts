@@ -1,8 +1,9 @@
 /** Tests only: a live client with canned reads, and a store over it. */
 
-import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type SignatureChecks } from "../engine/client";
+import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type NotesRoutes, type SignatureChecks } from "../engine/client";
 import type { EmissionSchedule } from "../engine/emission-schedule";
 import type { EntitlementProof } from "../engine/emissions";
+import type { NotesView } from "../engine/notes-types";
 import type { ScanBudget, ScannedMark } from "../engine/live-marks";
 import type { SessionRule } from "../engine/mark-session";
 import type { DistributionEpochsPage, OperatorList } from "../engine/staking-reads";
@@ -60,6 +61,13 @@ export class FakeClient implements EngineClient {
   statsReads: string[] = [];
   /** Every series query read, whole, for a test that asks which market and resolution it named. */
   seriesQueries: SeriesQuery[] = [];
+  /** The notes read a test canned; null answers the node's 404 of a server that predates them. */
+  notesView: NotesView | null = null;
+  readonly notes: NotesRoutes = {
+    view: async () => { if (this.notesView === null) throw new EngineError(404, "not found"); return this.notesView; },
+    subscribe: () => { throw new EngineError(501, "no"); },
+    redeem: () => { throw new EngineError(501, "no"); },
+  };
   readonly stats: StatsReads = {
     positions: async (market: MarketId) => this.canned(`positions:${market}`, this.positionsView),
     series: async (query: SeriesQuery) => {

@@ -1,9 +1,10 @@
 /**
- * The House page's dashboard reads. A panel follows a feed (one signed read, repeated on its own
- * interval) and the feed runs only while the House page is open and a panel follows it, so nothing
- * here reads the node once the page is left. The node signs every answer and its scan figures move
- * once per `api.stats_interval`, so a feed is never read more than once in `MIN_EVERY_MS`, and a
- * feed nothing follows is dropped once more than `MAX_IDLE` of them are kept.
+ * The dashboard reads of the House, Dashboard, Notes and market pages. A panel follows a feed (one
+ * signed read, repeated on its own interval) and the feed runs only while such a page is open and a
+ * panel follows it, so nothing here reads the node once the page is left. The node signs every
+ * answer and its scan figures move once per `api.stats_interval`, so a feed is never read more than
+ * once in `MIN_EVERY_MS`, except that a page's own request reads its feed again at once
+ * (`refresh`), and a feed nothing follows is dropped once more than `MAX_IDLE` of them are kept.
  */
 
 import { EngineError } from "../engine/client";
@@ -65,6 +66,8 @@ interface Entry {
   doneAt: number;
   /** When the next read starts after a refusal or failure, while that time is ahead. */
   notBefore: number;
+  /** Whether a refresh was asked while a read was running, which that read may have missed the change a request made. */
+  again: boolean;
 }
 
 export class HouseStats {
@@ -92,6 +95,20 @@ export class HouseStats {
     this.sync();
   }
 
+  /** Reads the feed again now, ahead of its pace, for a page whose own request has just changed what the feed shows; a read already in progress finishes first. */
+  refresh(key: string): void {
+    const entry = this.entries.get(key);
+    if (entry === undefined) return;
+    if (entry.running) {
+      // The read in progress may have asked before the change; it is read again as soon as it ends.
+      entry.again = true;
+      return;
+    }
+    entry.doneAt = Number.NEGATIVE_INFINITY;
+    entry.notBefore = 0;
+    this.schedule(entry);
+  }
+
   /** Pauses every feed while the tab is hidden and resumes them, at their own pace, when it shows again. */
   setVisible(visible: boolean): void {
     this.visible = visible;
@@ -113,7 +130,7 @@ export class HouseStats {
   follow<T>(spec: FeedSpec<T>): () => void {
     let entry = this.entries.get(spec.key);
     if (entry === undefined) {
-      entry = { spec: spec as FeedSpec<unknown>, refs: 0, state: LOADING, timer: null, running: false, failures: 0, doneAt: Number.NEGATIVE_INFINITY, notBefore: 0 };
+      entry = { spec: spec as FeedSpec<unknown>, refs: 0, state: LOADING, timer: null, running: false, failures: 0, doneAt: Number.NEGATIVE_INFINITY, notBefore: 0, again: false };
       this.entries.set(spec.key, entry);
       this.prune();
     }
@@ -183,6 +200,8 @@ export class HouseStats {
     } finally {
       entry.running = false;
       if (!interrupted) entry.doneAt = this.nowMs();
+      if (entry.again && !interrupted && backoffMs === 0) entry.doneAt = Number.NEGATIVE_INFINITY;
+      entry.again = false;
       if (backoffMs > 0) entry.notBefore = entry.doneAt + backoffMs;
       this.schedule(entry);
     }

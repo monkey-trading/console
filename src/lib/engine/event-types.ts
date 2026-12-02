@@ -1,6 +1,7 @@
 /** The events the console reads from the log, tagged by `type` as the engine's `Event` is (`engine_core::event`). */
 
 import type { LevelEvent } from "./level-types";
+import type { NoteTermsWire } from "./notes-types";
 import type { Address, EligibilityClass, Fill, MarketId, OrderId, Reject } from "./types";
 
 /** The events the console reads from the log, tagged by `type`. */
@@ -62,5 +63,16 @@ export type EngineEvent =
   | { type: "proposal_refused"; proposal: number; reason: string }
   /** From V56, a restriction whose lifetime ran out. */
   | { type: "restriction_lapsed"; proposal: number }
+  /** From V95, cash an account moved into senior notes, and the holding's claim after it. */
+  | { type: "notes_subscribed"; account: Address; amount: string; claim: string }
+  /** From V95, a redemption queued under `ticket`, due at `due` (Unix ms). */
+  | { type: "notes_redemption_queued"; account: Address; ticket: number; amount: string; due: number }
+  /** From V95, a queued redemption paid: the claim it took, the note's value then, the cash paid and the claim left. */
+  | { type: "notes_redeemed"; account: Address; ticket: number; amount: string; value: string; paid: string; claim: string }
+  | { type: "notes_rejected"; account: Address; amount: string; reason: Reject }
+  /** From V95, the coupon an epoch close accrued into every holding. */
+  | { type: "notes_accrued"; epoch: number; until: number; accrued: string; claims: string }
+  /** From V95, the terms in force from a vote, or with `applies_at` a change that waits until then. */
+  | { type: "note_terms_set"; terms: NoteTermsWire; applies_at?: number }
   | { type: "admin_applied" }
   | { type: "admin_rejected"; reason: string };

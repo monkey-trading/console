@@ -8,6 +8,8 @@ import { formatHold } from "./fee-words";
 import { absFixed, fixedFromWire, formatFixedPlaces, formatUsd } from "./fixed";
 import { formatMonkey, formatRate } from "./format";
 import { describeLevelEvent, describeLevelReject } from "./level-words";
+import { formatDue } from "./notes-view";
+import { describeNotesRefusal, describeSubscriptionFunds } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
 import { noPriceRefusal } from "./unpriced";
 
@@ -77,6 +79,7 @@ export function describeReject(reject: Reject): string {
     case "expiry_too_far": return "The request was rejected because its expiry time was too far ahead of the server's time. Check that your device clock is correct, then try again.";
     case "too_many_session_keys": return reject.max === MAX_SESSION_KEYS_PER_ACCOUNT ? "This account already has the maximum number of session keys." : "This account has added too many session keys in a short time. One more can be added each hour.";
     case "batch_unsupported": return "This server does not yet support cancelling or closing everything in a single request.";
+    case "notes_refused": return describeNotesRefusal(reject.reason);
     case "level_too_close":
     case "levels_unsupported": return describeLevelReject(reject);
   }
@@ -101,6 +104,11 @@ function describeInvalidOrder(reason: string): string {
   if (reason === "a reduce-only order names no levels") return "An order that only reduces a position cannot set a take profit or stop loss.";
   if (reason === "the market names no minimum level distance") return "This market does not accept take-profit and stop-loss levels.";
   return `This order cannot be placed. ${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.$/, "")}.`;
+}
+
+/** A refusal of a subscription or a redemption in words, for the control it was made at and for the activity line alike: a shortage of cash is told as what a subscription may use. */
+export function describeNotesReject(reject: Reject): string {
+  return reject.kind === "insufficient_funds" ? describeSubscriptionFunds(reject.available) : describeReject(reject);
 }
 
 /** What a 429 that names the account's volume tier says: how fast it may send, and that nothing was recorded. */
@@ -168,6 +176,13 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "session_key_registered": return null;
     case "session_key_revoked": return null;
     case "session_key_rejected": return null;
+    case "notes_subscribed": return `Senior notes subscribed: ${usd(event.amount)}`;
+    case "notes_redemption_queued": return `Senior notes redemption of ${usd(event.amount)} queued, due ${formatDue(event.due)}`;
+    case "notes_redeemed": return `Senior notes redeemed: ${usd(event.paid)} paid for a claim of ${usd(event.amount)}`;
+    case "notes_rejected": return `Senior notes request rejected: ${describeNotesReject(event.reason)}`;
+    // The coupon's accrual and a change of terms are the notes page's to show, not the viewer's activity.
+    case "notes_accrued": return null;
+    case "note_terms_set": return null;
     case "position_levels_set":
     case "position_level_triggered":
     case "position_levels_removed": return describeLevelEvent(event, symbolOf);

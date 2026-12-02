@@ -8,6 +8,7 @@ import { standingOf } from "./volume";
 import { withdrawable } from "./funds";
 import { closeoutRequirementOf, equityOf, feeBaseOf, initialMarginOf, marginFloorOf, marginOf, tierTable } from "./accounts";
 import { closeoutsOf } from "./closeout-price";
+import { holdingOf } from "./notes";
 import { closeoutShare, portfolioStanding } from "./portfolio";
 import { levelsWire } from "../levels";
 import type { MockState } from "./state";
@@ -38,6 +39,7 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
   // From V81 and V84, under the grid, both are the portfolio requirement: each offset group's credit off the bands.
   const floor = marginFloorOf(state, account);
   const portfolio = portfolioStanding(state, account, floor);
+  const notes = holdingOf(state, address);
   const maxLeverages: Record<string, string> = {};
   for (const [id, runtime] of state.markets) maxLeverages[String(id)] = fixedToWire(maxLeverage(runtime.listed.spec.margin_tiers, floor));
   return {
@@ -59,5 +61,6 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
     close_fees: closeFees,
     ...(account.levels.size > 0 ? { levels } : {}),
     ...(portfolio === undefined ? {} : { portfolio_margin: portfolio }),
+    ...(notes === undefined ? {} : { notes }),
   };
 }

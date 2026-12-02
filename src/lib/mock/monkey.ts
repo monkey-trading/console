@@ -14,6 +14,7 @@ import { MONKEY_UNIT } from "../format";
 import { mockHex } from "./client";
 import { houseNav } from "./accounts";
 import { COOLDOWN_MS, EPOCH_MS, FLOOR_USD, HALVING_PERIODS, PERIOD_BUDGET, PERIOD_MS, postedStanding } from "./monkey-state";
+import { notesValue } from "./notes";
 import type { MockState } from "./state";
 import { within } from "./within";
 
@@ -44,7 +45,9 @@ function totalStaked(state: MockState): bigint {
 
 /** What a close would share: the lesser of the house's NAV and its cash, above the floor, as the engine's rule bounds it (unrealised client losses are in NAV but are not cash to pay out). */
 function excessOf(state: MockState, nav: Fixed): Fixed {
-  const available = nav < state.houseCash ? nav : state.houseCash;
+  // Only the house's own equity is shared: what the senior notes are worth is not, from NAV or from cash.
+  const owed = notesValue(state);
+  const available = nav - owed < state.houseCash - owed ? nav - owed : state.houseCash - owed;
   return available > FLOOR_USD ? available - FLOOR_USD : 0n;
 }
 

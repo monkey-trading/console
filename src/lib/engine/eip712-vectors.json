@@ -942,6 +942,138 @@
         }
       },
       "signature": "0x6a1625e7965489f78fb58361b5e76fbdd174a61270dabeef84c3eb73006577150b8569a82a51165ba62824a6912c3375079b69f6f1c0f19d8143d48a0cd1db8e1c"
+    },
+    {
+      "kind": "notes_subscription",
+      "nonce": 13,
+      "expires_at": 1792540980000,
+      "body": {
+        "account": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "amount": "25000"
+      },
+      "typed_data": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "SubscribeNotes": [
+            {
+              "name": "account",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            },
+            {
+              "name": "expiresAt",
+              "type": "int64"
+            },
+            {
+              "name": "amount",
+              "type": "int128"
+            }
+          ]
+        },
+        "primaryType": "SubscribeNotes",
+        "domain": {
+          "name": "monkeytrading",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x5fbdb2315678afecb367f032d93f642f64180aa3"
+        },
+        "message": {
+          "account": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "nonce": 13,
+          "expiresAt": 1792540980000,
+          "amount": "25000000000000"
+        }
+      },
+      "signature": "0x57b506a8a180f6a7d253a57b919568c96d8f89800164c395b119f4bcf3fe072f2be697b781636b69dbb2ccd7504a21d82328b2274b22d05d5277d2c129f634011c"
+    },
+    {
+      "kind": "notes_redemption",
+      "nonce": 14,
+      "expires_at": 1792540980000,
+      "body": {
+        "account": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "amount": "12500.5",
+        "whole": true
+      },
+      "typed_data": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "RedeemNotes": [
+            {
+              "name": "account",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint64"
+            },
+            {
+              "name": "expiresAt",
+              "type": "int64"
+            },
+            {
+              "name": "amount",
+              "type": "int128"
+            },
+            {
+              "name": "whole",
+              "type": "bool"
+            }
+          ]
+        },
+        "primaryType": "RedeemNotes",
+        "domain": {
+          "name": "monkeytrading",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x5fbdb2315678afecb367f032d93f642f64180aa3"
+        },
+        "message": {
+          "account": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+          "nonce": 14,
+          "expiresAt": 1792540980000,
+          "amount": "12500500000000",
+          "whole": true
+        }
+      },
+      "signature": "0xdabf4ef17c7072f0308aea6010d79f86a8269954c03187dcbc3316b2836f6bea08d8c1b1d9521a31eba09aed66bf532b3c762d9317fc9157aabc66019efeb0de1b"
     }
   ],
   "declarations": [

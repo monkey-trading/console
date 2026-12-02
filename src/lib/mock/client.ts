@@ -1,7 +1,7 @@
 /** An in-browser engine node that answers as the real node's REST and stream routes do. */
 
 import { checkAttestation, type AttestationStatus } from "../engine/attestation";
-import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type SignatureChecks, type Unsubscribe } from "../engine/client";
+import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type NotesRoutes, type SignatureChecks, type Unsubscribe } from "../engine/client";
 import type { EmissionSchedule } from "../engine/emission-schedule";
 import type { EntitlementProof } from "../engine/emissions";
 import type { EligibilityClass, AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OrderRequest, PayoutsPage, PositionLevelsRequest, SessionKeyRequest, SessionKeyRevocationRequest, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketView } from "../engine/types";
@@ -21,6 +21,7 @@ import { setPositionLevels } from "./level-request";
 import { previewOrder } from "./preview";
 import { attestEligibility, cancelOrder, checkAccess, placeOrder } from "./orders";
 import { mockTotals, queuePage, withdraw } from "./funds";
+import { mockNotes } from "./notes";
 import { postedStanding } from "./monkey-state";
 import { registerSessionKey, revokeSessionKey } from "./session-keys";
 import { advance } from "./step";
@@ -60,10 +61,12 @@ export class MockEngineClient implements EngineClient {
 
   /** The dashboard routes: the mock answers every one, as the node does. */
   readonly stats: StatsReads;
+  readonly notes: NotesRoutes;
   readonly vaultExit: MockVaultExit; // the simulated vault's exit, and the route's answers
 
   constructor(readonly state: MockState) {
     this.stats = mockStats(state);
+    this.notes = mockNotes(state);
     this.vaultExit = new MockVaultExit(state);
   }
 
@@ -225,17 +228,11 @@ export class MockEngineClient implements EngineClient {
   async setPositionLevels(request: PositionLevelsRequest): Promise<ActionResult> { return setPositionLevels(this.state, request); }
   async preview(request: OrderPreviewRequest): Promise<OrderPreviewWire> { return previewOrder(this.state, request); }
 
-  async withdraw(request: WithdrawalRequest): Promise<ActionResult> {
-    return withdraw(this.state, request);
-  }
+  async withdraw(request: WithdrawalRequest): Promise<ActionResult> { return withdraw(this.state, request); }
 
-  async registerSessionKey(request: SessionKeyRequest): Promise<ActionResult> {
-    return registerSessionKey(this.state, request);
-  }
+  async registerSessionKey(request: SessionKeyRequest): Promise<ActionResult> { return registerSessionKey(this.state, request); }
 
-  async revokeSessionKey(request: SessionKeyRevocationRequest): Promise<ActionResult> {
-    return revokeSessionKey(this.state, request);
-  }
+  async revokeSessionKey(request: SessionKeyRevocationRequest): Promise<ActionResult> { return revokeSessionKey(this.state, request); }
 
   /** The mock pays approved withdrawals itself, so it signs no authorization to reissue. */
   async reissue(): Promise<never> {
