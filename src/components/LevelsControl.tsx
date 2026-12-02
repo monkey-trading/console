@@ -32,6 +32,7 @@ interface Props {
 
 export function LevelsControl({ id, symbol, long, takeProfit, stopLoss, trail, layout, disabled, describedBy, onClick }: Props) {
   const none = takeProfit === null && stopLoss === null && trail === null;
+  // The visible "Trailing 1.5%" stays in the name (WCAG 2.5.3).
   const stop = trail !== null ? `trailing stop${stopLoss === "—" ? "" : ` ${stopLoss}`}, trailing ${trail}` : stopLoss === null ? "no stop loss" : `stop loss ${stopLoss}`;
   const position = `your ${symbol} ${long ? "long" : "short"} position`;
   // The name holds the levels shown, so the control is named by what it shows (WCAG 2.5.3).

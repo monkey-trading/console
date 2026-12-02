@@ -19,7 +19,7 @@ export function headline(problem: string): string {
 export const LEVELS_HELP = "A take profit or stop loss closes your entire position when its closing price reaches the level you set. A stop loss may be executed at a worse price than your level if the market gaps.";
 
 /** What a trailing stop does, under its field. */
-export const TRAIL_NOTE = "A trailing stop stays the distance you set behind the best price the market reaches after it is set, and never moves against your position. It closes your entire position when its closing price reaches it.";
+export const TRAIL_NOTE = "A trailing stop follows the best price the market reaches after it is set, at the distance you choose, and never moves against your position. Like a stop loss, it closes your entire position when its closing price reaches it, and may be executed at a worse price if the market gaps.";
 
 /** What a working order's trailing stop is set from. */
 export const TRAIL_RESTING_NOTE = "The trailing stop is set from the market price when this order is executed.";
@@ -87,6 +87,11 @@ export function describeLevelRefusal(refusal: LevelRefusal, long: boolean, place
   const fix = `Set a ${name} of ${nearest} or ${above ? "higher" : "lower"}.`;
   if (refusal.why === "wrong_side") return `${TITLES[refusal.kind]} ${above ? "below" : "above"} the ${basisName}. ${BASES[basis].rule}, a ${name} on ${position} must be ${direction} ${basisText}, by at least ${rate}. ${fix}`;
   return `${TITLES[refusal.kind]} too close to the ${basisName}. ${BASES[basis].rule}, a ${name} on ${position} must be at least ${rate} ${direction} ${basisText}. ${fix}`;
+}
+
+/** The node's refusal of a trailing stop whose first stop lay too close to the closing price it was measured from, worded as a distance, since the level it names is one the trader never typed. */
+export function describeTrailTooClose(reject: { min_distance_bps: number; reference: string }, trailBps: number): string {
+  return `Trailing distance too small. In this market, a stop must be at least ${spokenRate(reject.min_distance_bps)} beyond the closing price, which was ${decimal(reject.reference, 5)} when your request was processed, and a trailing stop of ${spokenRate(trailBps)} started too close to it. Set a larger distance.`;
 }
 
 /** A trailing distance outside the market's limits, stopped before anything is signed. */
@@ -177,7 +182,8 @@ export function describeLevelEvent(event: LevelEvent, symbolOf: (id: MarketId) =
       const named = namedLevels(event) ?? "take profit and stop loss";
       const both = event.take_profit !== undefined && stopOf(event) !== null;
       const where = event.reason === "not_opened" || event.reason === "too_many_trails" || event.reason === "trail_unpriceable" ? `named on the ${symbol} order` : `on ${symbol}`;
-      return `The ${named} ${where} ${both || namedLevels(event) === null ? "were" : "was"} removed ${REMOVED_BECAUSE[event.reason]}`;
+      const because = event.reason === "stop_loss" && event.trail_bps !== undefined ? "because the trailing stop closed the position" : REMOVED_BECAUSE[event.reason];
+      return `The ${named} ${where} ${both || namedLevels(event) === null ? "were" : "was"} removed ${because}`;
     }
   }
 }
@@ -195,7 +201,7 @@ export function levelsSavedWords(symbol: string, levels: Levels, places: number)
   const stop = levels.stopLoss === null ? null : formatLevel(levels.stopLoss, places);
   if (levels.trailBps !== null) {
     const distance = spokenRate(levels.trailBps);
-    return take === null ? `The trailing stop on your ${symbol} position is now ${distance}, and it has no take profit.` : `The take profit on your ${symbol} position is now ${take}, and the trailing stop is ${distance}.`;
+    return take === null ? `The trailing stop on your ${symbol} position is now set at a distance of ${distance}, and it has no take profit.` : `The take profit on your ${symbol} position is now ${take}, and the trailing stop is set at a distance of ${distance}.`;
   }
   if (take === null && stop === null) return `The take profit and stop loss on your ${symbol} position have been removed.`;
   if (stop === null) return `The take profit on your ${symbol} position is now ${take}, and it has no stop loss.`;
@@ -203,10 +209,16 @@ export function levelsSavedWords(symbol: string, levels: Levels, places: number)
   return `The take profit on your ${symbol} position is now ${take}, and the stop loss is ${stop}.`;
 }
 
+/** The account notice for a trailing stop an order named whose position it could not attach to: what failed, and that the order was executed without it. */
+export function trailNotAttachedSentence(symbol: string, trailBps: number, reason: "too_many_trails" | "trail_unpriceable"): string {
+  return `The trailing stop of ${spokenRate(trailBps)} named on your ${symbol} order could not be set ${REMOVED_BECAUSE[reason]}. The order was executed without it.`;
+}
+
 /** The account notice's sentence for a level that closed a position: the market, the level as set and the price the position closed at, to five places as History shows a fill's. */
-export function levelClosedSentence(kind: LevelKind, symbol: string, level: string, filledAt: string | null): string {
+export function levelClosedSentence(kind: LevelKind, symbol: string, level: string, filledAt: string | null, trailBps?: number): string {
   const at = filledAt === null ? "" : ` at ${decimal(filledAt, 5)}`;
-  return `Your ${NAMES[kind]} at ${decimal(level)} on ${symbol} was reached, so the entire position was closed${at}.`;
+  const name = trailBps === undefined || kind !== "stop_loss" ? NAMES[kind] : `trailing stop of ${spokenRate(trailBps)}`;
+  return `Your ${name} at ${decimal(level)} on ${symbol} was reached, so the entire position was closed${at}.`;
 }
 
 /** What an estimate covers: on the ticket the size the order opens, at the order's price; in the editor the whole position, from its entry. */

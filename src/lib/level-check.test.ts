@@ -222,6 +222,12 @@ describe("the ticket's trailing stop", () => {
     expect(check).toMatchObject({ blocked: true, general: expect.stringContaining("It only reduces your position") });
   });
 
+  it("checks the limits of every trail an order names, as the engine does, though an add names the distance held", () => {
+    const stricter = { ...market, view: { ...market.view, min_level_distance_bps: 60 } };
+    const held = { takeProfit: null, stopLoss: null, trailBps: 40 };
+    expect(checkTicketLevels(ticket({ market: stricter, held: fixedFromInt(1), heldLevels: held, trails: true, fields: trailing("0.4") }))?.problems.stop_loss).toContain("Trailing distance outside the limits.");
+  });
+
   it("does not measure a distance an add leaves as the position holds it, and measures one it changes", () => {
     const held = { takeProfit: null, stopLoss: null, trailBps: 30 };
     expect(checkTicketLevels(ticket({ held: fixedFromInt(1), heldLevels: held, trails: true, fields: trailing("0.3") }))).toMatchObject({ blocked: false, trailNote: null });
@@ -255,6 +261,14 @@ describe("the position editor's trailing stop", () => {
     expect(checkEditorLevels(editor({ held: stop, fields: trailing("1") }))).toMatchObject({ changed: true, named: { stopLoss: null, trailBps: 100 } });
     const trail = { takeProfit: null, stopLoss: null, trailBps: 100 };
     expect(checkEditorLevels(editor({ held: trail, fields: { takeProfit: "", stopLoss: "98000", trail: "1", stopMode: "price" } }))).toMatchObject({ changed: true, named: { stopLoss: q("98000"), trailBps: null } });
+  });
+
+  it("leaves a held distance be when the market's minimum has since risen past it, and checks a new one against the new minimum", () => {
+    const stricter = { ...market, view: { ...market.view, min_level_distance_bps: 60 } };
+    const held = { takeProfit: null, stopLoss: null, trailBps: 40 };
+    expect(checkEditorLevels(editor({ market: stricter, held, fields: trailing("0.4") }))).toMatchObject({ changed: false, blocked: false });
+    expect(checkEditorLevels(editor({ market: stricter, held, fields: trailing("0.4", "101000") }))).toMatchObject({ changed: true, blocked: false });
+    expect(checkEditorLevels(editor({ market: stricter, held, fields: trailing("0.5") })).problems.stop_loss).toContain("at least 0.6%");
   });
 
   it("removes a trailing stop whose field is emptied", () => {

@@ -126,11 +126,12 @@ describe("trailing stops against a dev node", () => {
     expect(position()).toBeNull();
   });
 
-  it("opens a long from the ticket with a take profit and a 1% trailing stop, which the position row, the chart and the account read all state", async () => {
+  it("opens a long from the ticket with a take profit 20% away and a 1% trailing stop, which the position row, the chart and the account read all state", async () => {
     await quoted();
     const market = marketOf(rig.store, BTC);
     const qty = sizeFor(market, 20_000);
-    take = awayFromMark(200);
+    // Far above every price the scenario moves the mid to, so only the trailing stop closes the position.
+    take = awayFromMark(2_000);
     const { prices, levels } = ticket("buy", qty, trailing(take, "1"));
     expect(levels).toMatchObject({ blocked: false, general: null, named: { takeProfit: take, stopLoss: null, trailBps: 100 } });
     expect(levels?.trailNote).toMatch(/^The trailing stop would start at [\d,.]+\.$/);
@@ -205,5 +206,6 @@ describe("trailing stops against a dev node", () => {
     expect(fill.type === "fill" ? [fill.position, fixedFromWire(fill.price) < price] : null).toEqual(["0", true]);
     expect(await newest("position_levels_removed")).toMatchObject({ reason: "stop_loss", trail_bps: 100 });
     expect(describeEvent(fired, () => "BTC-USD")).toMatch(/^The stop loss at [\d,.]+ on BTC-USD was reached, and the whole position was closed$/);
+    await wait(() => snapshot().notices.account?.text.startsWith("Your trailing stop of 1% at") === true, 30_000, "the account notice");
   }, 180_000);
 });

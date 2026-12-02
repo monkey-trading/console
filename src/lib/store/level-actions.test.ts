@@ -119,6 +119,17 @@ describe("an order naming levels", () => {
     expect(orderTypedData(DOMAIN, order, TERMS).primaryType).toBe("OrderWithLevels");
   });
 
+  it("words the refusal of a trailing stop's first stop as a distance, and a take profit's as a level", async () => {
+    const tooClose = (level: string): EngineEvent => ({ type: "order_rejected", account: ME, client_id: 1, reason: { kind: "level_too_close", level, min_distance_bps: 30, reference: "99980" } });
+    const params = { market: 1, side: "buy", qty: fixedFromInt(1), kind: { kind: "market", quoted: fixedFromInt(100_000), slippageBps: 25 }, reduceOnly: false, levels: { takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: 150 } } as const;
+    const trail = await setup([tooClose("98500")]);
+    expect(await placeOrder(trail.store, params)).toBe(false);
+    expect(trail.store.getSnapshot().notices.ticket?.text).toMatch(/^Trailing distance too small\./);
+    const take = await setup([tooClose("105000")]);
+    expect(await placeOrder(take.store, params)).toBe(false);
+    expect(take.store.getSnapshot().notices.ticket?.text).toMatch(/^The level 105,000 was not accepted\./);
+  });
+
   it("names a trailing stop by its distance, signed over OrderWithTrail", async () => {
     const { client, store } = await setup([{ type: "order_accepted", account: ME, client_id: 1, order_id: 9 }]);
     await placeOrder(store, { market: 1, side: "buy", qty: fixedFromInt(1), kind: { kind: "limit", price: fixedFromInt(99_000) }, reduceOnly: false, levels: { takeProfit: fixedFromInt(102_000), stopLoss: null, trailBps: 150 } });
@@ -156,7 +167,7 @@ describe("setting a position's trailing stop", () => {
       return store.getSnapshot().notices.levels;
     };
     // The first stop is a price no field holds, so a refusal naming it concerns the stop's field.
-    expect(await refusal({ kind: "level_too_close", level: "98500", min_distance_bps: 30, reference: "99980" })).toMatchObject({ tone: "error", field: "stop_loss" });
+    expect(await refusal({ kind: "level_too_close", level: "98500", min_distance_bps: 30, reference: "99980" })).toMatchObject({ tone: "error", field: "stop_loss", text: "Trailing distance too small. In this market, a stop must be at least 0.3% beyond the closing price, which was 99,980 when your request was processed, and a trailing stop of 1.5% started too close to it. Set a larger distance." });
     expect(await refusal({ kind: "trail_out_of_range", bps: 10, min_bps: 30, max_bps: 5_000 })).toMatchObject({ tone: "error", field: "stop_loss", text: expect.stringContaining("Trailing distance outside the limits.") });
     expect(await refusal({ kind: "level_too_close", level: "105000", min_distance_bps: 30, reference: "99980" })).toMatchObject({ field: "take_profit" });
   });

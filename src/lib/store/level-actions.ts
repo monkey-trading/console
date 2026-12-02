@@ -5,7 +5,7 @@ import { positionLevelsTypedData } from "../engine/eip712";
 import type { LevelKind } from "../engine/level-types";
 import type { MarketId } from "../engine/types";
 import { fixedFromWire } from "../fixed";
-import { describeLevelSlotReject, describeNamedLevels } from "../level-words";
+import { describeLevelSlotReject, describeNamedLevels, describeTrailTooClose } from "../level-words";
 import { levelsWire, type Levels } from "../levels";
 import { describeReject } from "../messages";
 import { sessionSigned } from "./session-signed";
@@ -49,7 +49,9 @@ export async function setPositionLevels(store: ConsoleStore, market: MarketId, l
   const refused = out.result.events.find((e) => e.type === "order_rejected" && e.client_id === 0 && e.account.toLowerCase() === sentFor);
   if (refused?.type === "order_rejected") {
     const { reason } = refused;
-    store.notify(surface, reason.kind === "tier_order_limit" || reason.kind === "too_many_orders" ? describeLevelSlotReject(reason) : describeReject(reason), "error", reason.kind === "level_too_close" ? refusedField(levels, reason.level) : reason.kind === "trail_out_of_range" ? "stop_loss" : undefined);
+    const field = reason.kind === "level_too_close" ? refusedField(levels, reason.level) : undefined;
+    const text = reason.kind === "tier_order_limit" || reason.kind === "too_many_orders" ? describeLevelSlotReject(reason) : reason.kind === "level_too_close" && field === "stop_loss" && levels.trailBps !== null ? describeTrailTooClose(reason, levels.trailBps) : describeReject(reason);
+    store.notify(surface, text, "error", reason.kind === "level_too_close" ? field : reason.kind === "trail_out_of_range" ? "stop_loss" : undefined);
   }
   await store.refresh(true);
   return refused === undefined;

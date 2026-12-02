@@ -57,7 +57,7 @@ describe("the trailing stop's choice and field", () => {
     expect(html).toMatch(/<label[^>]*>Trailing distance \(%\)<\/label><input[^>]* value="1\.5"/);
     expect(html).toMatch(/<input type="radio"[^>]*checked=""[^>]*\/>Trailing stop<\/label>/);
     expect(html).not.toMatch(/<label[^>]*>Stop loss<\/label>/);
-    expect(html).toContain("A trailing stop stays the distance you set behind the best price the market reaches after it is set, and never moves against your position. It closes your entire position when its closing price reaches it.");
+    expect(html).toContain("A trailing stop follows the best price the market reaches after it is set, at the distance you choose, and never moves against your position. Like a stop loss, it closes your entire position when its closing price reaches it, and may be executed at a worse price if the market gaps.");
     // The distance held is not measured again, so nothing is offered to save, and the starting level is not claimed.
     expect(html).not.toContain("would start at");
     expect(html).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Save<\/button>/);
