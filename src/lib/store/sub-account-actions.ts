@@ -4,6 +4,7 @@ import { openSubAccountTypedData, transferTypedData } from "../engine/eip712-sub
 import type { EngineEvent, Reject } from "../engine/types";
 import { fixedToWire, formatFixedPlaces, parseFixed, type Fixed } from "../fixed";
 import { describeReject } from "../messages";
+import { OPEN_FROM_MAIN } from "../sub-account-words";
 import { accountNameOf, MAIN_NAME, MAX_SUB_ACCOUNTS, subAccountName } from "../sub-accounts";
 import { nextIndex } from "../accounts-view";
 import { accountsKey } from "./accounts-feed";
@@ -31,12 +32,15 @@ export async function openSubAccount(store: ConsoleStore): Promise<boolean> {
   );
   if (!out.ok) return false;
   const refused = out.result.events.find((e): e is Extract<EngineEvent, { type: "sub_account_rejected" }> => e.type === "sub_account_rejected");
-  if (refused !== undefined) store.notify("accounts", describeReject(refused.reason));
+  if (refused !== undefined) store.notify("accounts", describeOpenReject(refused.reason));
   // The next index comes from this read, so it is waited for: a second press must not ask for the index just opened.
   await store.refresh(true);
   store.houseStats.refresh(accountsKey(store.getSnapshot()));
   return refused === undefined;
 }
+
+/** What a refused opening says: the engine's reason for a sub-account that opens another is the withdrawal's too, so here it is told as the opening's. */
+const describeOpenReject = (reason: Reject): string => (reason.kind === "sub_account_refused" ? OPEN_FROM_MAIN : describeReject(reason));
 
 /** What a refused transfer says: the engine's words, but for the cash that may leave, which is a transfer's to say and not a withdrawal's. */
 function describeTransferReject(reason: Reject, from: string): string {

@@ -75,7 +75,7 @@ describe("opening a sub-account", () => {
   });
 
   it.each([
-    [{ kind: "sub_account_index", expected: 1 } as Reject, "Sub-account 2 is the next sub-account you can open, so this request was not accepted. Please try again."],
+    [{ kind: "sub_account_index", expected: 1 } as Reject, "This sub-account was not opened. Sub-account 2 is the next one you can open."],
     [{ kind: "too_many_sub_accounts" } as Reject, "You already have ten sub-accounts, which is the most you can open."],
     [{ kind: "not_credited" } as Reject, "Your main account needs a deposit before you can open a sub-account."],
     [{ kind: "sub_account_refused" } as Reject, "A sub-account cannot open another sub-account. Open it from your main account."],
@@ -125,9 +125,9 @@ describe("a transfer", () => {
 
   it.each([
     [{ kind: "insufficient_funds", available: "120.25" } as Reject, "Insufficient funds. You can transfer at most $120.25 from Main account at the moment."],
-    [{ kind: "below_minimum_transfer" } as Reject, "The minimum transfer is 1 USDC."],
+    [{ kind: "below_minimum_transfer" } as Reject, "This transfer was not made. The minimum transfer is 1 USDC."],
     [{ kind: "invalid_amount" } as Reject, "Enter an amount above zero."],
-    [{ kind: "transfer_target" } as Reject, "Cash can be moved only between your own accounts, and not from an account to itself."],
+    [{ kind: "transfer_target" } as Reject, "This transfer was not made. Cash can be moved only between your own accounts, and not from an account to itself."],
     [{ kind: "session_key_scope" } as Reject, "This browser's session key can only place and cancel orders and cannot move funds. Sign this request with your wallet instead."],
     [{ kind: "access", reason: "eligibility_required" } as Reject, "Your eligibility has not been declared. Sign the eligibility declaration to continue."],
   ])("words the refusal %j at the control", async (reason, text) => {
@@ -140,7 +140,7 @@ describe("a transfer", () => {
     const { client, store } = await setup(1, []);
     client.answer = () => { throw new EngineError(400, "a transfer moves cash between two accounts of one owner"); };
     expect(await transferCash(store, ME, SUB0, fixedFromInt(10))).toBe(false);
-    expect(store.getSnapshot().notices.transfer?.text).toBe("Cash can be moved only between your own accounts, and not from an account to itself.");
+    expect(store.getSnapshot().notices.transfer?.text).toBe("This transfer was not made. Cash can be moved only between your own accounts, and not from an account to itself.");
     client.answer = () => { throw new EngineError(501, "sub-accounts are not available"); };
     await transferCash(store, ME, SUB0, fixedFromInt(10));
     expect(store.getSnapshot().notices.transfer?.text).toBe(SUB_ACCOUNTS_UNAVAILABLE);
