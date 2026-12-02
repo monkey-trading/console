@@ -6,7 +6,7 @@ import type { EngineEvent, MarketView } from "../engine/types";
 import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
 import { reserveOf } from "./guaranteed";
 import type { MockNode } from "./index";
-import { funded, ME, order, types } from "./test-helpers";
+import { auth, funded, ME, order, types } from "./test-helpers";
 
 const mid = (node: MockNode): Fixed => node.client.state.markets.get(1)?.mid ?? 0n;
 const off = (node: MockNode, bps: number): string => fixedToWire(mid(node) + (mid(node) * BigInt(bps)) / 10_000n);
@@ -102,6 +102,30 @@ describe("a guaranteed stop and the fills around it", () => {
     // The balance was 1 raw unit: the loss and the premium beyond it are the house's, and nothing is left negative.
     expect(fixedFromWire(debt.amount)).toBe(-fixedFromWire(fill.realised_pnl) + fixedFromWire(fill.profit_fee) + premiumAt(stop) - 1n);
     expect(state.account(ME).balance).toBe(0n);
+  });
+});
+
+describe("when two refusals of a guaranteed stop apply", () => {
+  it("reports the cap before the margin for a fill that breaks both, as the engine does", async () => {
+    const node = await funded(100_000);
+    await order(node, "0.1", "buy", { stop_loss: off(node, -300), guaranteed_stop: true });
+    relist(node, { cap_bps: 1 });
+    // An account whose balance could not carry the larger position either.
+    node.client.state.account(ME).balance = 1n;
+    expect(rejection((await order(node, "0.1", "buy")).events)).toMatchObject({ reason: { kind: "guaranteed_stop_cap", scope: "market" } });
+  });
+
+  it("reports the working order place before the margin for a first guaranteed stop that needs both", async () => {
+    const node = await funded(100_000);
+    await order(node, "0.1", "buy");
+    // Fill every working order place the account has.
+    for (let placed = 0; placed < 100; placed += 1) {
+      if (rejection((await order(node, "0.01", "buy", { kind: { kind: "limit", price: off(node, -5_000) } })).events) !== undefined) break;
+    }
+    node.client.state.account(ME).balance = 1n;
+    const result = await node.client.setPositionLevels({ account: ME, market: 1, stop_loss: off(node, -300), guaranteed_stop: true, auth: auth(node) });
+    expect(rejection(result.events)).toMatchObject({ client_id: 0, reason: { kind: expect.stringMatching(/^(tier_order_limit|too_many_orders|invalid_order)$/) } });
+    expect(rejection(result.events)).not.toMatchObject({ reason: { kind: "insufficient_margin" } });
   });
 });
 
