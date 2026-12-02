@@ -3,6 +3,7 @@
 import type { HoldingWire, NoteTermsWire, NotesView, RedemptionWire, WaitingTermsWire } from "./engine/notes-types";
 import { fixedFromInt, fixedFromWire, formatFixedPlaces, formatUsd, minFixed, parseFixed, type Fixed } from "./fixed";
 import { formatRate } from "./format";
+import { MAX_INPUT } from "./levels";
 import { formatSpanWords, formatStampWithYear } from "./time";
 
 /** The least a subscription or a partial redemption may be, in USDC (`MIN_NOTES` in `engine_core::notes`). */
@@ -111,9 +112,12 @@ export const EMPTY_REDEEM: RedeemDraft = { text: "", whole: false };
 /** The field after All: the claim at full precision, and the whole holding chosen, so the claim growing before the request is sent cannot leave a part of it behind. */
 export const wholeDraft = (claim: Fixed): RedeemDraft => ({ text: plainAmount(claim), whole: true });
 
-/** The request a redemption field makes of `claim`: the whole holding, signed as such, when All chose it or the amount reaches the claim; else the amount; null while the field names none. */
+/**
+ * The request a redemption field makes of `claim`: the whole holding, signed as such, when All chose it or the amount reaches the claim; else the amount; null while the field names none.
+ * A whole holding names the claim, or the engine's input limit when the claim has grown past it: the engine refuses an amount past the limit before it reads `whole`, then takes the whole claim.
+ */
 export function redeemRequestOf(draft: RedeemDraft, value: Fixed | null, claim: Fixed): { amount: Fixed; whole: boolean } | null {
-  if (draft.whole || (value !== null && takesWhole(value, claim))) return { amount: claim, whole: true };
+  if (draft.whole || (value !== null && takesWhole(value, claim))) return { amount: minFixed(claim, MAX_INPUT), whole: true };
   return value === null ? null : { amount: value, whole: false };
 }
 

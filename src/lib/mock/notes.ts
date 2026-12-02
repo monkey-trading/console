@@ -13,6 +13,7 @@ import { houseNav, tierOfAccount } from "./accounts";
 import { withdrawable } from "./funds";
 import { checkAccess, identifySigner } from "./orders";
 import { EPOCH_MS, FLOOR_USD } from "./monkey-state";
+import { MAX_INPUT } from "../levels";
 import { boostBpsOf, MINIMUM_AMOUNT } from "../notes-view";
 import type { MockHolding } from "./notes-state";
 import type { MockState } from "./state";
@@ -183,7 +184,7 @@ export function redeemNotes(state: MockState, req: NotesRequest): ActionResult {
   const holding = state.notes.holdings.get(key);
   if (holding === undefined) return refuse(state, req, "access_redeem_notes", notesRefused("the account holds no notes"));
   if (holding.redeeming > 0n) return refuse(state, req, "access_redeem_notes", notesRefused("a redemption of the account's notes is already queued"));
-  if (amount === null || amount <= 0n) return refuse(state, req, "access_redeem_notes", notesRefused("a redemption names an amount above nothing and in range"));
+  if (amount === null || amount <= 0n || amount > MAX_INPUT) return refuse(state, req, "access_redeem_notes", notesRefused("a redemption names an amount above nothing and in range"));
   // Whether it takes the whole claim is read from the claim as last accrued; the accrual to the request's time is committed only once it is accepted.
   const whole = req.whole === true || amount >= holding.claim;
   if (!whole && amount < MINIMUM_AMOUNT) return refuse(state, req, "access_redeem_notes", notesRefused("a redemption is at least 10 USD, or the whole claim"));
