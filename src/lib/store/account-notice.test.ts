@@ -48,6 +48,17 @@ describe("accountNotice", () => {
     expect(say([triggered(ME, 1, "take_profit", 7), removed(1, "take_profit")])).toMatch(/^Your take profit at/);
   });
 
+  it("pairs each stop that closed a position with the removal its own closing fill produced, in either order of a trailing and a fixed stop", () => {
+    const stopped = (trail: boolean, order: number): EngineEvent[] => [
+      triggered(ME, 1, "stop_loss", order), fill(ME, order, "94000"),
+      trail ? { type: "position_levels_removed", account: ME, market: 1, trail_bps: 100, reason: "stop_loss" } : { type: "position_levels_removed", account: ME, market: 1, stop_loss: "95000", reason: "stop_loss" },
+    ];
+    const trailing = "Your trailing stop of 1% at 95,000 on BTC-USD was reached, so the entire position was closed at 94,000.";
+    const fixed = "Your stop loss at 95,000 on BTC-USD was reached, so the entire position was closed at 94,000.";
+    expect(say([...stopped(true, 7), ...stopped(false, 8)])).toBe(`${trailing} ${fixed} The details are shown in History.`);
+    expect(say([...stopped(false, 7), ...stopped(true, 8)])).toBe(`${fixed} ${trailing} The details are shown in History.`);
+  });
+
   it("says a trailing stop an order named could not be set, as a failure that comes before any level", () => {
     const unattached = (reason: "too_many_trails" | "trail_unpriceable"): EngineEvent => ({ type: "position_levels_removed", account: ME, market: 1, trail_bps: 150, reason });
     expect(say([unattached("too_many_trails")])).toBe("The trailing stop of 1.5% named on your BTC-USD order could not be set because this market already holds the most trailing stops it allows. The order was executed without it.");
