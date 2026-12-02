@@ -1,0 +1,75 @@
+"use client";
+
+/**
+ * The senior notes page: what the notes are and what they risk, their terms, the connected account's holding with the forms to
+ * subscribe and redeem, and the redemption queue. The terms and the queue need no wallet. The read runs only while the page is
+ * open and the server is trusted, and the page reads it again as soon as its own request is answered.
+ */
+
+import Link from "next/link";
+import { useMemo } from "react";
+
+import { standingOf } from "@/lib/notes-view";
+import { feedProblem } from "@/lib/store/house-feed-text";
+import { notesFeed } from "@/lib/store/notes-feed";
+import type { ConsoleState } from "@/lib/store/state";
+
+import { useSession } from "../ConsoleProvider";
+import { useHouseReads } from "../house/use-house-reads";
+import { useFeed, useSelected } from "../house/use-feed";
+import { selectEnclave } from "../market/use-enclave";
+import { NotesHolding } from "./NotesHolding";
+import { NotesQueue } from "./NotesQueue";
+import { NotesTerms } from "./NotesTerms";
+
+/** What the notes are, and what a holder risks. */
+const INTRO = "Senior notes let you lend USDC to the house in return for a yearly coupon, which is added to your claim at the end of each staking period. Notes earn no MONKEY and no share of the house's profit, and they cannot be used as margin.";
+const RISK = "Notes take losses only after the house's own equity, which belongs to MONKEY stakers, has been used up. If that happens, the notes are worth less than their claims until the house recovers, and you could lose part or all of what you lend.";
+const PAYMENT = "A redemption is paid after its notice period, in the order the requests were made, at the value of the notes on the day it is paid. If the notes are worth nothing on that day, the redemption pays nothing and the claim ends.";
+
+const selectHolder = (s: ConsoleState) => ({ address: s.wallet?.address ?? null, account: s.account });
+
+/** The senior notes screen; the console's layout supplies the provider, the access gate and the shell. */
+export function NotesPage() {
+  const { store } = useSession();
+  const { blocked, simulated } = useHouseReads(true);
+  const enclave = useSelected(selectEnclave);
+  const feed = useFeed(useMemo(() => notesFeed(store, enclave), [store, enclave]));
+  const { address, account } = useSelected(selectHolder);
+  const view = feed.data;
+  const problem = feedProblem(feed, "the senior notes");
+  return (
+    <div role="region" aria-label="Senior notes" tabIndex={0} className="relative min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 py-5 sm:px-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lead tracking-caps text-glow uppercase">Senior notes</h2>
+          <Link href="/" className="inline-flex min-h-11 items-center text-caption text-fg-2 underline hover:text-glow focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0">Back to trading</Link>
+        </div>
+        <div className="max-w-prose space-y-2 text-caption leading-relaxed text-fg-2">
+          <p>{INTRO}</p>
+          <p>{RISK}</p>
+          <p>{PAYMENT}</p>
+          {simulated && <p className="text-fg-3">This is a demo running in your browser, so every figure on this page is simulated.</p>}
+        </div>
+        {blocked && <p className="text-data text-fg-2">Figures will appear once the trading server has been verified and connected.</p>}
+        {!blocked && view === null && feed.status === "unavailable" && <p className="text-data text-fg-2">This trading server does not offer senior notes.</p>}
+        {!blocked && view === null && feed.status !== "unavailable" && feed.status !== "failed" && <p className="text-data text-fg-2">Loading senior notes…</p>}
+        {!blocked && problem !== null && <p className="text-label text-fg-3">{problem}</p>}
+        {view !== null && (
+          // The panels stay mounted while the server is not trusted, hidden, so each keeps what was typed.
+          <div hidden={blocked} className="grid items-start gap-3 lg:grid-cols-2">
+            <div className="flex flex-col gap-3">
+              <NotesTerms view={view} tier={address === null ? null : (account?.volume?.tier ?? 0)} />
+              <NotesQueue view={view} address={address} />
+            </div>
+            {address === null ? (
+              <p className="rounded-xl border border-line-2 p-4 text-caption text-fg-2">Connect a wallet from the top bar to see your senior notes and to subscribe or redeem. Your wallet signs each request.</p>
+            ) : (
+              <NotesHolding view={view} holding={account?.notes} address={address} canSubscribe={standingOf(view) === "open"} />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

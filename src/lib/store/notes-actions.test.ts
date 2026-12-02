@@ -1,0 +1,71 @@
+/** Tests for the senior notes requests against a live client, with a test wallet over a fixed key: the wallet signs each request itself, as a withdrawal is signed. */
+
+import { describe, expect, it } from "vitest";
+
+import vectors from "../engine/eip712-vectors.json";
+import { redeemNotesTypedData, requestDomain, subscribeNotesTypedData } from "../engine/eip712";
+import type { NotesRequest } from "../engine/notes-types";
+import { ACCOUNT } from "../engine/wallet-kit";
+import { fixedFromInt, fixedFromWire } from "../fixed";
+import { connected, NODE_TIME, signerOf, VAULT } from "./live-kit";
+import { redeemNotes, subscribeNotes } from "./notes-actions";
+import { REQUEST_TTL_MS } from "./actions";
+
+const DOMAIN = requestDomain(vectors.chain_id, VAULT);
+const TERMS = { nonce: 4, expiresAt: NODE_TIME + REQUEST_TTL_MS };
+
+describe("subscribing to the senior notes", () => {
+  it("asks the wallet to sign the subscription itself and posts it with that signature", async () => {
+    const { client, provider, store } = await connected();
+    expect(await subscribeNotes(store, fixedFromInt(250))).toBe(true);
+    const posted = client.posted.at(-1);
+    expect(posted?.route).toBe("notes_subscribe");
+    const body = posted?.body as NotesRequest;
+    expect(body).toMatchObject({ account: ACCOUNT, amount: "250", auth: { nonce: 4, expires_at: NODE_TIME + REQUEST_TTL_MS } });
+    expect(body.whole).toBeUndefined();
+    expect(await signerOf(subscribeNotesTypedData(DOMAIN, ACCOUNT, "250", TERMS), body.auth?.signature)).toBe(ACCOUNT);
+    expect(provider.calls.filter((c) => c.method === "eth_signTypedData_v4")).toHaveLength(1);
+  });
+
+  it("puts the engine's refusal at the control in plain words, and reads the account and the notes again", async () => {
+    const { client, store } = await connected();
+    client.answer = (posted) => ({ seq: 1, events: [{ type: "notes_rejected", account: ACCOUNT, amount: (posted.body as NotesRequest).amount, reason: { kind: "notes_refused", reason: "the notes' claims would pass their capacity, 1000 USD" } }] });
+    const reads = client.marketReads;
+    expect(await subscribeNotes(store, fixedFromInt(5_000))).toBe(false);
+    expect(store.getSnapshot().notices.notesSubscribe).toMatchObject({ tone: "error", text: "This subscription was not accepted. It would take the notes above their capacity of $1,000.00. Please subscribe a smaller amount." });
+    expect(store.getSnapshot().notices.notesRedeem).toBeUndefined();
+    expect(client.marketReads).toBeGreaterThan(reads);
+  });
+
+  it("names the money that has no cash behind it as the engine's own refusal", async () => {
+    const { client, store } = await connected();
+    client.answer = () => ({ seq: 1, events: [{ type: "notes_rejected", account: ACCOUNT, amount: "5000", reason: { kind: "insufficient_funds", available: "120.5" } }] });
+    await subscribeNotes(store, fixedFromInt(5_000));
+    expect(store.getSnapshot().notices.notesSubscribe?.text).toBe("Insufficient funds. You can withdraw up to $120.50 at the moment.");
+  });
+});
+
+describe("redeeming senior notes", () => {
+  it("signs the whole flag the request carries, so a part and the whole claim are different requests", async () => {
+    const { client, store } = await connected();
+    expect(await redeemNotes(store, fixedFromInt(100), false)).toBe(true);
+    expect(await redeemNotes(store, fixedFromWire("1234.5"), true)).toBe(true);
+    const [part, whole] = client.posted.filter((p) => p.route === "notes_redeem").map((p) => p.body as NotesRequest);
+    expect(part).toMatchObject({ amount: "100", whole: false });
+    expect(whole).toMatchObject({ amount: "1234.5", whole: true });
+    expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "100", false, TERMS), part?.auth?.signature)).toBe(ACCOUNT);
+    expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "100", true, TERMS), part?.auth?.signature)).not.toBe(ACCOUNT);
+    // The nonce moved on after the first request, as the node's would have.
+    const next = { nonce: 4, expiresAt: NODE_TIME + REQUEST_TTL_MS };
+    expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "1234.5", true, next), whole?.auth?.signature)).toBe(ACCOUNT);
+    expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "1234.5", false, next), whole?.auth?.signature)).not.toBe(ACCOUNT);
+  });
+
+  it("shows a refused redemption at the redemption control, not at the subscription's", async () => {
+    const { client, store } = await connected();
+    client.answer = () => ({ seq: 1, events: [{ type: "notes_rejected", account: ACCOUNT, amount: "100", reason: { kind: "notes_refused", reason: "a redemption of the account's notes is already queued" } }] });
+    expect(await redeemNotes(store, fixedFromInt(100), false)).toBe(false);
+    expect(store.getSnapshot().notices.notesRedeem?.text).toMatch(/^A redemption of your notes is already waiting to be paid\./);
+    expect(store.getSnapshot().notices.notesSubscribe).toBeUndefined();
+  });
+});

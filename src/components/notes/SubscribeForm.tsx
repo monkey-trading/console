@@ -1,0 +1,43 @@
+"use client";
+
+/** Subscribes to the senior notes: the account's withdrawable cash, up to what the notes can still take. */
+
+import { useId, useState } from "react";
+
+import { withdrawableOf } from "@/lib/account-figures";
+import type { NotesView } from "@/lib/engine/notes-types";
+import { formatUsd } from "@/lib/fixed";
+import { subscribeLimit, subscribeProblem } from "@/lib/notes-view";
+import { parseAmount } from "@/lib/store/actions";
+import { subscribeNotes } from "@/lib/store/notes-actions";
+import { plainUsdc } from "@/lib/vault";
+
+import { useConsole, useSession } from "../ConsoleProvider";
+import { Notice } from "../Notice";
+import { useSignGate } from "../SignGate";
+import { AmountField } from "./AmountField";
+
+/** What a subscription does, under its button. */
+const SUBSCRIBE_NOTE = "Only cash you could withdraw can be subscribed, and it leaves your balance at once. You can redeem it after the notice period.";
+
+/** The subscription form, for an account with a wallet. `redeeming` is whether a redemption of its notes is waiting, which blocks a subscription. */
+export function SubscribeForm({ view, redeeming }: { view: NotesView; redeeming: boolean }) {
+  const { wallet, account, busy } = useConsole();
+  const { store } = useSession();
+  const [text, setText] = useState("");
+  const gate = useSignGate(`${useId()}-gate`);
+  const limit = account ? subscribeLimit(withdrawableOf(account), view) : 0n;
+  const value = parseAmount(text);
+  const problem = subscribeProblem(value, text, limit);
+  const blocked = wallet === null ? "Connect a wallet from the top bar to subscribe." : redeeming ? "You cannot subscribe while a redemption of your notes is waiting to be paid." : null;
+  return (
+    <AmountField
+      title="Subscribe" label="Amount (USDC)" fill={`Max ${formatUsd(limit)}`} submit="Subscribe" notice={<Notice surface="notesSubscribe" />}
+      text={text} problem={problem} blocked={blocked} gate={gate} busy={busy}
+      onText={setText} onFill={() => setText(plainUsdc(limit))}
+      onSubmit={() => { if (value !== null) void subscribeNotes(store, value).then((taken) => taken && setText("")); }}
+    >
+      <p className="mt-2 text-label leading-relaxed text-fg-3">{SUBSCRIBE_NOTE}</p>
+    </AmountField>
+  );
+}

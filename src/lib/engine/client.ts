@@ -10,6 +10,7 @@ import type { SessionRule } from "./mark-session";
 import type { QuoteRequest } from "./live-stream";
 import type { DeploymentReads, VaultFacts } from "./registry";
 import type { StatusNotice } from "./notice-types";
+import type { NotesRequest, NotesView } from "./notes-types";
 import type { OrderPreviewRequest, OrderPreviewWire } from "./portfolio-types";
 import type { ServerRead } from "./status-types";
 import type { SignerFloor } from "./signer-naming";
@@ -84,6 +85,16 @@ export type ClientEvent =
  */
 export type SignatureChecks = "checked" | "none";
 
+/** The senior notes' routes (from V95); each rejects with a 404 `EngineError` from a node that predates them. */
+export interface NotesRoutes {
+  /** `GET /v1/notes`: the terms, totals, capacity and redemption queue. */
+  view(): Promise<NotesView>;
+  /** `POST /v1/notes/subscribe`: the events name `notes_subscribed`, or a `notes_rejected` refusal. */
+  subscribe(request: NotesRequest): Promise<ActionResult>;
+  /** `POST /v1/notes/redeem`: the events name `notes_redemption_queued`, or a `notes_rejected` refusal. */
+  redeem(request: NotesRequest): Promise<ActionResult>;
+}
+
 /**
  * The engine node's client API. Reads mirror `GET /v1/…`, actions mirror the signed `POST /v1/…`
  * routes, and `subscribe` mirrors the resumable WebSocket at `/v1/stream`.
@@ -134,6 +145,8 @@ export interface EngineClient {
    * the node's first scan.
    */
   readonly stats: StatsReads;
+  /** The senior notes' reads and requests. */
+  readonly notes: NotesRoutes;
   /**
    * The house's latest `set_params` and checkpoint from `GET /v1/house/state`, kept at least as new
    * as the stream's; null from a node that predates the route.

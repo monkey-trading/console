@@ -13,8 +13,10 @@ import type { CurvePoint, MarketPricing, SpreadTier, StressLevel } from "./prici
 import type { VolumeTierWire } from "./volume-types";
 export type { VolumeTierWire } from "./volume-types";
 import type { LevelReject } from "./level-types";
+import type { NotesReject } from "./notes-types";
 import type { PortfolioGridWire } from "./portfolio-types";
 export type { LevelEvent, LevelKind, LevelReject, LevelsRemovedReason, PositionLevelsRequest, PositionLevelsWire } from "./level-types";
+export type { Fill } from "./fill-types";
 export type { CloseFee, CurvePoint, ListingNotice, ListingNotices, MarketPricing, SpreadTier, StressLevel } from "./pricing-types";
 
 export type Address = string;
@@ -202,25 +204,8 @@ export type Reject =
   | { kind: "too_many_session_keys"; max: number }
   /** A cancel-all or close-all sequenced before the node's protocol reached V44; it used no nonce. */
   | { kind: "batch_unsupported" }
-  | LevelReject;
-
-export interface Fill {
-  account: Address;
-  order_id: OrderId;
-  market: MarketId;
-  side: Side;
-  qty: string;
-  price: string;
-  index: string;
-  spread_bps: number;
-  realised_pnl: string;
-  profit_fee: string;
-  /** From V55, for a fill that closes some of a position: the hold of the slice it closes and the fee rate a gain on it paid. */
-  hold_ms?: number;
-  profit_fee_bps?: number;
-  position: string;
-  liquidation: boolean;
-}
+  | LevelReject
+  | NotesReject;
 
 /** The listing fields of an `AdminCommand::UpsertMarket` as the log serializes them; the optional ones are absent in entries older than the fields. */
 export interface UpsertMarket {
@@ -248,7 +233,7 @@ export type EngineCommand =
   | { type: "tick" }
   | ({ type: "admin"; action?: string } & UpsertMarket)
   | { type: "signed_admin"; command?: { action?: string } & UpsertMarket }
-  | { type: "place_order" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" };
+  | { type: "place_order" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" };
 
 /** The `set_params` fields of an `AdminCommand::SetParams` as the log serializes them, flat beside `action`. */
 export interface SetParams {

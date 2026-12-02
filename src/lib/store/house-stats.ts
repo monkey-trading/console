@@ -92,6 +92,15 @@ export class HouseStats {
     this.sync();
   }
 
+  /** Reads the feed again now, ahead of its pace, for a page whose own request has just changed what the feed shows; a read already in progress finishes first. */
+  refresh(key: string): void {
+    const entry = this.entries.get(key);
+    if (entry === undefined) return;
+    entry.doneAt = Number.NEGATIVE_INFINITY;
+    entry.notBefore = 0;
+    this.schedule(entry);
+  }
+
   /** Pauses every feed while the tab is hidden and resumes them, at their own pace, when it shows again. */
   setVisible(visible: boolean): void {
     this.visible = visible;

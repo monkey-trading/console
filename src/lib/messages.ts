@@ -8,7 +8,9 @@ import { formatHold } from "./fee-words";
 import { absFixed, fixedFromWire, formatFixedPlaces, formatUsd } from "./fixed";
 import { formatMonkey, formatRate } from "./format";
 import { describeLevelEvent, describeLevelReject } from "./level-words";
+import { describeNotesRefusal } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
+import { formatStamp } from "./time";
 import { noPriceRefusal } from "./unpriced";
 
 /** An engine decimal with at most `places` places, grouped in thousands. */
@@ -77,6 +79,7 @@ export function describeReject(reject: Reject): string {
     case "expiry_too_far": return "The request was rejected because its expiry time was too far ahead of the server's time. Check that your device clock is correct, then try again.";
     case "too_many_session_keys": return reject.max === MAX_SESSION_KEYS_PER_ACCOUNT ? "This account already has the maximum number of session keys." : "This account has added too many session keys in a short time. One more can be added each hour.";
     case "batch_unsupported": return "This server does not yet support cancelling or closing everything in a single request.";
+    case "notes_refused": return describeNotesRefusal(reject.reason);
     case "level_too_close":
     case "levels_unsupported": return describeLevelReject(reject);
   }
@@ -168,6 +171,13 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "session_key_registered": return null;
     case "session_key_revoked": return null;
     case "session_key_rejected": return null;
+    case "notes_subscribed": return `Senior notes subscribed: ${usd(event.amount)}`;
+    case "notes_redemption_queued": return `Senior notes redemption of ${usd(event.amount)} queued, due ${formatStamp(event.due)} UTC`;
+    case "notes_redeemed": return `Senior notes redeemed: ${usd(event.paid)} paid for a claim of ${usd(event.amount)}`;
+    case "notes_rejected": return `Senior notes request rejected: ${describeReject(event.reason)}`;
+    // The coupon's accrual and a change of terms are the notes page's to show, not the viewer's activity.
+    case "notes_accrued": return null;
+    case "note_terms_set": return null;
     case "position_levels_set":
     case "position_level_triggered":
     case "position_levels_removed": return describeLevelEvent(event, symbolOf);

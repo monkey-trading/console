@@ -2,6 +2,7 @@
 
 import type { CloseFee } from "./pricing-types";
 import type { PositionLevelsWire } from "./level-types";
+import type { HoldingWire } from "./notes-types";
 import type { PortfolioMarginWire } from "./portfolio-types";
 import type { MarketId, Position, RestingOrder } from "./types";
 import type { MarginStandingWire, ToxicityStandingWire, VolumeStandingWire } from "./volume-types";
@@ -34,4 +35,6 @@ export interface AccountView extends MarginStandingWire {
   levels?: Record<string, PositionLevelsWire>;
   /** From V81, while the parameters name an offset grid, the portfolio requirement and each offset group the account holds a member of. */
   portfolio_margin?: PortfolioMarginWire;
+  /** From V95, the account's senior notes; absent while it holds none. */
+  notes?: HoldingWire;
 }
