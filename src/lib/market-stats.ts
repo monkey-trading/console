@@ -40,7 +40,18 @@ export function periodsPerYear(assetClass: AssetClass): number {
   return assetClass === "crypto" ? 365 : 252;
 }
 
-const logReturns = (closes: readonly DailyClose[]): number[] => closes.slice(1).map((c, i) => Math.log(c.close / (closes[i]?.close ?? c.close)));
+/** The most days that may separate two closing prices for the move between them to count as one day's return: a crypto market trades every day, so none may be missing; the rest are shut at weekends and on holidays. */
+export function maxReturnGapDays(assetClass: AssetClass): number {
+  return assetClass === "crypto" ? 1 : 4;
+}
+
+/** The log returns between consecutive closing prices no more than `maxGap` days apart. */
+function logReturns(closes: readonly DailyClose[], maxGap = Number.POSITIVE_INFINITY): number[] {
+  return closes.flatMap((c, i) => {
+    const before = closes[i - 1];
+    return before === undefined || c.day - before.day > maxGap ? [] : [Math.log(c.close / before.close)];
+  });
+}
 
 function mean(values: readonly number[]): number {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
@@ -48,11 +59,12 @@ function mean(values: readonly number[]): number {
 
 /**
  * The annualised volatility: the sample standard deviation of the daily log returns between
- * consecutive closing prices, scaled by the square root of `periods`. Null with fewer than
+ * consecutive closing prices at most `maxGap` days apart, scaled by the square root of `periods`.
+ * A move across a longer gap is not a day's return and is left out. Null with fewer than
  * `MIN_RETURNS` returns. As a fraction: 0.45 is 45%.
  */
-export function volatility(closes: readonly DailyClose[], periods: number): number | null {
-  const returns = logReturns(closes);
+export function volatility(closes: readonly DailyClose[], periods: number, maxGap: number): number | null {
+  const returns = logReturns(closes, maxGap);
   if (returns.length < MIN_RETURNS) return null;
   const m = mean(returns);
   const variance = returns.reduce((sum, r) => sum + (r - m) ** 2, 0) / (returns.length - 1);

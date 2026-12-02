@@ -93,10 +93,9 @@ function valueAt(state: MockState, metric: HouseSeriesMetric, market: MarketId |
       const ids = market === null ? [...state.markets.keys()] : [market];
       return ids.reduce((total, id) => total + volumeIn(id, ms), 0);
     }
-    case "financing": {
-      const ids = market === null ? [...state.markets.keys()] : [market];
-      return ids.reduce((total, id) => total + financingIn(state, id, ms), 0);
-    }
+    // The route requires a market for this metric, so `market` is set.
+    case "financing":
+      return market === null ? 0 : financingIn(state, market, ms);
   }
 }
 
@@ -105,7 +104,7 @@ export function seriesPage(state: MockState, query: SeriesQuery): SeriesPage {
   const { metric, market, resolution } = query;
   // The MONKEY metrics are served by `mockStats` from `monkey.ts`; one reaching here is a mistake of the caller's.
   if (isMonkeyMetric(metric)) throw bad(`${metric} is not a house metric`);
-  if ((metric === "long" || metric === "short") && market === null) throw bad(`${metric} needs a market`);
+  if ((metric === "long" || metric === "short" || metric === "financing") && market === null) throw bad(`${metric} needs a market`);
   if ((metric !== "long" && metric !== "short" && metric !== "volume" && metric !== "financing") && market !== null) throw bad(`${metric} takes no market`);
   if (market !== null) markOf(state, market);
   const width = WIDTH_MS[resolution];

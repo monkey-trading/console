@@ -35,6 +35,7 @@ const DYNAMIC: Record<string, (() => string[]) | null> = {
   ],
   "src/components/PositionsView.tsx: describeSchedule(feeTerms)": () => [describeSchedule({ profitFeeBps: 1_000, profitFeeCurve: LAUNCH_CURVE }), describeSchedule({ profitFeeBps: 1_000, profitFeeCurve: [] })],
   "src/components/house/Stats.tsx: formatStamp(scan.volumeSinceMs)": () => [formatStamp(Date.UTC(2026, 10, 19, 8))],
+  "src/components/market/MarketFigures.tsx: formatStamp(volumeSinceMs)": () => [formatStamp(Date.UTC(2026, 10, 19, 8))],
   "src/components/DashboardPage.tsx: overviewProblem(overview, \"the reserve\")": null,
   "src/components/house/Charts.tsx: feedProblem(monkey, \"the reserve\")": null,
   "src/components/SignGate.tsx: signBlock(attestation, stream, wallet?.readOnly === true)": null,

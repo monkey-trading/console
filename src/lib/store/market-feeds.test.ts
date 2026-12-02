@@ -1,10 +1,11 @@
-/** Tests for a market page's feeds: financing a server may not serve, and correlations read one market at a time. */
+/** Tests for a market page's feeds: financing a server may not serve, and closing prices and correlations read one market at a time and no more than hourly. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EngineError } from "../engine/client";
 import type { MarkPage } from "../engine/mark-types";
 import type { SeriesPage } from "../engine/stats-types";
+import { ReadInterrupted } from "./house-stats";
 import { closesFeed, correlationsFeed, financingFeed } from "./market-feeds";
 import { setup } from "./live-fake";
 
@@ -29,12 +30,12 @@ describe("a market page's feeds", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("reads financing as a year of daily buckets for the market", async () => {
+  it("reads financing for the market as a year of daily buckets", async () => {
     const { client, store } = setup();
     store.patch({ now: NOW });
     client.seriesPage = flow([{ ts: NOW - DAY, value: "12.5" }]);
-    const got = await financingFeed(store, 1).read(null, () => true);
-    expect(client.statsReads).toEqual([`series:financing:${Math.floor((NOW - 365 * DAY) / DAY) * DAY}:367`]);
+    const got = await financingFeed(store, 7).read(null, () => true);
+    expect(client.seriesQueries).toEqual([{ metric: "financing", market: 7, resolution: "1d", fromMs: Math.floor((NOW - 365 * DAY) / DAY) * DAY, toMs: NOW, limit: 367 }]);
     expect(got.points).toEqual([{ ts: NOW - DAY, value: 12.5 }]);
   });
 
@@ -56,27 +57,98 @@ describe("a market page's feeds", () => {
     expect(closes).toHaveLength(20);
   });
 
-  it("reads the other markets one after another, gives none a result when its history fails, and stops once nothing follows it", async () => {
-    const { client, store } = setup();
-    store.patch({ now: NOW });
-    let open = 0;
-    let most = 0;
-    client.marks = async (market) => {
-      open += 1;
-      most = Math.max(most, open);
-      await Promise.resolve();
-      open -= 1;
-      if (market === 3) throw new EngineError(404, "no history");
-      return history(market);
-    };
+  describe("correlations", () => {
     const others = [1, 2, 3, 4].map((id) => ({ id, symbol: `M${id}` }));
-    const rows = await correlationsFeed(store, 1, others).read(null, () => true);
-    expect(most).toBe(1);
-    expect(rows.map((r) => r.symbol)).toEqual(["M2", "M3", "M4"]);
-    expect(rows[1]?.result).toBeNull();
-    expect(rows[0]?.result?.kind).toBe("value");
-    let asked = 0;
-    const stopped = await correlationsFeed(store, 1, others).read(null, () => asked++ < 2);
-    expect(stopped.length).toBeLessThan(3);
+    const asked = (client: ReturnType<typeof setup>["client"]) => client.marksReads.map((r) => r.market);
+    const answer = (client: ReturnType<typeof setup>["client"], failing: readonly number[] = []) => {
+      client.marksReads = [];
+      client.marks = async (market, resolution, fromMs, toMs) => {
+        client.marksReads.push({ market, resolution, fromMs, toMs });
+        if (failing.includes(market)) throw new EngineError(503, "unavailable");
+        return history(market);
+      };
+    };
+
+    it("reads the other markets one after another", async () => {
+      const { client, store } = setup();
+      store.patch({ now: NOW });
+      let open = 0;
+      let most = 0;
+      client.marks = async (market) => {
+        open += 1;
+        most = Math.max(most, open);
+        await Promise.resolve();
+        open -= 1;
+        return history(market);
+      };
+      const rows = await correlationsFeed(store, 1, others).read(null, () => true);
+      expect(most).toBe(1);
+      expect(rows.map((r) => r.symbol)).toEqual(["M2", "M3", "M4"]);
+      expect(rows.every((r) => r.result?.kind === "value" && !r.failed)).toBe(true);
+    });
+
+    it("gives a market whose history fails no result, or the one it had, marks it failed and tries it again at the next scan", async () => {
+      const { client, store } = setup();
+      store.patch({ now: NOW });
+      answer(client, [3]);
+      const feed = correlationsFeed(store, 1, others);
+      const first = await feed.read(null, () => true);
+      expect(first.map((r) => [r.symbol, r.failed, r.result === null])).toEqual([["M2", false, false], ["M3", true, true], ["M4", false, false]]);
+      // The next scan comes an hour on; M3 answers now, then fails again, keeping the figure it gave.
+      store.patch({ now: NOW + 3_600_000 });
+      answer(client);
+      const second = await feed.read(first, () => true);
+      expect(second[1]).toMatchObject({ symbol: "M3", failed: false });
+      expect(asked(client)).toEqual([1, 2, 3, 4]);
+      store.patch({ now: NOW + 7_200_000 });
+      answer(client, [3]);
+      const third = await feed.read(second, () => true);
+      expect(third[1]).toMatchObject({ symbol: "M3", failed: true, result: second[1]?.result });
+    });
+
+    it("throws an interruption, and keeps nothing, when nothing follows the read any longer; a later read asks only for what was not read", async () => {
+      const { client, store } = setup();
+      store.patch({ now: NOW });
+      answer(client);
+      let calls = 0;
+      const feed = correlationsFeed(store, 1, others);
+      await expect(feed.read(null, () => calls++ < 2)).rejects.toBeInstanceOf(ReadInterrupted);
+      expect(asked(client)).toEqual([1, 2, 3]);
+      client.marksReads = [];
+      const rows = await feed.read(null, () => true);
+      expect(rows.map((r) => r.symbol)).toEqual(["M2", "M3", "M4"]);
+      expect(asked(client)).toEqual([4]);
+    });
+
+    it("reads no market's history more than once an hour across pages, and again once the hour has passed", async () => {
+      const { client, store } = setup();
+      store.patch({ now: NOW });
+      answer(client);
+      await correlationsFeed(store, 1, others).read(null, () => true);
+      await correlationsFeed(store, 2, others).read(null, () => true);
+      await closesFeed(store, 3).read(null, () => true);
+      expect(asked(client)).toEqual([1, 2, 3, 4]);
+      store.patch({ now: NOW + 3_600_000 });
+      await correlationsFeed(store, 2, others).read(null, () => true);
+      expect(asked(client)).toEqual([1, 2, 3, 4, 2, 1, 3, 4]);
+    });
+
+    it("shares a read in progress, and keeps a failed one for no time", async () => {
+      const { client, store } = setup();
+      store.patch({ now: NOW });
+      answer(client, [1]);
+      await expect(Promise.all([closesFeed(store, 1).read(null, () => true), closesFeed(store, 1).read(null, () => true)])).rejects.toMatchObject({ status: 503 });
+      expect(asked(client)).toEqual([1]);
+      answer(client);
+      await closesFeed(store, 1).read(null, () => true);
+      expect(asked(client)).toEqual([1]);
+    });
+
+    it("is a feed of its own for each set of markets, so a market listed later is followed", () => {
+      const { store } = setup();
+      const feed = (ids: number[]) => correlationsFeed(store, 1, ids.map((id) => ({ id, symbol: `M${id}` }))).key;
+      expect(feed([2, 3])).not.toBe(feed([2, 3, 4]));
+      expect(feed([2, 3])).toBe(feed([2, 3]));
+    });
   });
 });

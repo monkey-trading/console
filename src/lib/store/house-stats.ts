@@ -35,8 +35,20 @@ export interface FeedState<T> {
 export interface FeedSpec<T> {
   key: string;
   everyMs: number;
-  /** `alive` turns false once nothing follows the feed or the page has closed, so a read of several requests stops asking. */
+  /** `alive` turns false once nothing follows the feed or the page has closed, so a read of several requests stops asking and throws `ReadInterrupted`. */
   read(previous: T | null, alive: () => boolean): Promise<T>;
+}
+
+/**
+ * Thrown by a read that stopped asking because nothing follows its feed or the page is paused. It is
+ * neither a result nor a failure: the feed keeps what it holds and reads again, at once, when it is
+ * followed again.
+ */
+export class ReadInterrupted extends Error {
+  constructor() {
+    super("The read was interrupted.");
+    this.name = "ReadInterrupted";
+  }
 }
 
 /** What a feed nobody has read yet holds. */
@@ -143,12 +155,17 @@ export class HouseStats {
     if (!this.active || entry.refs === 0 || entry.running || this.store.stopped) return;
     entry.running = true;
     let backoffMs = 0;
+    let interrupted = false;
     try {
       const data = await entry.spec.read(entry.state.data, () => this.active && entry.refs > 0 && !this.store.stopped);
       entry.failures = 0;
       entry.notBefore = 0;
       this.set(entry, { status: "ready", data, stale: false, error: null });
     } catch (error) {
+      if (error instanceof ReadInterrupted) {
+        interrupted = true;
+        return;
+      }
       this.store.noteAccess(error);
       entry.failures += 1;
       const had = entry.state.data;
@@ -165,7 +182,7 @@ export class HouseStats {
       }
     } finally {
       entry.running = false;
-      entry.doneAt = this.nowMs();
+      if (!interrupted) entry.doneAt = this.nowMs();
       if (backoffMs > 0) entry.notBefore = entry.doneAt + backoffMs;
       this.schedule(entry);
     }

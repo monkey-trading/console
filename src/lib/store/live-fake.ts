@@ -58,9 +58,14 @@ export class FakeClient implements EngineClient {
   monkeyView: MonkeyView | null = null;
   activityPage: ActivityPage | null = null;
   statsReads: string[] = [];
+  /** Every series query read, whole, for a test that asks which market and resolution it named. */
+  seriesQueries: SeriesQuery[] = [];
   readonly stats: StatsReads = {
     positions: async (market: MarketId) => this.canned(`positions:${market}`, this.positionsView),
-    series: async (query: SeriesQuery) => this.canned(`series:${query.metric}:${query.fromMs}:${query.limit}`, this.seriesPage),
+    series: async (query: SeriesQuery) => {
+      this.seriesQueries.push(query);
+      return this.canned(`series:${query.metric}:${query.fromMs}:${query.limit}`, this.seriesPage);
+    },
     monkey: async () => this.canned("monkey", this.monkeyView),
     activity: async () => this.canned("activity", this.activityPage),
     distributions: async () => { this.distributionReads++; if (this.distributionError !== null) throw this.distributionError; return this.distributionAnswer; },

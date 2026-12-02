@@ -50,8 +50,7 @@ interface Live {
 /** The decimals to show before the market's own are known: more for a price near one than for one in the thousands. */
 const placesOf = (price: number): number => (price >= 1_000 ? 2 : price >= 10 ? 3 : 5);
 
-/** The close-out map panel: a market's candles with bands of close-out notional behind them. */
-/** `only` fixes the market, for a page about one, and leaves out the market choice. */
+/** The close-out map panel: a market's candles with bands of close-out notional behind them. With `only`, the market is fixed, for a page about one, and the market choice is left out. */
 export function CloseoutMap({ className, only }: { className?: string; only?: MarketId }) {
   const { store } = useSession();
   const markets = useMarketOptions();

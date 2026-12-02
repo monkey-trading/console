@@ -7,17 +7,18 @@
  */
 
 import Link from "next/link";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 
 import type { AssetClass } from "@/lib/engine/types";
 import { formatMark } from "@/lib/price-format";
+import { financingFeed } from "@/lib/store/market-feeds";
 import type { ConsoleState } from "@/lib/store/state";
 import { marketStatus, STATUS_LABELS } from "@/lib/unpriced";
 
 import { useSession } from "../ConsoleProvider";
 import { CloseoutMap } from "../house/CloseoutMap";
 import { ExposureChart, VolumeChart } from "../house/Charts";
-import { useSelected } from "../house/use-feed";
+import { useFeed, useSelected } from "../house/use-feed";
 import { useHouseReads } from "../house/use-house-reads";
 import { FinancingPanel } from "./FinancingPanel";
 import { MarketFigures } from "./MarketFigures";
@@ -41,23 +42,27 @@ function PriceLine({ market }: { market: number }) {
   }, [market]);
   const line = useSelected(select);
   if (line === null) return null;
-  return <p className="text-data text-fg-2"><span className="text-fg">{line.price}</span> · {line.status}</p>;
+  // The price changes several times a second, so it is hidden from assistive technology; the status beside it is read.
+  return <p className="text-data text-fg-2"><span aria-hidden="true" className="text-fg">{line.price}</span> · {line.status}</p>;
 }
 
-/** The page for the market named by `symbol`, as the route spells it. */
-export function MarketPage({ symbol }: { symbol: string }) {
+/** The page for the market named by `symbol`, or a prompt to choose one when the address names none. */
+export function MarketPage({ symbol }: { symbol: string | null }) {
   const { store } = useSession();
   const { blocked, ready, fresh, simulated } = useHouseReads();
   const select = useCallback((s: ConsoleState): Identity | null => {
-    const m = s.markets.find((x) => x.symbol.toUpperCase() === symbol.toUpperCase());
+    const m = symbol === null ? undefined : s.markets.find((x) => x.symbol.toUpperCase() === symbol.toUpperCase());
     return m === undefined ? null : { id: m.id, symbol: m.symbol, name: m.name, assetClass: m.view.asset_class };
   }, [symbol]);
   const market = useSelected(select);
+  // Financing is read only for a server that provides it, and its place is held while the first answer is awaited.
+  const financing = useFeed(useMemo(() => (market === null ? null : financingFeed(store, market.id)), [store, market]));
+  const showFinancing = financing.status !== "unavailable" || financing.data !== null;
   return (
     <div role="region" aria-label="Market details" tabIndex={0} className="relative min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow lg:overflow-y-auto">
       <div className="mx-auto w-full max-w-[120rem] px-4 py-5 max-lg:min-h-dvh sm:px-6">
         <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h2 className="text-lead tracking-caps text-glow uppercase">{market === null ? symbol : market.symbol.replace("-", " / ")}</h2>
+          <h2 className="min-w-0 text-lead tracking-caps break-all text-glow uppercase">{market === null ? (symbol ?? "Market") : market.symbol.replace("-", " / ")}</h2>
           {market !== null && <p className="text-caption text-fg-3">{market.name}</p>}
           {market !== null && <PriceLine market={market.id} />}
           {market !== null && <Link href="/" onClick={() => store.select(market.id)} className={LINK}>Trade this market</Link>}
@@ -71,7 +76,9 @@ export function MarketPage({ symbol }: { symbol: string }) {
         {!blocked && ready && !fresh && <p className="mt-3 text-data text-fg-2">The figures have stopped updating, so they may be out of date.</p>}
         {!blocked && !ready && <p className="mt-3 text-data text-fg-2">{simulated ? "Loading the demo figures…" : "Loading figures…"}</p>}
         {ready && market === null && (
-          <p className="mt-3 text-data text-fg-2">This trading server does not list a market called {symbol}. <Link href="/" className={LINK}>Return to trading</Link> to choose from the markets it lists.</p>
+          <p className="mt-3 text-data text-fg-2">
+            {symbol === null ? "No market has been chosen." : `This trading server does not list a market called ${symbol}.`} <Link href="/" className={LINK}>Return to trading</Link> to choose from the markets it lists.
+          </p>
         )}
         {ready && market !== null && (
           // The panels stay mounted while the node is not trusted, hidden, so each keeps its choices.
@@ -85,9 +92,9 @@ export function MarketPage({ symbol }: { symbol: string }) {
               <VolumeChart market={market.id} className="min-h-72" />
             </div>
             <div className="grid grid-cols-1 gap-2 xl:grid-cols-12">
-              <FinancingPanel market={market.id} className="xl:col-span-4" />
-              <PriceStatistics market={market.id} assetClass={market.assetClass} className="xl:col-span-5" />
-              <MarketTerms market={market.id} className="xl:col-span-3" />
+              {showFinancing && <FinancingPanel feed={financing} className="xl:col-span-4" />}
+              <PriceStatistics market={market.id} assetClass={market.assetClass} className={showFinancing ? "xl:col-span-5" : "xl:col-span-8"} />
+              <MarketTerms market={market.id} className={showFinancing ? "xl:col-span-3" : "xl:col-span-4"} />
             </div>
           </div>
         )}

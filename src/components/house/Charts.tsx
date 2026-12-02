@@ -1,6 +1,6 @@
 "use client";
 
-/** The House page's three series charts: NAV with the liquidity floor, long and short exposure, and the withdrawal queue. */
+/** The series charts: NAV with the liquidity floor, long and short exposure, and the withdrawal queue, which the House page and the Dashboard draw, and one market's trading volume, which its page draws. */
 
 import { useMemo } from "react";
 
@@ -22,7 +22,7 @@ const EXPOSURE_LINES: readonly LineSpec[] = [
   { id: "long", metric: "long", label: "Long", tip: "The total size of traders' long positions in this market. A long position profits when the price rises, and the house, as counterparty, incurs the corresponding loss.", tone: "glow", nonNegative: true, sampled: true },
   { id: "short", metric: "short", label: "Short", tip: "The total size of traders' short positions in this market. A short position profits when the price falls, and the house, as counterparty, incurs the corresponding loss.", tone: "ember", nonNegative: true, sampled: true },
 ];
-const VOLUME_LINES: readonly LineSpec[] = [{ id: "volume", metric: "volume", label: "Volume", tip: "The total value traded in this market in each period, in US dollars. Opening and closing a position both count.", tone: "amber", area: true, nonNegative: true }];
+const VOLUME_LINES: readonly LineSpec[] = [{ id: "volume", metric: "volume", label: "Volume", tip: "This is the total value traded in this market in each period, in US dollars. Opening and closing a position both count.", tone: "amber", area: true, nonNegative: true }];
 const QUEUE_LINES: readonly LineSpec[] = [{ id: "queue", metric: "withdrawal_queue", label: "Queued", tip: "The amount still owed to traders whose withdrawal requests are waiting in the queue.", tone: "amber", area: true, nonNegative: true }];
 
 const selectNav = (s: ConsoleState) => ({ nav: fixedToNumber(s.house.nav) });
@@ -83,7 +83,7 @@ export function VolumeChart({ market, range, className, pending }: { market: Mar
   return (
     <SeriesPanel
       title="Trading volume"
-      tip="The total value traded in this market in each period, in US dollars. Opening and closing a position both count."
+      tip="This is the total value traded in this market in each period, in US dollars. Opening and closing a position both count."
       lines={VOLUME_LINES}
       markets={markets}
       range={range}

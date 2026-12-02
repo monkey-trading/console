@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 
 import type { AssetClass, MarketId } from "@/lib/engine/types";
-import { MIN_COMMON_DAYS, MIN_RETURNS, periodsPerYear, STATS_WINDOW_DAYS, volatility } from "@/lib/market-stats";
+import { maxReturnGapDays, MIN_COMMON_DAYS, MIN_RETURNS, periodsPerYear, STATS_WINDOW_DAYS, volatility } from "@/lib/market-stats";
 import { feedProblem } from "@/lib/store/house-feed-text";
 import { closesFeed, correlationsFeed, type CorrelationRow } from "@/lib/store/market-feeds";
 
@@ -14,15 +14,15 @@ import { Panel, Quiet, Row } from "../house/Panel";
 import { useFeed } from "../house/use-feed";
 import { useMarketOptions } from "../house/use-markets";
 
-const METHOD = `Volatility is the spread of daily price changes over the last ${STATS_WINDOW_DAYS} days, shown as a yearly percentage using 365 days for crypto markets and 252 trading days for all others. Correlation compares daily price changes on the days when both markets have a closing price. Closing prices are taken at midnight UTC, and today is left out.`;
-const SCALE = "A correlation of 1 means two markets move together, 0 means they move independently, and -1 means they move in opposite directions.";
+const METHOD = `Volatility is the sample standard deviation of daily price changes over the last ${STATS_WINDOW_DAYS} days, shown as a yearly percentage using 365 days for crypto markets and 252 trading days for all others. A change across a missing day is not counted. Correlation compares daily price changes on the days when both markets have a closing price. Closing prices are taken at midnight UTC, and today is left out.`;
+const SCALE = "A correlation of +1 means two markets have moved together, 0 means their daily changes show no consistent relationship, and −1 means they have moved in opposite directions.";
 
 /** A correlation as a signed figure, or the reason there is none. */
 export function describeCorrelation(row: CorrelationRow): string {
   const result = row.result;
   if (result === null) return "Unavailable";
   if (result.kind === "few") return `Fewer than ${MIN_COMMON_DAYS} shared days`;
-  if (result.kind === "flat") return "No price movement";
+  if (result.kind === "flat") return "Too little price variation";
   return `${result.value < 0 ? "−" : "+"}${Math.abs(result.value).toFixed(2)}`;
 }
 
@@ -39,12 +39,13 @@ export function PriceStatistics({ market, assetClass, className }: { market: Mar
   const others = useMemo(() => options.map((o) => ({ id: o.id, symbol: o.label })), [options]);
   const closes = useFeed(useMemo(() => closesFeed(store, market), [store, market]));
   const correlations = useFeed(useMemo(() => (others.length === 0 ? null : correlationsFeed(store, market, others)), [store, market, others]));
-  const vol = closes.data === null ? null : volatility(closes.data, periodsPerYear(assetClass));
+  const vol = closes.data === null ? null : volatility(closes.data, periodsPerYear(assetClass), maxReturnGapDays(assetClass));
   const rows = useMemo(() => orderCorrelations(correlations.data ?? []), [correlations.data]);
   const unavailable = closes.status === "unavailable" && closes.data === null;
   const problems = [feedProblem(closes, "the price history"), feedProblem(correlations, "the correlations")].filter((line) => line !== null);
+  if (rows.some((row) => row.failed)) problems.push("The history of some markets could not be loaded, so their correlations may be missing or out of date. The app will try again at the next update.");
   return (
-    <Panel title="Volatility and correlation" tip="How much this market's price has moved from day to day, and how closely it moves with other markets. Both are worked out from daily closing prices." className={className}>
+    <Panel title="Volatility and correlation" tip="These figures show how much this market's price moves from day to day and how closely it moves with other markets. Both are worked out from daily closing prices." className={className}>
       {unavailable ? (
         <Quiet>Price history is not yet available from this trading server.</Quiet>
       ) : (
@@ -74,7 +75,10 @@ export function PriceStatistics({ market, assetClass, className }: { market: Mar
               </table>
             </div>
           ) : (
-            correlations.status === "loading" && <p className="text-label text-fg-3">Loading correlations…</p>
+            correlations.status === "loading" && (
+              // The table's place is held, so the panels below it do not move when it arrives.
+              <div className="flex" style={{ minHeight: `${Math.min(18, (others.length + 1) * 1.75)}rem` }}><p className="m-auto text-label text-fg-3">Loading correlations…</p></div>
+            )
           )}
           <p className="text-label text-fg-3">{METHOD} {SCALE}</p>
           {problems.map((line) => <p key={line} className="text-label text-fg-3">{line}</p>)}

@@ -6,7 +6,7 @@ import { EngineError } from "../engine/client";
 import type { PositionsView, SeriesPage } from "../engine/stats-types";
 import { ALL_WINDOW_MS } from "../house-series";
 import { candlesFeed, positionsFeed, seriesFeed } from "./house-feeds";
-import { MIN_EVERY_MS, type FeedSpec } from "./house-stats";
+import { MIN_EVERY_MS, ReadInterrupted, type FeedSpec } from "./house-stats";
 import { setup } from "./live-fake";
 
 const NOW = 1_800_000_000_000;
@@ -64,6 +64,34 @@ describe("the House page's dashboard feeds", () => {
     second();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(reads).toHaveLength(3);
+  });
+
+  it("treats an interrupted read as neither a result nor a failure, and reads again at once when the tab shows again", async () => {
+    const { store } = setup();
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const interrupted: FeedSpec<number> = {
+      key: "scan",
+      everyMs: 3_600_000,
+      read: async (_previous, alive) => {
+        reads += 1;
+        if (reads === 1) await new Promise<void>((resolve) => { release = resolve; });
+        if (!alive()) throw new ReadInterrupted();
+        return reads;
+      },
+    };
+    store.houseStats.setOpen(true);
+    store.houseStats.follow(interrupted);
+    await vi.advanceTimersByTimeAsync(0);
+    store.houseStats.setVisible(false);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    // The read ended with the tab hidden: nothing was kept, nothing failed, and no hour's wait was started.
+    expect(store.houseStats.state("scan")).toMatchObject({ status: "loading", data: null, error: null });
+    store.houseStats.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toBe(2);
+    expect(store.houseStats.state("scan")).toMatchObject({ status: "ready", data: 2 });
   });
 
   it("shows a route the node does not serve as unavailable and asks again only after minutes, with no notice", async () => {

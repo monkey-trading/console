@@ -34,5 +34,7 @@ describe("parseWeekTime and describeSchedule", () => {
     expect(() => parseWeekTime("Someday 10:00")).toThrow("malformed week time");
     expect(describeSchedule({ kind: "always_open" })).toBe("24/7");
     expect(describeSchedule(WEEKDAYS)).toBe("Mon–Fri 14:30–21:00 UTC");
+    // A venue's times are its own, so the zone named is the venue's and never UTC by default.
+    expect(describeSchedule({ ...WEEKDAYS, tz: "America/New_York", windows: [{ open: "Mon 09:30", close: "Mon 16:00" }] })).toBe("Mon 09:30 – Mon 16:00 America/New York");
   });
 });
