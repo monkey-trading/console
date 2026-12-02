@@ -152,6 +152,14 @@ describe("the mock's senior notes", () => {
     expect(types(await redeem(node, "100", true))).toEqual(["notes_redemption_queued"]);
   });
 
+  it("checks a redemption's amount against the input limit before it reads the whole-holding flag, as the engine does", async () => {
+    const node = await funded(1_000);
+    await subscribe(node, "100");
+    const refusal = { reason: { reason: "a redemption names an amount above nothing and in range" } };
+    expect((await redeem(node, "1000000001", true)).events[0]).toMatchObject(refusal);
+    expect(types(await redeem(node, "1000000000", true))).toEqual(["notes_redemption_queued"]);
+  });
+
   it("pays a due redemption at a note's value, into the balance, and ends a holding it takes whole", async () => {
     const node = await funded(1_000);
     await subscribe(node, "500");

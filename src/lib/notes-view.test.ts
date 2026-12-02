@@ -133,6 +133,14 @@ describe("the redemption field", () => {
     expect(redeemRequestOf(EMPTY_REDEEM, claim, claim)).toEqual({ amount: claim, whole: true });
   });
 
+  it("signs an amount within the engine's input limit for a whole holding whose claim has grown past it, still as the whole holding", () => {
+    const grown = fixedFromInt(1_000_000_000) + 54_794_520n;
+    expect(redeemRequestOf(wholeDraft(grown), parseFixedText(plainAmount(grown)), grown)).toEqual({ amount: fixedFromInt(1_000_000_000), whole: true });
+    expect(redeemRequestOf(EMPTY_REDEEM, grown, grown)).toEqual({ amount: fixedFromInt(1_000_000_000), whole: true });
+    expect(redeemRequestOf(wholeDraft(fixedFromInt(1_000_000_000)), null, fixedFromInt(1_000_000_000))).toEqual({ amount: fixedFromInt(1_000_000_000), whole: true });
+    expect(redeemDraftProblem(wholeDraft(grown), parseFixedText(plainAmount(grown)), grown)).toBeNull();
+  });
+
   it("signs a smaller amount as the part it names, and nothing for a field that names none", () => {
     expect(redeemRequestOf({ text: "100", whole: false }, fixedFromInt(100), claim)).toEqual({ amount: fixedFromInt(100), whole: false });
     expect(redeemRequestOf(EMPTY_REDEEM, null, claim)).toBeNull();
