@@ -124,8 +124,7 @@ describe("when two refusals of a guaranteed stop apply", () => {
     }
     node.client.state.account(ME).balance = 1n;
     const result = await node.client.setPositionLevels({ account: ME, market: 1, stop_loss: off(node, -300), guaranteed_stop: true, auth: auth(node) });
-    expect(rejection(result.events)).toMatchObject({ client_id: 0, reason: { kind: expect.stringMatching(/^(tier_order_limit|too_many_orders|invalid_order)$/) } });
-    expect(rejection(result.events)).not.toMatchObject({ reason: { kind: "insufficient_margin" } });
+    expect(rejection(result.events)).toMatchObject({ client_id: 0, reason: { kind: "tier_order_limit", tier: 0 } });
   });
 });
 
