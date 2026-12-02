@@ -6,7 +6,8 @@ import { EngineError } from "../engine/client";
 import type { EngineEvent, MarketView } from "../engine/types";
 import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
 import { guaranteedMinDistanceBps } from "../levels";
-import { initialMarginOf } from "./accounts";
+import { closeoutRequirementOf, initialMarginOf } from "./accounts";
+import { checkFill } from "./execute";
 import { withdrawable } from "./funds";
 import type { MockNode } from "./index";
 import { auth, funded, ME, order, types } from "./test-helpers";
@@ -50,10 +51,40 @@ describe("an order naming a guaranteed stop", () => {
     const account = await read(node);
     expect(account.levels?.[1]).toEqual({ stop_loss: stop, guaranteed_stop: true });
     expect(fixedFromWire(account.guaranteed_stops?.[1] ?? "0")).toBe(premiumAt(stop));
-    // Held back from the cash that can be withdrawn, and in the initial requirement, which the close-out level leaves out.
+    expect(withdrawable(node.client.state, ME)).toBeLessThan(before);
+  });
+
+  it("holds the premium back in the initial requirement and the cash that can be withdrawn, by exactly its amount, and leaves the close-out level alone", async () => {
+    const node = await funded(100_000);
+    const stop = off(node, -300);
+    await order(node, "0.1", "buy", { stop_loss: stop });
     const state = node.client.state;
-    expect(initialMarginOf(state, state.account(ME))).toBeGreaterThanOrEqual(premiumAt(stop));
-    expect(withdrawable(state, ME)).toBeLessThan(before);
+    const [initial, free, closeout] = [initialMarginOf(state, state.account(ME)), withdrawable(state, ME), closeoutRequirementOf(state, state.account(ME))];
+    await setLevels(node, { stop_loss: stop, guaranteed_stop: true });
+    expect(initialMarginOf(state, state.account(ME)) - initial).toBe(premiumAt(stop));
+    expect(free - withdrawable(state, ME)).toBe(premiumAt(stop));
+    expect(closeoutRequirementOf(state, state.account(ME))).toBe(closeout);
+  });
+
+  it("holds an order's own premium to the fill's initial requirement, refusing the fill that only the premium would leave short", async () => {
+    const node = await funded(100_000);
+    const state = node.client.state;
+    const account = state.account(ME);
+    const stop = off(node, -300);
+    const fill = (guaranteed: boolean) => checkFill(state, { address: ME, market: 1, side: "buy", qty: fixedFromWire("0.1"), reduceOnly: false, orderId: 1, ...(guaranteed ? { namedStop: { guaranteed: fixedFromWire(stop) } } : {}) });
+    // The least balance an ordinary order is admitted at.
+    let [low, high] = [0n, account.balance];
+    while (high - low > 1n) {
+      const middle = (low + high) / 2n;
+      account.balance = middle;
+      if (fill(false).ok) high = middle;
+      else low = middle;
+    }
+    account.balance = high;
+    expect(fill(false).ok).toBe(true);
+    expect(fill(true)).toMatchObject({ ok: false, reject: { kind: "insufficient_margin" } });
+    account.balance = high + premiumAt(stop);
+    expect(fill(true).ok).toBe(true);
   });
 
   it("is refused for a stop within the market's distance of the closing price, naming the distance and the price", async () => {
@@ -107,6 +138,17 @@ describe("a levels request flagging a guaranteed stop", () => {
     expect(account.guaranteed_stops).toBeUndefined();
   });
 
+  it("is checked against the margin only where the premium grows: moving a stop further away is accepted by an account short of it", async () => {
+    const node = await funded(100_000);
+    await order(node, "0.1", "buy");
+    await setLevels(node, { stop_loss: off(node, -300), guaranteed_stop: true });
+    // Below its initial requirement with the premium held back, which a nearer stop would grow and a further one shrinks.
+    const state = node.client.state;
+    state.account(ME).balance = 1n;
+    expect(rejection((await setLevels(node, { stop_loss: off(node, -200), guaranteed_stop: true })).events)).toMatchObject({ reason: { kind: "insufficient_margin" } });
+    expect(types((await setLevels(node, { stop_loss: off(node, -400), guaranteed_stop: true })).events)).toEqual(["position_levels_set"]);
+  });
+
   it("is refused for a stop inside the distance, and for an account whose equity could not carry the premium", async () => {
     const node = await funded(100_000);
     await order(node, "0.1", "buy");
@@ -131,6 +173,16 @@ describe("a levels request flagging a guaranteed stop", () => {
     expect(rejection((await setLevels(node, { stop_loss: off(node, -400), guaranteed_stop: true })).events)).toMatchObject({ reason: shut });
     expect(types((await setLevels(node, {})).events)).toEqual(["position_levels_set"]);
   });
+
+  it("still measures a take profit a shut-market request moves, though it measures no stop moved further", async () => {
+    const node = await funded(100_000);
+    await order(node, "0.1", "buy");
+    await setLevels(node, { stop_loss: off(node, -300), guaranteed_stop: true });
+    runtimeOf(node).open = false;
+    const further = { stop_loss: off(node, -400), guaranteed_stop: true };
+    expect(rejection((await setLevels(node, { ...further, take_profit: off(node, 10) })).events)).toMatchObject({ reason: { kind: "level_too_close" } });
+    expect(types((await setLevels(node, { ...further, take_profit: off(node, 500) })).events)).toEqual(["position_levels_set"]);
+  });
 });
 
 describe("a guaranteed stop that fires", () => {
@@ -153,9 +205,10 @@ describe("a guaranteed stop that fires", () => {
     expect(fixedFromWire(filled.premium)).toBe(premiumAt(stop));
     expect(fixedFromWire(filled.shortfall)).toBeGreaterThan(0n);
     expect(types(seen).indexOf("position_level_triggered")).toBeLessThan(types(seen).indexOf("guaranteed_stop_filled"));
-    // The loss at the level, less the premium, from the balance; the premium to the house.
-    expect(state.account(ME).balance).toBeLessThan(balance);
-    expect(state.houseCash - houseCash).toBeGreaterThan(0n);
+    // The realised result less the fee and the premium moves the balance, and the house takes the other side of each.
+    const realised = fixedFromWire(fill?.type === "fill" ? fill.realised_pnl : "0") - fixedFromWire(fill?.type === "fill" ? fill.profit_fee : "0");
+    expect(state.account(ME).balance - balance).toBe(realised - premiumAt(stop));
+    expect(state.houseCash - houseCash).toBe(premiumAt(stop) - realised);
     const account = await read(node);
     expect(account.positions).toEqual({});
     expect(account.guaranteed_stops).toBeUndefined();
@@ -172,6 +225,55 @@ describe("a guaranteed stop that fires", () => {
     expect(types(seen)).not.toContain("guaranteed_stop_filled");
     const fill = seen.find((e) => e.type === "fill");
     expect(fill?.type === "fill" ? fixedFromWire(fill.price) : stop).toBeLessThan(fixedFromWire(stop));
+  });
+});
+
+describe("a guaranteed stop and the fills around it", () => {
+  it("fires before a working order fills in the same price, so units the gap buys do not inherit it", async () => {
+    const node = await funded(100_000);
+    const stop = off(node, -300);
+    await order(node, "0.1", "buy", { stop_loss: stop, guaranteed_stop: true });
+    await order(node, "0.1", "buy", { kind: { kind: "limit", price: off(node, -600) } });
+    runtimeOf(node).mid = fixedFromWire(stop) - fixedFromWire(stop) / 10n;
+    const seen: EngineEvent[] = [];
+    node.client.subscribe((m) => seen.push(...m.events));
+    node.client.tick(node.client.state.now + 1_000);
+    const fills = seen.filter((e) => e.type === "fill");
+    // The stop closes the position it guarded at its level; the order then buys at the gap's price into a position with no stop.
+    expect(fills.map((f) => (f.type === "fill" ? [f.side, f.position] : null))).toEqual([["sell", "0"], ["buy", "0.1"]]);
+    expect(fills[0]).toMatchObject({ price: stop });
+    const account = await read(node);
+    expect(account.positions[1]?.qty).toBe("0.1");
+    expect(account.levels).toBeUndefined();
+    expect(account.guaranteed_stops).toBeUndefined();
+  });
+
+  it("refuses an add that grows a guaranteed position past a cap, though it names no stop, and lets one that replaces the guarantee or only reduces through", async () => {
+    const node = await funded(100_000);
+    await order(node, "0.1", "buy", { stop_loss: off(node, -300), guaranteed_stop: true });
+    relist(node, { cap_bps: 1 });
+    expect(rejection((await order(node, "0.1", "buy")).events)).toMatchObject({ reason: { kind: "guaranteed_stop_cap", scope: "market" } });
+    expect(types((await order(node, "0.05", "sell")).events)).toContain("fill");
+    expect(types((await order(node, "0.1", "buy", { stop_loss: off(node, -300) })).events)).toContain("fill");
+    expect((await read(node)).levels?.[1]).toEqual({ stop_loss: off(node, -300) });
+  });
+
+  it("takes the premium before a flat account's loss beyond its balance is written off", async () => {
+    const node = await funded(100_000);
+    const stop = off(node, -300);
+    await order(node, "0.1", "buy", { stop_loss: stop, guaranteed_stop: true });
+    const state = node.client.state;
+    state.account(ME).balance = 1n;
+    runtimeOf(node).mid = fixedFromWire(stop) - fixedFromWire(stop) / 10n;
+    const seen: EngineEvent[] = [];
+    node.client.subscribe((m) => seen.push(...m.events));
+    node.client.tick(state.now + 1_000);
+    const fill = seen.find((e) => e.type === "fill");
+    const debt = seen.find((e) => e.type === "bad_debt");
+    if (fill?.type !== "fill" || debt?.type !== "bad_debt") throw new Error("no write-off");
+    // The balance was 1 raw unit: the loss and the premium beyond it are the house's, and nothing is left negative.
+    expect(fixedFromWire(debt.amount)).toBe(-fixedFromWire(fill.realised_pnl) + fixedFromWire(fill.profit_fee) + premiumAt(stop) - 1n);
+    expect(state.account(ME).balance).toBe(0n);
   });
 });
 

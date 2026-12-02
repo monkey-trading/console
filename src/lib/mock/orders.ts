@@ -104,6 +104,7 @@ export function orderEvents(state: MockState, req: OrderRequest, account: Accoun
     const outcome = fillOrder(state, {
       address: req.account, market: req.market, side: req.side, qty, reduceOnly: req.reduce_only ?? false, orderId, cause, closeChecked: cause !== "close_all",
       slippage: { quoted, maxBps: req.kind.max_slippage_bps ?? runtime.listed.spec.max_slippage_bps },
+      ...(named.kind === "levels" && (named.levels.stopLoss !== null || named.levels.trailBps !== null) ? { namedStop: { guaranteed: named.levels.guaranteed ? named.levels.stopLoss : null } } : {}),
       ...(named.kind === "levels" ? { check: marketOrderLevels(state, req.account, account, { market: req.market, side: req.side, qty }, named.levels) } : {}),
     });
     if (!outcome.ok) return rejected(req, outcome.reject);

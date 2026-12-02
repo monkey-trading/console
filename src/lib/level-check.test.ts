@@ -132,7 +132,7 @@ describe("the ticket's levels on a working order", () => {
 
 describe("the position editor's levels", () => {
   const editor = (patch: Partial<EditorLevelsInput>): EditorLevelsInput => ({
-    market, qty: fixedFromInt(1), entry: fixedFromInt(99_000), held: { takeProfit: q("101000"), stopLoss: q("98000"), trailBps: null, guaranteed: false }, closing: q("99980"), noClosing: "No closing price.", capped: null, limits: limits(25), trails: false, guarantee: null, fields: { takeProfit: "101000", stopLoss: "98000", trail: "", stopMode: "price" as const, guaranteed: false }, toUsdDown: usd, ...patch,
+    market, qty: fixedFromInt(1), entry: fixedFromInt(99_000), held: { takeProfit: q("101000"), stopLoss: q("98000"), trailBps: null, guaranteed: false }, closing: q("99980"), noClosing: "No closing price.", shut: false, capped: null, limits: limits(25), trails: false, guarantee: null, fields: { takeProfit: "101000", stopLoss: "98000", trail: "", stopMode: "price" as const, guaranteed: false }, toUsdDown: usd, ...patch,
   });
 
   it("offers no save until the fields change the position's levels", () => {
@@ -242,7 +242,7 @@ describe("the ticket's trailing stop", () => {
 
 describe("the position editor's trailing stop", () => {
   const editor = (patch: Partial<EditorLevelsInput>): EditorLevelsInput => ({
-    market, qty: fixedFromInt(1), entry: fixedFromInt(99_000), held: NO_LEVELS, closing: q("99980"), noClosing: "No closing price.", capped: null, limits: limits(0), trails: true, guarantee: null, fields: EMPTY_FIELDS, toUsdDown: usd, ...patch,
+    market, qty: fixedFromInt(1), entry: fixedFromInt(99_000), held: NO_LEVELS, closing: q("99980"), noClosing: "No closing price.", shut: false, capped: null, limits: limits(0), trails: true, guarantee: null, fields: EMPTY_FIELDS, toUsdDown: usd, ...patch,
   });
 
   it("offers a save for a trailing stop set anew, measured from the market price", () => {

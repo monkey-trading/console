@@ -98,7 +98,7 @@ export function positionRows(ctx: RowContext, positions: readonly PositionModel[
     const draft = levelsEditor.draftFor(p.market);
     const editor = market === undefined || offeredLevelDistance(market.view, snapshot.protocolVersion) === null ? null : {
       market, position: p, ...editorReference(account, terms, market, p.qty, known === null ? null : quoted), noClosing: levelsWait(noPrice ?? houseTermsNote(snapshot)),
-      limits: ticketLimits(account, p.market), toUsdDown, trails: offeredTrails(market.view, snapshot.protocolVersion), guarantee: guaranteeTermsOf(market, snapshot.protocolVersion, terms?.stressLevels, market.stress), fields: draft?.fields ?? EMPTY_FIELDS, onChange: levelsEditor.edit,
+      limits: ticketLimits(account, p.market), toUsdDown, shut: market.open !== true || !isPriced(market), trails: offeredTrails(market.view, snapshot.protocolVersion), guarantee: guaranteeTermsOf(market, snapshot.protocolVersion, terms?.stressLevels, market.stress), fields: draft?.fields ?? EMPTY_FIELDS, onChange: levelsEditor.edit,
       onCancel: levelsEditor.cancel, onSend: (sent: Levels) => { if (draft !== null) levelsEditor.sending(draft.instance, p.market, sent); }, onSaved: (sent: LevelFields, words: string) => { if (draft !== null) levelsEditor.saved(draft.instance, sent, words); },
       hedged: creditedGroupOf(account?.portfolio, p.market) !== null, saving: levelsEditor.savingFor(p.market), onSettled: () => { if (draft !== null) levelsEditor.settled(draft.instance); }, onRemovedWithFocus: levelsEditor.removedWithFocus, announced: levelsEditor.announcedFor(p.market),
     };

@@ -1,7 +1,8 @@
 /** Guaranteed stops in words (from V97): what the choice does, the premium and what it holds back, the refusals and the fill. */
 
 import type { LevelReject } from "./engine/level-types";
-import { fixedFromWire, formatFixedPlaces, formatUsd } from "./fixed";
+import { decimal } from "./decimal-text";
+import { fixedFromWire, formatUsd } from "./fixed";
 import { roundToPlaces } from "./fixed-rounding";
 import { spokenRate } from "./fee-words";
 import { formatLevel, type LevelRefusal } from "./levels";
@@ -11,10 +12,13 @@ import { formatMark } from "./price-format";
 export const GUARANTEE_NOTE = "A guaranteed stop loss closes your entire position at exactly its level, even if the market gaps past it. You pay a premium only if it is triggered, and until then the premium is held back from your free margin.";
 
 /** The premium a guaranteed stop would charge on the position, and that it is held back meanwhile. */
-export const guaranteePremiumWords = (premium: string): string => `The premium on this position would be ${premium}. It is charged only if the stop loss is triggered, and until then it is held back from your free margin.`;
+export const guaranteePremiumWords = (premium: string): string => `The premium on this position would be ${premium}, charged only if the stop loss is triggered.`;
 
 /** What the server holds back for a position's guaranteed stop now, from the account read. */
-export const premiumHeldWords = (premium: string): string => `The premium held back from your free margin for this position's guaranteed stop loss is currently ${premium}.`;
+export const premiumHeldWords = (premium: string): string => `The premium currently held back from your free margin for this position is ${premium}.`;
+
+/** Why a guaranteed stop loss's distance cannot be checked yet. */
+export const GUARANTEE_TERMS_WAIT = "A guaranteed stop loss cannot be checked at the moment. It will be checked once the trading terms have loaded.";
 
 /** Why a guaranteed stop loss cannot be set or moved nearer while the market cannot trade. */
 export const GUARANTEE_SHUT = "While this market is closed or has no price, a guaranteed stop loss can only be moved further away, made an ordinary stop loss, or removed. Try again once the market has a price.";
@@ -37,12 +41,6 @@ function describeGuaranteedUnavailable(reason: string): string {
   return `A guaranteed stop cannot be set. ${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.$/, "")}.`;
 }
 
-
-/** A wire decimal grouped in thousands with at most `places` places and no trailing zeros. */
-function decimal(wire: string, places = 9): string {
-  return formatFixedPlaces(fixedFromWire(wire), places).replace(/0+$/, "").replace(/\.$/, "");
-}
-
 /** The engine's refusals of a guaranteed stop, in plain words. */
 export function describeGuaranteedReject(reject: Extract<LevelReject, { kind: "guaranteed_stop_unavailable" | "guaranteed_stop_cap" | "guaranteed_stop_too_close" }>): string {
   if (reject.kind === "guaranteed_stop_unavailable") return describeGuaranteedUnavailable(reject.reason);
@@ -56,6 +54,6 @@ export function describeGuaranteedFilled(event: { level: string; closing_price: 
 }
 
 /** The account notice for a guaranteed stop that fired. */
-export function guaranteedClosedSentence(symbol: string, level: string, premium: string): string {
-  return `Your guaranteed stop loss at ${decimal(level)} on ${symbol} was reached, so the entire position was closed at that level, and a premium of ${formatUsd(fixedFromWire(premium))} was charged.`;
+export function guaranteedClosedSentence(symbol: string, level: string, closing: string, premium: string): string {
+  return `Your guaranteed stop loss at ${decimal(level)} on ${symbol} was reached, so the entire position was closed at that level, where an ordinary stop loss would have closed it at ${decimal(closing, 5)}, and a premium of ${formatUsd(fixedFromWire(premium))} was charged.`;
 }

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { LevelEvent } from "./engine/types";
 import { fixedFromInt, formatUsd } from "./fixed";
+import { NO_LEVELS } from "./levels";
 import { describeGuaranteedFilled, describeGuaranteedReject, guaranteedClosedSentence } from "./guaranteed-words";
 import { describeEstimate, describeLevelEvent, describeNamedLevels, levelsSavedWords } from "./level-words";
 import { describeEvent, describeReject } from "./messages";
@@ -48,7 +49,7 @@ describe("a guaranteed stop's events", () => {
     const filled = { type: "guaranteed_stop_filled", account: ME, market: 1, level: "98000", closing_price: "89982.123456", shortfall: "8017.88", premium: "49", order_id: 9 } as const;
     expect(describeEvent(filled, symbolOf)).toBe("Your guaranteed stop loss on BTC-USD closed the position at its level of 98,000, where an ordinary stop loss would have closed it at 89,982.12345, and a premium of $49.00 was charged");
     expect(describeGuaranteedFilled(filled, "BTC-USD")).toBe(describeLevelEvent(filled, symbolOf));
-    expect(guaranteedClosedSentence("BTC-USD", "98000", "49")).toBe("Your guaranteed stop loss at 98,000 on BTC-USD was reached, so the entire position was closed at that level, and a premium of $49.00 was charged.");
+    expect(guaranteedClosedSentence("BTC-USD", "98000", "89982.123456", "49")).toBe("Your guaranteed stop loss at 98,000 on BTC-USD was reached, so the entire position was closed at that level, where an ordinary stop loss would have closed it at 89,982.12345, and a premium of $49.00 was charged.");
   });
 
   it("is named in the wallet's prompt, to a screen reader, and in the estimate", () => {
@@ -58,5 +59,10 @@ describe("a guaranteed stop's events", () => {
     expect(levelsSavedWords("BTC-USD", { ...stop, takeProfit: fixedFromInt(105_000) }, 2)).toBe("The take profit on your BTC-USD position is now 105,000.00, and the guaranteed stop loss is 98,000.00.");
     expect(describeEstimate("stop_loss", fixedFromInt(-1_020), formatUsd, "order", true)).toBe("Estimated loss $1,020.00 for the size this order opens, before the profit fee and the premium");
     expect(describeEstimate("stop_loss", fixedFromInt(-1_020), formatUsd, "order")).toContain("not guaranteed");
+    // A guarantee dropped, or removed with the stop, is said to release its premium.
+    const ordinary = { ...stop, guaranteed: false };
+    expect(levelsSavedWords("BTC-USD", ordinary, 2, stop)).toBe("The stop loss on your BTC-USD position is now 98,000.00, and it has no take profit. It is no longer guaranteed, so no premium is held back for it.");
+    expect(levelsSavedWords("BTC-USD", NO_LEVELS, 2, stop)).toBe("The take profit and guaranteed stop loss on your BTC-USD position have been removed.");
+    expect(levelsSavedWords("BTC-USD", ordinary, 2, ordinary)).not.toContain("no longer guaranteed");
   });
 });

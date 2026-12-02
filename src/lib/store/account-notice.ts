@@ -25,7 +25,7 @@ export function accountNotice(message: StreamMessage, viewer: string | undefined
     const fill = message.events.find((e) => e.type === "fill" && e.order_id === event.order_id);
     // A guaranteed stop closed at its level, and the account paid its premium.
     const guaranteed = message.events.find((e) => e.type === "guaranteed_stop_filled" && e.order_id === event.order_id);
-    if (guaranteed?.type === "guaranteed_stop_filled") return [guaranteedClosedSentence(symbolOf(event.market), guaranteed.level, guaranteed.premium)];
+    if (guaranteed?.type === "guaranteed_stop_filled") return [guaranteedClosedSentence(symbolOf(event.market), guaranteed.level, guaranteed.closing_price, guaranteed.premium)];
     // The trigger names a stop loss for a trailing stop too. Its own closing fill produces the removal that names the distance: the first one after
     // it, before the next trigger in the market, which another close in the same command has.
     const after = message.events.slice(at + 1);

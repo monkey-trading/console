@@ -143,7 +143,7 @@ describe("Market info's minimum distance", () => {
 
 describe("the levels dialog", () => {
   const editor = (patch: Partial<Parameters<typeof LevelsEditor>[0]> = {}) => createElement(LevelsEditor, {
-    market, position, fields: { takeProfit: "102000", stopLoss: "97500", trail: "", stopMode: "price" as const, guaranteed: false }, onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", capped: null, limits: null, trails: false, guarantee: null, toUsdDown: (x) => x,
+    market, position, fields: { takeProfit: "102000", stopLoss: "97500", trail: "", stopMode: "price" as const, guaranteed: false }, onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", shut: false, capped: null, limits: null, trails: false, guarantee: null, toUsdDown: (x) => x,
     onCancel: () => undefined, onSend: () => undefined, onSaved: () => undefined, saving: false, onSettled: () => undefined, readOnly: false, describedBy: undefined, onRemovedWithFocus: () => undefined, announced: "", hedged: false, ...patch,
   });
 

@@ -42,6 +42,7 @@ const COMMON = { house_cap_bps: 500, max_slippage_bps: 50, min_order_notional: "
 // Each market's guaranteed-stop terms are the engine's labelled dev fixtures (`config/dev.toml`), not launch values.
 const GS_CRYPTO = { premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 } as const;
 const GS_INDEX = { premium_tenth_bps: 40, min_distance_bps: 50, gap_budget_bps: 500, cap_bps: 2_000 } as const;
+const GS_GOLD = { premium_tenth_bps: 60, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 } as const;
 
 export const MARKETS: readonly ListedMarket[] = [
   {
@@ -70,7 +71,7 @@ export const MARKETS: readonly ListedMarket[] = [
   },
   {
     spec: {
-      id: 5, symbol: "XAU-USD", asset_class: "commodity", margin_tiers: MARGIN_INDEX, spread_tiers: SPREAD_XAU, min_level_distance_bps: 25, guaranteed_stop: GS_INDEX, ...COMMON,
+      id: 5, symbol: "XAU-USD", asset_class: "commodity", margin_tiers: MARGIN_INDEX, spread_tiers: SPREAD_XAU, min_level_distance_bps: 25, guaranteed_stop: GS_GOLD, ...COMMON,
       schedule: { kind: "weekly", tz: "UTC", closed_dates: [], windows: SESSION_DAYS.map((day) => ({ open: `${day} 01:00`, close: `${day} 21:59` })) },
     },
     sim: { start: 2_731_200_000_000n, volBps: 1.1 },

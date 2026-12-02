@@ -35,6 +35,8 @@ interface Props {
   /** What closing the whole position fills at now, or null with `noClosing` saying why; and the mark while that close is the console's estimate, which a take profit is measured from instead. */
   closing: Fixed | null;
   noClosing: string;
+  /** Whether the market is shut or has no price, which holds a guaranteed stop to the shut-market rules. */
+  shut: boolean;
   capped: Fixed | null;
   limits: TicketLimits | null;
   /** Whether the server takes a trailing stop in place of a stop loss. */
@@ -66,7 +68,7 @@ const BUTTON = "min-h-11 rounded border px-4 py-1.5 text-caption focus-visible:o
 /** A full-screen sheet on a phone; from 1024 px, a dialog centred over the page. */
 const SHEET = "m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto bg-ink-1 p-0 text-fg backdrop:bg-ink/70 lg:m-auto lg:h-fit lg:max-h-[calc(100dvh-2rem)] lg:w-[calc(100%-2rem)] lg:max-w-md lg:rounded-xl lg:border lg:border-line-2";
 
-export function LevelsEditor({ market, position, fields, onChange, closing, noClosing, capped, limits, trails, guarantee, toUsdDown, onCancel, onSend, onSaved, saving, onSettled, readOnly, describedBy, onRemovedWithFocus, announced, hedged }: Props) {
+export function LevelsEditor({ market, position, fields, onChange, closing, noClosing, shut, capped, limits, trails, guarantee, toUsdDown, onCancel, onSend, onSaved, saving, onSettled, readOnly, describedBy, onRemovedWithFocus, announced, hedged }: Props) {
   const { store } = useSession();
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -105,7 +107,7 @@ export function LevelsEditor({ market, position, fields, onChange, closing, noCl
   // The field a refusal names, under which the dialog's notice shows; with none, it shows under the buttons. Every place keeps its regions mounted.
   const refusedAt = useConsoleValue((state) => state.notices.levels?.field ?? null);
   const long = position.qty > 0n;
-  const check = checkEditorLevels({ market, qty: position.qty, entry: position.entry, held: position.levels ?? NO_LEVELS, closing, noClosing, capped, limits, trails, guarantee, fields, toUsdDown });
+  const check = checkEditorLevels({ market, qty: position.qty, entry: position.entry, held: position.levels ?? NO_LEVELS, closing, noClosing, shut, capped, limits, trails, guarantee, fields, toUsdDown });
   // The session's busy flag clears once the node answers; the save holds Save until its account read has landed too.
   const canSave = check.changed && !check.blocked && !busy && !saving && !readOnly;
   const rate = spokenRate(market.view.min_level_distance_bps ?? 0);

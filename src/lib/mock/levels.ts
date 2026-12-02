@@ -130,10 +130,6 @@ export function marketOrderLevels(state: MockState, address: string, account: Ac
       const refused = distanceRefusal(state, req.market, moved, left > 0n, reference);
       if (refused !== null) return refused;
     }
-    // A guaranteed stop on the position the fill leaves, or a fill that grows one, may not take the house's worst-case shortfall past a cap.
-    const stop = moved.guaranteed ? moved.stopLoss : added && account.levels.get(req.market)?.guaranteed === true ? account.levels.get(req.market)?.stopLoss ?? null : null;
-    const capped = stop === null ? null : guaranteedCapRefusal(state, account, req.market, left, stop);
-    if (capped !== null) return capped;
     return account.levels.has(req.market) ? null : slotRefusal(state, account);
   };
 }
@@ -175,12 +171,10 @@ function fireLevel(state: MockState, address: string, account: AccountState, mar
   const guaranteed = kind === "stop_loss" && account.levels.get(market)?.guaranteed === true;
   const closing = guaranteed ? closingPrice(state, address, market, qty) : null;
   const premium = guaranteed ? premiumOf(state, market, qty, level) : 0n;
-  const outcome = fillOrder(state, { address, market, side: position.qty > 0n ? "sell" : "buy", qty: absFixed(position.qty), reduceOnly: true, orderId, cause: kind, ...(guaranteed ? { atLevel: level } : {}) });
+  const outcome = fillOrder(state, { address, market, side: position.qty > 0n ? "sell" : "buy", qty: absFixed(position.qty), reduceOnly: true, orderId, cause: kind, ...(guaranteed ? { atLevel: level, premium } : {}) });
   if (!outcome.ok) return [];
   const triggered: EngineEvent = { type: "position_level_triggered", account: address, market, level: kind, price: fixedToWire(level), order_id: orderId };
   if (!guaranteed || closing === null) return [triggered, ...fillEvents(outcome)];
-  account.balance -= premium;
-  state.houseCash += premium;
   const better = qty > 0n ? level - closing : closing - level;
   const shortfall = mulRounded(absFixed(qty), better > 0n ? better : 0n, "up");
   const filled: EngineEvent = { type: "guaranteed_stop_filled", account: address, market, level: fixedToWire(level), closing_price: fixedToWire(closing), shortfall: fixedToWire(shortfall), premium: fixedToWire(premium), order_id: orderId };
@@ -196,9 +190,18 @@ export function checkAttachedLevels(state: MockState, address: string, account: 
 /** Fires every level a price reaches, market by market and account by account, as each price's round runs after resting orders and before close-outs. */
 export function triggerLevels(state: MockState): EngineEvent[] {
   followTrails(state);
+  return everyAccount(state, (address, account, market) => checkAttachedLevels(state, address, account, market));
+}
+
+/** Fires the guaranteed stops a price reaches, before any working order fills, so that units a gap buys cannot inherit a guarantee already reached (V97). */
+export function triggerGuaranteedStops(state: MockState): EngineEvent[] {
+  return everyAccount(state, (address, account, market) => (account.levels.get(market)?.guaranteed === true ? checkAttachedLevels(state, address, account, market) : []));
+}
+
+function everyAccount(state: MockState, each: (address: string, account: AccountState, market: MarketId) => EngineEvent[]): EngineEvent[] {
   const events: EngineEvent[] = [];
   for (const market of state.markets.keys()) {
-    for (const [address, account] of state.accounts) events.push(...checkAttachedLevels(state, address, account, market));
+    for (const [address, account] of state.accounts) events.push(...each(address, account, market));
   }
   return events;
 }

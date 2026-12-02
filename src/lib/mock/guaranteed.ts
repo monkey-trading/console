@@ -39,6 +39,37 @@ export function reserveOf(state: MockState, account: AccountState): Fixed {
   return total;
 }
 
+/**
+ * What the account's guaranteed stops would hold back after a fill that leaves `qtyAfter` units in `market`: each other market's premium
+ * as it stands, and this market's on the units left at the stop the order names, else the one held, which a close or a reversal removes.
+ */
+export function reserveAfter(state: MockState, account: AccountState, market: MarketId, qtyAfter: Fixed, kept: boolean, named: NamedStop | undefined): Fixed {
+  let total = 0n;
+  for (const [id, premium] of premiumsOf(state, account)) if (id !== market) total += premium;
+  const stop = stopAfter(account, market, kept, named);
+  return stop === null || qtyAfter === 0n ? total : total + premiumOf(state, market, qtyAfter, stop);
+}
+
+/** The stop an order names, if it names one: a guaranteed stop's level, or null for an ordinary or trailing stop, which replaces the guarantee held. */
+export interface NamedStop {
+  guaranteed: Fixed | null;
+}
+
+/** The guaranteed stop's level the position in `market` holds after a fill: the order's own, else the one held while the fill keeps the position and names no other stop. */
+function stopAfter(account: AccountState, market: MarketId, kept: boolean, named: NamedStop | undefined): Fixed | null {
+  if (named !== undefined) return named.guaranteed;
+  const held = account.levels.get(market);
+  return kept && held?.guaranteed === true ? held.stopLoss : null;
+}
+
+/** The cap refusal for a fill that leaves `qtyAfter` units in `market` under the guaranteed stop it keeps or names, at the house's NAV now; null while it adds no notional. */
+export function guaranteedCapAfter(state: MockState, account: AccountState, market: MarketId, qtyAfter: Fixed, kept: boolean, named: NamedStop | undefined, nav: Fixed): Reject | null {
+  const stop = stopAfter(account, market, kept, named);
+  if (stop === null || qtyAfter === 0n) return null;
+  const delta = mulRounded(absFixed(qtyAfter), stop, "up") - contributionOf(account, market);
+  return delta > 0n ? capRefusal(state, market, delta, nav) : null;
+}
+
 /** The notional, in the quote currency, of every account's guaranteed stop in `market`: each position's units at its stop's level. */
 export function notionalIn(state: MockState, market: MarketId): Fixed {
   let total = 0n;
@@ -79,6 +110,3 @@ export function tooCloseRefusal(state: MockState, market: MarketId, spec: Guaran
   if (checkLevel("stop_loss", level, long, reference, minDistanceBps) === null) return null;
   return { kind: "guaranteed_stop_too_close", level: fixedToWire(level), min_distance_bps: minDistanceBps, reference: fixedToWire(reference) };
 }
-
-/** Whether a guaranteed stop at `level` lies further from the closing price than the one held at `held`, for a position that is long when `long`. */
-export const movesFurther = (long: boolean, held: Fixed, level: Fixed): boolean => (long ? level < held : level > held);

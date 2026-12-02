@@ -7,7 +7,7 @@ import { closeEmissionPeriods } from "./emissions";
 import { closeDistributionEpochs } from "./monkey";
 import { accrueNotes, payNotes } from "./notes";
 import { creditFinal, payQueue } from "./funds";
-import { triggerLevels } from "./levels";
+import { triggerGuaranteedStops, triggerLevels } from "./levels";
 import { triggerResting } from "./orders";
 import { isOpen } from "../schedule";
 import { MAX_STRESS, type MarketRuntime, type MockState } from "./state";
@@ -107,7 +107,7 @@ export function advance(state: MockState, ms: number, options: { liquidity?: boo
   // Emission periods finalise before the command's other effects, as the engine's apply does, so a
   // charge this tick lands cannot forfeit a weight the account held at the period's cutoff.
   events.push(...closeEmissionPeriods(state), ...accrueNotes(state), ...closeDistributionEpochs(state));
-  events.push(...chargeFinancing(state, previous), ...triggerResting(state), ...triggerLevels(state), ...closeOutUnderwater(state), ...creditFinal(state), ...payNotes(state));
+  events.push(...chargeFinancing(state, previous), ...triggerGuaranteedStops(state), ...triggerResting(state), ...triggerLevels(state), ...closeOutUnderwater(state), ...creditFinal(state), ...payNotes(state));
   const bucket = (t: number) => Math.floor(t / LIQUIDITY_EVERY_MS);
   events.push(...payQueue(state, options.liquidity !== false && bucket(ms) > bucket(previous) ? LIQUIDITY_STEP : 0n));
   state.emit({ type: "tick" }, events);

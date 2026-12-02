@@ -50,7 +50,7 @@ describe("the trailing stop's choice and field", () => {
 
   it("opens in a position's dialog as the position holds it: the distance in percent, in a field of its own, with what a trailing stop does", () => {
     const dialog = (patch: Partial<Parameters<typeof LevelsEditor>[0]> = {}) => createElement(LevelsEditor, {
-      market, position: trailing, fields: fieldsOf(TRAIL_LEVELS), onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", capped: null, limits: null, trails: true, guarantee: null, toUsdDown: (x) => x,
+      market, position: trailing, fields: fieldsOf(TRAIL_LEVELS), onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", shut: false, capped: null, limits: null, trails: true, guarantee: null, toUsdDown: (x) => x,
       onCancel: () => undefined, onSend: () => undefined, onSaved: () => undefined, saving: false, onSettled: () => undefined, readOnly: false, describedBy: undefined, onRemovedWithFocus: () => undefined, announced: "", hedged: false, ...patch,
     });
     const html = render(dialog());

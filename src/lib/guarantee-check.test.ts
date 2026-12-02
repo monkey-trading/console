@@ -11,7 +11,7 @@ const SPEC = { premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_0
 const NEW = { ...NO_LEVELS, stopLoss: q("98000"), guaranteed: true };
 /** A guaranteed stop at 98,000 on a long of 1 BTC closing at 99,980, set anew. */
 const draft = (patch: Partial<GuaranteeDraft> = {}): GuaranteeDraft => ({
-  terms: { spec: SPEC, multiplierBps: 10_000, toUsdUp: (amount) => amount }, level: q("98000"), measured: NEW, held: NO_LEVELS, long: true, reference: q("99980"), shut: false, qty: fixedFromInt(1), places: 2, ...patch,
+  terms: { spec: SPEC, multiplierBps: 10_000, toUsdUp: (amount) => amount }, level: q("98000"), measured: NEW, held: NO_LEVELS, long: true, reference: q("99980"), shut: false, qty: fixedFromInt(1), inherited: null, places: 2, ...patch,
 });
 
 describe("a guaranteed stop's distance", () => {
@@ -45,13 +45,24 @@ describe("a guaranteed stop's distance", () => {
 describe("a guaranteed stop's premium", () => {
   it("is the market's rate on the position's value at the stop's level, rounded up, said with what it holds back", () => {
     // 0.05% of 98,000 is 49.
-    expect(checkGuarantee(draft()).note).toBe("The premium on this position would be $49.00. It is charged only if the stop loss is triggered, and until then it is held back from your free margin.");
+    expect(checkGuarantee(draft()).note).toBe("The premium on this position would be $49.00, charged only if the stop loss is triggered.");
     expect(checkGuarantee(draft({ level: q("98000.01"), qty: q("0.5") })).note).toContain("$24.50");
   });
 
   it("is not said with no rate to convert at, or no size", () => {
     expect(checkGuarantee(draft({ terms: { spec: SPEC, multiplierBps: 10_000, toUsdUp: null } })).note).toBeNull();
     expect(checkGuarantee(draft({ qty: 0n })).note).toBeNull();
+  });
+
+  it("is said for the stop a larger position keeps, with no distance measured for it", () => {
+    const kept = draft({ level: null, measured: NO_LEVELS, inherited: q("98000"), qty: fixedFromInt(2) });
+    expect(checkGuarantee(kept)).toEqual({ problem: null, note: expect.stringContaining("$98.00") });
+  });
+
+  it("holds a new distance unchecked until the trading terms give the stress level's multiple, though it checks nothing for a stop it does not measure", () => {
+    const unknown = { spec: SPEC, multiplierBps: null, toUsdUp: (amount: Fixed) => amount };
+    expect(checkGuarantee(draft({ terms: unknown })).problem).toBe("A guaranteed stop loss cannot be checked at the moment. It will be checked once the trading terms have loaded.");
+    expect(checkGuarantee(draft({ terms: unknown, measured: NO_LEVELS, held: { ...NEW } })).problem).toBeNull();
   });
 
   it("is said even for a stop the position holds, and for none where the market offers no guarantee", () => {

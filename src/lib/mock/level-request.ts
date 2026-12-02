@@ -5,7 +5,8 @@ import type { EngineEvent, PositionLevelsRequest, Reject } from "../engine/types
 import { movedLevels, NO_LEVELS, noLevels } from "../levels";
 import { slotRefusal, writeLevels } from "./level-state";
 import { equityOf, initialMarginOf } from "./accounts";
-import { movesFurther, premiumOf } from "./guaranteed";
+import { movedFurther } from "../guarantee-check";
+import { premiumOf } from "./guaranteed";
 import { closingPrice, distanceRefusal, guaranteeRefusal, guaranteedCapRefusal, namedLevels } from "./levels";
 import { fixedToWire } from "../fixed";
 import { checkAccess, identifySigner } from "./orders";
@@ -47,23 +48,29 @@ function levelEvents(state: MockState, req: PositionLevelsRequest, account: Acco
   const runtime = state.markets.get(req.market);
   const shut = runtime === undefined || !runtime.open || runtime.halted;
   // While its market cannot trade, a guaranteed stop may only be moved further away, made ordinary, or removed (`check_guaranteed_levels`).
-  const furtherOnly = shut && moved.guaranteed && held.guaranteed && held.stopLoss !== null && moved.stopLoss !== null && movesFurther(long, held.stopLoss, moved.stopLoss);
+  const furtherOnly = shut && moved.guaranteed && moved.stopLoss !== null && movedFurther(long, held, moved.stopLoss);
   if (shut && moved.guaranteed && !furtherOnly) return reject({ kind: "guaranteed_stop_unavailable", reason: "the market cannot trade: a guaranteed stop may only move further away" });
-  if (!noLevels(moved) && !furtherOnly) {
+  // A guaranteed stop moved further away while the market is shut is not measured, as the engine measures the other levels the request moves.
+  const measured = furtherOnly ? { ...moved, stopLoss: null, guaranteed: false } : moved;
+  if (!noLevels(measured)) {
     // Measured from the whole position's closing price now, or at the last mark while the market is shut.
     const reference = closingPrice(state, req.account, req.market, position.qty);
     if (reference === null) return reject({ kind: "invalid_order", reason: "no price to measure levels from" });
-    const refused = distanceRefusal(state, req.market, moved, long, reference);
+    const refused = distanceRefusal(state, req.market, measured, long, reference);
     if (refused !== null) return reject(refused);
   }
   if (moved.guaranteed && levels.stopLoss !== null) {
-    const capped = guaranteedCapRefusal(state, account, req.market, position.qty, levels.stopLoss);
+    // A move further away leaves the house's exposure where it was, so no cap is checked (`check_guaranteed_levels`).
+    const outward = movedFurther(long, held, levels.stopLoss);
+    const capped = outward ? null : guaranteedCapRefusal(state, account, req.market, position.qty, levels.stopLoss);
     if (capped !== null) return reject(capped);
     // The larger premium is held back from the account's free margin: its equity must stay above the initial requirement with it.
     const premium = premiumOf(state, req.market, position.qty, levels.stopLoss);
-    const required = initialMarginOf(state, account) - (held.guaranteed ? premiumOf(state, req.market, position.qty, held.stopLoss ?? 0n) : 0n) + premium;
+    const heldPremium = held.guaranteed ? premiumOf(state, req.market, position.qty, held.stopLoss ?? 0n) : 0n;
+    const required = initialMarginOf(state, account) - heldPremium + premium;
     const equity = equityOf(state, account);
-    if (premium > 0n && equity < required) return reject({ kind: "insufficient_margin", required: fixedToWire(required), equity: fixedToWire(equity) });
+    // Only a premium that grows is checked against the margin, as the engine does.
+    if (premium > heldPremium && equity < required) return reject({ kind: "insufficient_margin", required: fixedToWire(required), equity: fixedToWire(equity) });
   }
   const slot = noLevels(held) && !noLevels(levels) ? slotRefusal(state, account) : null;
   return slot !== null ? reject(slot) : [writeLevels(state, account, req.account, req.market, levels)];

@@ -6,7 +6,6 @@
  * in `DYNAMIC` with what it can say.
  */
 
-import { guaranteePremiumWords } from "./lib/guaranteed-words";
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
@@ -17,6 +16,7 @@ import { describeSchedule } from "@/lib/fee-words";
 import { LAUNCH_CURVE } from "@/lib/holding-fee";
 import { describeDetails } from "@/lib/pnl-words";
 import { formatStamp } from "@/lib/time";
+import { guaranteePremiumWords } from "@/lib/guaranteed-words";
 
 const ROOT = process.cwd();
 const SRC = join(ROOT, "src");

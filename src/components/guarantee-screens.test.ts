@@ -48,7 +48,7 @@ describe("the ticket's guaranteed stop", () => {
 
 describe("a guaranteed stop on a position", () => {
   const dialog = (patch: Partial<Parameters<typeof LevelsEditor>[0]> = {}) => createElement(LevelsEditor, {
-    market, position: held, fields: fieldsOf(STOP), onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", capped: null, limits: null, trails: true,
+    market, position: held, fields: fieldsOf(STOP), onChange: () => undefined, closing: fixedFromInt(99_980), noClosing: "No closing price is available.", shut: false, capped: null, limits: null, trails: true,
     guarantee: { spec: { premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 }, multiplierBps: 10_000, toUsdUp: (x) => x },
     toUsdDown: (x) => x, onCancel: () => undefined, onSend: () => undefined, onSaved: () => undefined, saving: false, onSettled: () => undefined, readOnly: false, describedBy: undefined, onRemovedWithFocus: () => undefined, announced: "", hedged: false, ...patch,
   });
@@ -57,8 +57,9 @@ describe("a guaranteed stop on a position", () => {
     const html = render(dialog());
     expect(html).toMatch(/<input type="checkbox"[^>]* checked=""[^>]*\/>Guarantee this stop loss<\/label>/);
     expect(html).toContain("A guaranteed stop loss closes your entire position at exactly its level, even if the market gaps past it. You pay a premium only if it is triggered, and until then the premium is held back from your free margin.");
-    expect(html).toContain("The premium on this position would be $49.00. It is charged only if the stop loss is triggered, and until then it is held back from your free margin.");
-    expect(html).toContain("The premium held back from your free margin for this position&#x27;s guaranteed stop loss is currently $49.00.".replaceAll("&#x27;", "'"));
+    expect(html).toContain("The premium on this position would be $49.00, charged only if the stop loss is triggered.");
+    expect(html).toContain("The premium currently held back from your free margin for this position is $49.00.");
+    expect(html).toMatch(/<input type="checkbox"[^>]* aria-describedby="[^" ]*-guarantee [^" ]*-premium"/);
     expect(html).toContain("Estimated loss $1,000.00 for the whole position, before the profit fee and the premium");
     expect(html).toMatch(/<button type="submit" aria-disabled="true"[^>]*>Save<\/button>/);
   });
@@ -71,9 +72,9 @@ describe("a guaranteed stop on a position", () => {
 
   it("stops a stop moved too near the closing price, and says why a guaranteed stop cannot be set while the market is shut", () => {
     expect(render(dialog({ fields: { ...fieldsOf(STOP), stopLoss: "99500" } }))).toContain("Guaranteed stop too close to the closing price.");
-    const shut = render(dialog({ closing: null, fields: { ...fieldsOf(STOP), stopLoss: "98500" } }));
+    const shut = render(dialog({ closing: null, shut: true, fields: { ...fieldsOf(STOP), stopLoss: "98500" } }));
     expect(shut).toContain("While this market is closed or has no price, a guaranteed stop loss can only be moved further away");
-    expect(render(dialog({ closing: null, fields: { ...fieldsOf(STOP), stopLoss: "97000" } }))).not.toContain("While this market is closed");
+    expect(render(dialog({ closing: null, shut: true, fields: { ...fieldsOf(STOP), stopLoss: "97000" } }))).not.toContain("While this market is closed");
   });
 
   it("is marked on the position row and card, named for it, and its premium is not shown as a level", () => {

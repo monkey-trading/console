@@ -9,6 +9,7 @@ import { feeBaseOf, houseNav, houseNetNotional, marginFloorOf, tierOfAccount } f
 import { recordEmissionResult } from "./emissions";
 import { adverseBps, exceedsSlippage, notionalOf, priceOrder, USD, type Priced } from "../pricing";
 import { accountSpreadTiers } from "../volume-tier";
+import { guaranteedCapAfter, reserveAfter, reserveOf } from "./guaranteed";
 import { settleLevels, type FillCause } from "./level-state";
 import { requirementOf, type Book } from "./portfolio";
 import type { AccountState, Holding, MockState } from "./state";
@@ -31,6 +32,10 @@ export interface FillRequest {
   check?: () => Reject | null;
   /** An ordinary order, whose fill that only reduces is checked when it raises the initial requirement (V84, `Exec::close_checked`); absent for a close-all entry, a triggered order, a level or a close-out. */
   closeChecked?: boolean;
+  /** The stop loss an order names, when it names one: the level of a guaranteed stop, or null for an ordinary stop or a trailing stop, which replaces the guarantee the position holds. Its premium joins the fill's initial requirement and its notional the caps (V97). */
+  namedStop?: { guaranteed: Fixed | null };
+  /** A guaranteed stop's premium, charged beside the fill and before a flat account's loss beyond its balance is written off (V97). */
+  premium?: Fixed;
   /** A guaranteed stop's fill: the level the position closes at exactly, with no spread, whatever the closing price (V97). */
   atLevel?: Fixed;
 }
@@ -166,8 +171,10 @@ function book(state: MockState, plan: FillPlan): FillOutcome {
   else account.positions.set(req.market, { ...holding, openedAt });
   const removed = settleLevels(account, req.address, req.market, held, holding.qty, req.cause ?? "order");
   const fee = profitFee(pnl, feeBps);
-  account.balance += pnl - fee;
-  state.houseCash += fee - pnl;
+  // A guaranteed stop's premium is taken beside the fill, before any loss beyond the balance is written off.
+  const premium = req.premium ?? 0n;
+  account.balance += pnl - fee - premium;
+  state.houseCash += fee - pnl + premium;
   // As the engine does, a loss beyond the balance is written off against the house only once the account is flat.
   let badDebt = 0n;
   if (account.balance < 0n && account.positions.size === 0) {
@@ -230,7 +237,12 @@ function riskRefusal(state: MockState, plan: FillPlan): Reject | null {
   // The check runs on the account as the fill leaves it (`account_after`), valued as the preview gives it: its averaged entry, its
   // realised result less the fee, and each position's profit or loss at the index rounded down.
   const { equity } = requirementOf(state, after, { kind: "market" });
-  const initial = (book: Book, shutCredited: boolean) => requirementOf(state, book, { kind: "initial", floorBps, shutCredited }).requirement;
+  // From V97 the premium of each guaranteed stop the fill leaves is held back, as the account's own is before it.
+  const heldAfter = plan.held + delta;
+  const kept = plan.held !== 0n && heldAfter !== 0n && (heldAfter > 0n) === (plan.held > 0n);
+  const reserveBefore = reserveOf(state, account);
+  const reserveAfterFill = reserveAfter(state, account, req.market, heldAfter, kept, req.namedStop);
+  const initial = (book: Book, shutCredited: boolean) => requirementOf(state, book, { kind: "initial", floorBps, shutCredited }).requirement + (book === after ? reserveAfterFill : reserveBefore);
   if (!priced.increases) {
     if (req.closeChecked !== true || initial(after, true) <= initial(account, true)) return null;
     const required = initial(after, false);
@@ -238,6 +250,9 @@ function riskRefusal(state: MockState, plan: FillPlan): Reject | null {
   }
   const required = initial(after, false);
   if (equity < required) return { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) };
+  // Every fill that grows a guaranteed position, named by the order or kept from before, meets the house's caps (V97).
+  const capped = guaranteedCapAfter(state, account, req.market, heldAfter, kept, req.namedStop, houseNav(state));
+  if (capped !== null) return capped;
   const spec = state.markets.get(req.market)?.listed.spec;
   const net = houseNetNotional(state, req.market);
   const netAfter = net - mulFixed(delta, plan.mid);

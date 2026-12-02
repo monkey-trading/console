@@ -76,11 +76,11 @@ export function LevelInputs({ title, check, fields, onChange, trails, dialog }: 
       {check.guarantee && !(trails && fields.stopMode === "trail") && (
         <div className="mt-2 text-label text-fg-2">
           <label className="flex min-h-6 items-center gap-1.5">
-            <input type="checkbox" checked={check.named.guaranteed} disabled={check.named.stopLoss === null} onChange={(event) => onChange({ ...fields, guaranteed: event.target.checked })} className="accent-glow focus-visible:outline-2 focus-visible:outline-glow" />
+            <input type="checkbox" checked={check.named.guaranteed} disabled={check.named.stopLoss === null} aria-describedby={[check.named.guaranteed ? `${id}-guarantee` : null, check.guaranteeNote !== null ? `${id}-premium` : null].filter((part) => part !== null).join(" ") || undefined} onChange={(event) => onChange({ ...fields, guaranteed: event.target.checked })} className="accent-glow focus-visible:outline-2 focus-visible:outline-glow" />
             Guarantee this stop loss
           </label>
-          {check.named.guaranteed && <p className="mt-1 leading-relaxed text-fg-3">{GUARANTEE_NOTE}</p>}
-          {check.guaranteeNote !== null && <p className="mt-1 leading-relaxed text-fg-3">{check.guaranteeNote}</p>}
+          {check.named.guaranteed && <p id={`${id}-guarantee`} className="mt-1 leading-relaxed text-fg-3">{GUARANTEE_NOTE}</p>}
+          {check.guaranteeNote !== null && <p id={`${id}-premium`} className="mt-1 leading-relaxed text-fg-3">{check.guaranteeNote}</p>}
         </div>
       )}
       {check.note !== null && <p className="mt-1 text-label leading-relaxed text-fg-3">{check.note}</p>}

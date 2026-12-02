@@ -79,7 +79,7 @@ async function editor(fields: LevelFields) {
   const quote = snapshot().quotes[BTC];
   const closing = quote === undefined ? null : closingPrice(quote, "sell", absFixed(held.qty));
   return checkEditorLevels({
-    market, qty: held.qty, entry: held.entry, held: held.levels, closing, noClosing: "", capped: null, limits: ticketLimits(snapshot().account, BTC), trails: true, guarantee: null,
+    market, qty: held.qty, entry: held.entry, held: held.levels, closing, noClosing: "", shut: false, capped: null, limits: ticketLimits(snapshot().account, BTC), trails: true, guarantee: null,
     fields, toUsdDown: market.mark === null ? null : usdConverter(market.view, market.mark, "down"),
   });
 }

@@ -16,7 +16,7 @@ describe("guaranteeTermsOf", () => {
     const btc = listed(await btcAt(100_000));
     expect(guaranteeTermsOf(btc, 97, LEVELS, 0)).toMatchObject({ spec: SPEC, multiplierBps: 10_000 });
     expect(guaranteeTermsOf(btc, 97, LEVELS, 1)?.multiplierBps).toBe(25_000);
-    expect(guaranteeTermsOf(btc, 97, undefined, 1)?.multiplierBps).toBe(10_000);
+    expect(guaranteeTermsOf(btc, 97, undefined, 1)?.multiplierBps).toBeNull();
     expect(guaranteeTermsOf(btc, 96, LEVELS, 0)).toBeNull();
     expect(guaranteeTermsOf(btc, null, LEVELS, 0)).toBeNull();
     const none = await btcAt(100_000);

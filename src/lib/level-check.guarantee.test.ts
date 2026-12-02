@@ -46,6 +46,11 @@ describe("the ticket's guaranteed stop", () => {
     expect(checkTicketLevels(ticket({ fields: guaranteed("9x") }))?.named.guaranteed).toBe(false);
   });
 
+  it("is not offered for an order that only reduces the position", () => {
+    const check = checkTicketLevels(ticket({ side: "sell", held: fixedFromInt(1), qty: fixedFromInt(1), fields: guaranteed("98000") }));
+    expect(check).toMatchObject({ guarantee: false, named: { guaranteed: false } });
+  });
+
   it("is not offered for a working order, and a flag typed for one is not sent", () => {
     const check = checkTicketLevels(ticket({ resting: true, price: q("99000"), fields: guaranteed("97000") }));
     expect(check).toMatchObject({ guarantee: false, named: { stopLoss: q("97000"), guaranteed: false }, guaranteeNote: null });
@@ -61,6 +66,21 @@ describe("the ticket's guaranteed stop", () => {
     expect(checkTicketLevels(ticket({ fields: guaranteed("98000") }))?.estimates.stop_loss).toBe(fixedFromInt(-2_020));
   });
 
+  it("says the premium on the larger position when an add names no stop and keeps the one held, without measuring it", () => {
+    const held = { takeProfit: null, stopLoss: q("99500"), trailBps: null, guaranteed: true };
+    const check = checkTicketLevels(ticket({ held: fixedFromInt(1), heldLevels: held, fields: EMPTY_FIELDS }));
+    expect(check).toMatchObject({ blocked: false, named: NO_LEVELS });
+    expect(check?.guaranteeNote).toContain("$99.50");
+    // A stop it names replaces it, and a reversal keeps none.
+    expect(checkTicketLevels(ticket({ held: fixedFromInt(1), heldLevels: held, fields: { ...EMPTY_FIELDS, stopLoss: "97000" } }))?.guaranteeNote).toBeNull();
+    expect(checkTicketLevels(ticket({ held: fixedFromInt(-1), heldLevels: held, fields: EMPTY_FIELDS }))?.guaranteeNote).toBeNull();
+  });
+
+  it("holds a guaranteed stop's distance unchecked while the market's stress terms are not current", () => {
+    const check = checkTicketLevels(ticket({ guarantee: { ...TERMS, multiplierBps: null }, fields: guaranteed("98000") }));
+    expect(check).toMatchObject({ blocked: true, problems: { stop_loss: expect.stringContaining("cannot be checked at the moment") } });
+  });
+
   it("leaves a stop an add already holds guaranteed unmeasured, but measures a new guarantee on a stop held ordinary", () => {
     const held = { takeProfit: null, stopLoss: q("99000"), trailBps: null, guaranteed: true };
     expect(checkTicketLevels(ticket({ held: fixedFromInt(1), heldLevels: held, fields: guaranteed("99000") }))?.problems.stop_loss).toBeNull();
@@ -71,7 +91,7 @@ describe("the ticket's guaranteed stop", () => {
 /** A long of 1 BTC entered at 99,000 holding a guaranteed stop at 98,000, closing at 99,980. */
 const HELD = { takeProfit: null, stopLoss: q("98000"), trailBps: null, guaranteed: true };
 const editor = (patch: Partial<EditorLevelsInput>): EditorLevelsInput => ({
-  market, qty: fixedFromInt(1), entry: fixedFromInt(99_000), held: HELD, closing: q("99980"), noClosing: "No closing price.", capped: null, limits, trails: false, guarantee: TERMS, fields: guaranteed("98000"), toUsdDown: usd, ...patch,
+  market, qty: fixedFromInt(1), entry: fixedFromInt(99_000), held: HELD, closing: q("99980"), noClosing: "No closing price.", shut: false, capped: null, limits, trails: false, guarantee: TERMS, fields: guaranteed("98000"), toUsdDown: usd, ...patch,
 });
 
 describe("the position editor's guaranteed stop", () => {
@@ -92,7 +112,7 @@ describe("the position editor's guaranteed stop", () => {
   });
 
   describe("while its market is shut", () => {
-    const shut = (patch: Partial<EditorLevelsInput>) => editor({ closing: null, ...patch });
+    const shut = (patch: Partial<EditorLevelsInput>) => editor({ closing: null, shut: true, ...patch });
 
     it("moves a guaranteed stop further away, and no other change that needs a price", () => {
       expect(checkEditorLevels(shut({ fields: guaranteed("97000") }))).toMatchObject({ changed: true, blocked: false, general: null });
@@ -100,6 +120,22 @@ describe("the position editor's guaranteed stop", () => {
       expect(nearer.blocked).toBe(true);
       expect(nearer.problems.stop_loss).toContain("While this market is closed or has no price, a guaranteed stop loss can only be moved further away");
       expect(checkEditorLevels(shut({ held: { ...HELD, guaranteed: false }, fields: guaranteed("98000") })).blocked).toBe(true);
+    });
+
+    it("is read from the market's state, not from whether the console has an estimate of the close: a shut market with a mark is held to the same rules", () => {
+      const estimated = (patch: Partial<EditorLevelsInput>) => editor({ shut: true, ...patch });
+      expect(checkEditorLevels(estimated({ fields: guaranteed("97000") }))).toMatchObject({ changed: true, blocked: false, problems: { stop_loss: null } });
+      // A move further away is not measured against the estimate, whatever the stress has widened the distance to.
+      const stressed = { ...TERMS, multiplierBps: 30_000 };
+      expect(checkEditorLevels(estimated({ guarantee: stressed, fields: guaranteed("97000") })).blocked).toBe(false);
+      expect(checkEditorLevels(estimated({ fields: guaranteed("98500") })).problems.stop_loss).toContain("While this market is closed or has no price");
+      expect(checkEditorLevels(estimated({ held: { ...HELD, guaranteed: false }, fields: guaranteed("98000") })).problems.stop_loss).toContain("While this market is closed or has no price");
+    });
+
+    it("says nothing of a shut market for an open one whose close the console cannot yet estimate", () => {
+      const check = checkEditorLevels(editor({ closing: null, shut: false, fields: guaranteed("97000") }));
+      expect(check.problems.stop_loss).toBeNull();
+      expect(check.general).toBe("No closing price.");
     });
 
     it("makes a guaranteed stop ordinary, or removes it", () => {

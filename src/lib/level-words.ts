@@ -3,8 +3,9 @@
 import type { LevelEvent, LevelKind, LevelReject, LevelsRemovedReason } from "./engine/level-types";
 import type { MarketId } from "./engine/types";
 import { spokenRate } from "./fee-words";
+import { decimal } from "./decimal-text";
 import { describeGuaranteedFilled, describeGuaranteedReject } from "./guaranteed-words";
-import { fixedFromWire, formatFixedPlaces, type Fixed } from "./fixed";
+import type { Fixed } from "./fixed";
 import { roundToPlaces } from "./fixed-rounding";
 import { formatLevel, levelAbove, MAX_TRAIL_BPS, NO_LEVELS, type LevelRefusal, type Levels } from "./levels";
 import { formatMark } from "./price-format";
@@ -113,12 +114,6 @@ export function levelSlotProblem(limits: TicketLimits | null, needsSlot: boolean
   return `Working order limit reached. Volume tier ${limits.tier} allows up to ${limits.orderLimit} working orders at a time, and the take profit and stop loss on a position together count as one. Cancel a working order, or remove the levels from another position, to set levels here.`;
 }
 
-/** A wire decimal grouped in thousands, with at most `places` places and no trailing zeros: `97500.50` is `97,500.5`. */
-function decimal(wire: string, places = 9): string {
-  const text = formatFixedPlaces(fixedFromWire(wire), places);
-  return text.replace(/0+$/, "").replace(/\.$/, "");
-}
-
 /**
  * The engine's refusal of a level, after the request reached it: one closer than the market's minimum distance to the price it
  * is measured from, or on the wrong side of it. That price is a position's closing price or a working order's own price, so it
@@ -208,13 +203,15 @@ export function levelsSavedWords(symbol: string, levels: Levels, places: number,
   }
   if (take === null && stop === null) {
     // Names the stop a trailing stop's removal took away, as the levels it replaces were.
-    const was = held.trailBps !== null ? "trailing stop" : "stop loss";
+    const was = held.trailBps !== null ? "trailing stop" : held.guaranteed ? "guaranteed stop loss" : "stop loss";
     return `The take profit and ${was} on your ${symbol} position have been removed.`;
   }
   const name = levels.guaranteed ? "guaranteed stop loss" : "stop loss";
+  // A stop the position held guaranteed that is now ordinary no longer holds a premium back.
+  const dropped = held.guaranteed && !levels.guaranteed ? " It is no longer guaranteed, so no premium is held back for it." : "";
   if (stop === null) return `The take profit on your ${symbol} position is now ${take}, and it has no stop loss.`;
-  if (take === null) return `The ${name} on your ${symbol} position is now ${stop}, and it has no take profit.`;
-  return `The take profit on your ${symbol} position is now ${take}, and the ${name} is ${stop}.`;
+  if (take === null) return `The ${name} on your ${symbol} position is now ${stop}, and it has no take profit.${dropped}`;
+  return `The take profit on your ${symbol} position is now ${take}, and the ${name} is ${stop}.${dropped}`;
 }
 
 /** The account notice for a trailing stop an order named whose position it could not attach to: what failed, and that the order was executed without it. */
