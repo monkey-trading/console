@@ -214,8 +214,8 @@ export type Reject =
   | { kind: "batch_unsupported" }
   /** From V94, an opening whose index is not the owner's next, which is `expected`. */
   | { kind: "sub_account_index"; expected: number }
-  | { kind: "too_many_sub_accounts" } | { kind: "not_credited" } | { kind: "sub_account_refused" } | { kind: "sub_accounts_unavailable" }
-  | { kind: "below_minimum_transfer" } | { kind: "transfer_target" }
+  | { kind: "too_many_sub_accounts"; max?: number } | { kind: "not_credited" } | { kind: "sub_account_refused" } | { kind: "sub_accounts_unavailable" }
+  | { kind: "below_minimum_transfer"; minimum?: string } | { kind: "transfer_target" }
   | LevelReject
   | NotesReject;
 

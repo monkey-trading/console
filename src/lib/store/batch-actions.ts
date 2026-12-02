@@ -6,6 +6,7 @@ import { cancelAllTypedData, closeAllTypedData } from "../engine/eip712";
 import type { MarketId } from "../engine/types";
 import type { CloseTarget } from "../close-all";
 import { fixedToWire } from "../fixed";
+import { notifyFor } from "./acting";
 import { sessionSigned } from "./session-signed";
 import { domainOf } from "./signing";
 import type { ConsoleStore } from "./store";
@@ -32,7 +33,7 @@ export async function cancelAll(store: ConsoleStore): Promise<void> {
   );
   if (!out.ok) return;
   const text = describeCancelAll(out.result.events);
-  if (text !== null) store.notify("orders", text);
+  if (text !== null) notifyFor(store, out.account, "orders", text);
   await store.refresh(true);
 }
 
@@ -56,6 +57,6 @@ export async function closeAll(store: ConsoleStore, targets: readonly CloseTarge
   const noPrice = outcome.kind === "entries" && outcome.entries.some((e) => e.result === "refused" && e.reason.kind === "no_price");
   if (noPrice) await store.refresh(true);
   const text = describeCloseAll(outcome, symbolOf, (market) => store.getSnapshot().markets.find((m) => m.id === market)?.view.pricing);
-  if (text !== null) store.notify("positions", text);
+  if (text !== null) notifyFor(store, out.account, "positions", text);
   if (!noPrice) await store.refresh(true);
 }

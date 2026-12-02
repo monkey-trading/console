@@ -18,6 +18,7 @@ import type { PositionModel } from "@/lib/models";
 import { creditedGroups } from "@/lib/portfolio";
 import { HEDGED_CLOSEOUT_TIP, OTHER_POSITIONS } from "@/lib/portfolio-words";
 import { closeAll } from "@/lib/store/batch-actions";
+import { actingAddress } from "@/lib/sub-accounts";
 import { accountFeeTerms, currentParams } from "@/lib/ticket-figures";
 import { closeRequests, previewKey } from "@/lib/ticket-portfolio";
 
@@ -33,7 +34,6 @@ import { useReadOnlyNote } from "./SignGate";
 import { Term } from "./house/Panel";
 import { useConfirmWindow } from "./use-confirm-window";
 import { levelsControlIds, useLevelsEditor } from "./use-levels-editor";
-import { actingAddress } from "../lib/sub-accounts";
 import { useOrderPreviews } from "./use-order-previews";
 import { usePrefs } from "./use-prefs";
 

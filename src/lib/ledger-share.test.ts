@@ -186,6 +186,29 @@ describe("sharesOf", () => {
   });
 });
 
+describe("a wallet with sub-accounts", () => {
+  const data = held(
+    [fill("9:0", inPeriod(2, 1), usd(-3)), fill("9:1", inPeriod(2, 2), usd(10)), fill("12:0", inPeriod(5), usd(-2))],
+    [allocated("20:0", inPeriod(3), 2, monkey(40n))],
+  );
+
+  it("is told no share for any loss, since V98 counts its accounts' MONKEY together, whatever the allocation held says", () => {
+    const shares = sharesOf(data, SCHEDULE, true);
+    expect(Object.fromEntries(shares)).toEqual({ "9:0": { kind: "pooled" }, "12:0": { kind: "pooled" } });
+    expect(shares.has("9:1")).toBe(false); // a win earns nothing
+  });
+
+  it("totals no MONKEY and says the total is short of what the account earned", () => {
+    const { totals, items } = viewOf(data, SCHEDULE, true);
+    expect(totals).toMatchObject({ monkey: 0n, monkeyShort: true, realised: usd(5) });
+    expect(items.filter((i) => i.share.kind === "pooled")).toHaveLength(2);
+  });
+
+  it("gives a wallet with none the shares it always did", () => {
+    expect(sharesOf(data, SCHEDULE, false).get("9:0")).toEqual({ kind: "share", units: monkey(40n) });
+  });
+});
+
 describe("totalsOf and viewOf", () => {
   const data = held(
     [fill("9:0", inPeriod(2, 1), usd(-3), { fee: 0n }), fill("9:1", inPeriod(2, 2), usd(10), { fee: usd(1) }), fill("12:0", inPeriod(5), usd(-2))],

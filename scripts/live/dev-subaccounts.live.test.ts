@@ -3,8 +3,9 @@
  * dev node at the engine's V98 whose config records a sub-account factory. A funded wallet opens two sub-accounts at the addresses the
  * factory derives, reads the node's refusals of a wrong index and of bad transfers, and moves cash to the first. The terminal then acts
  * for it: one wallet signature authorizes this browser for it, its orders fill in it alone, and its withdrawal is refused with the
- * console's own sentence. The main account still trades with its own key. A restart under a long in the sub-account closes it out, and
- * the notice names it while the main account is in use.
+ * console's own sentence. The second sub-account trades another market after a signature of its own, and the main account trades with its
+ * own key. A restart under a long in the first sub-account closes it out alone, the notice names it while the main account is in use, and
+ * the second sub-account and the main account keep their cash and positions.
  */
 
 import { concat, encodeAbiParameters, keccak256, type Hex } from "viem";
@@ -21,6 +22,7 @@ import { SUB_ACCOUNT_WITHDRAW_NOTE } from "../../src/lib/sub-accounts";
 import { curl, marketOf, restartNode, sizeFor, SLIPPAGE_BPS, startRig, ticketFor, until, VAULT, type Rig } from "./trading-kit";
 
 const BTC = 1;
+const ETH = 2;
 /** The factory `scripts/dev-trading.sh` records, and the init-code hash its clones deploy. */
 const FACTORY = "0x00000000000000000000000000000000000000f1";
 const INIT_CODE_HASH: Hex = `0x${"5a".repeat(32)}`;
@@ -52,13 +54,13 @@ const open = async (index: number): Promise<EngineEvent> => {
 const transfer = async (from: string, to: string, amount: string): Promise<EngineEvent[]> =>
   (await client().subAccounts.transfer({ account: from, to, amount, auth: await auth(from, (t) => transferTypedData(domain(), from, to, amount, t), `transfer ${amount} USDC`) })).events;
 
-const position = () => snapshot().account?.positions.find((p) => p.market === BTC) ?? null;
-const orderFor = (qty: bigint) => ({ market: BTC, side: "buy" as const, qty, reduceOnly: false, kind: { kind: "market" as const, quoted: ticketFor(rig.store, BTC, "buy", qty).prices.price ?? 0n, slippageBps: SLIPPAGE_BPS } });
+const position = (market = BTC) => snapshot().account?.positions.find((p) => p.market === market) ?? null;
+const orderFor = (qty: bigint, market = BTC) => ({ market, side: "buy" as const, qty, reduceOnly: false, kind: { kind: "market" as const, quoted: ticketFor(rig.store, market, "buy", qty).prices.price ?? 0n, slippageBps: SLIPPAGE_BPS } });
 
-/** Waits for a live BTC-USD quote for the account in use, as a trader selects the market to trade it. */
-async function quoted(): Promise<void> {
-  rig.store.select(BTC);
-  await wait(() => { const q = snapshot().quotes[BTC]; return q !== undefined && q.unavailable === undefined; }, 60_000, "a BTC-USD quote");
+/** Waits for a live quote in `market` for the account in use, as a trader selects the market to trade it. */
+async function quoted(market = BTC): Promise<void> {
+  rig.store.select(market);
+  await wait(() => { const q = snapshot().quotes[market]; return q !== undefined && q.unavailable === undefined; }, 60_000, `a quote in market ${market}`);
 }
 
 beforeAll(async () => { rig = await startRig(); }, 90_000);
@@ -94,7 +96,9 @@ describe("sub-accounts against a dev node", () => {
     expect(await transfer(ACCOUNT, derived(0), "0.5")).toMatchObject([{ type: "transfer_rejected", reason: { kind: "below_minimum_transfer" } }]);
     expect(await transfer(ACCOUNT, derived(0), "70000")).toMatchObject([{ type: "transfer_rejected", reason: { kind: "insufficient_funds", available: "60000" } }]);
     expect((await transfer(ACCOUNT, derived(0), "20000")).map((e) => e.type)).toEqual(["funds_transferred", "funds_received"]);
+    expect((await transfer(ACCOUNT, derived(1), "10000")).map((e) => e.type)).toEqual(["funds_transferred", "funds_received"]);
     expect((await client().account(derived(0))).balance).toBe("20000");
+    expect((await client().account(derived(1))).balance).toBe("10000");
     expect((await client().account(derived(0))).sub_account_of).toEqual({ owner: ACCOUNT, index: 0 });
   });
 
@@ -124,9 +128,25 @@ describe("sub-accounts against a dev node", () => {
     expect((await client().account(ACCOUNT)).positions).toEqual({});
   });
 
+  it("acts for the second sub-account with a position of its own: one signature for it, in another market, the first's untouched", async () => {
+    chooseAccount(rig.store, derived(1));
+    await wait(() => snapshot().account?.balance === parseFixed("10000"), 30_000, "Sub-account 2's figures");
+    expect(position(BTC)).toBeNull();
+    await quoted(ETH);
+    const qty = sizeFor(marketOf(rig.store, ETH), 5_000);
+    expect(await placeOrder(rig.store, orderFor(qty, ETH))).toBe(false);
+    expect(snapshot().notices.ticket?.text).toBe("This browser is now authorized to trade on Sub-account 2. Please submit your request again.");
+    await quoted(ETH);
+    expect(await placeOrder(rig.store, orderFor(qty, ETH))).toBe(true);
+    await wait(() => position(ETH) !== null, 30_000, "Sub-account 2's position");
+    expect(Object.keys((await client().account(derived(1))).positions)).toEqual([String(ETH)]);
+    expect(Object.keys((await client().account(derived(0))).positions)).toEqual([String(BTC)]);
+    expect((await client().account(ACCOUNT)).positions).toEqual({});
+  });
+
   it("trades the main account with its own key, with no new signature", async () => {
     chooseAccount(rig.store, null);
-    await wait(() => snapshot().account?.balance === parseFixed("40000") && position() === null, 30_000, "the main account's figures");
+    await wait(() => snapshot().account?.balance === parseFixed("30000") && position() === null, 30_000, "the main account's figures");
     await quoted();
     const qty = sizeFor(marketOf(rig.store, BTC), 1_000);
     expect(await placeOrder(rig.store, orderFor(qty))).toBe(true);
@@ -140,12 +160,19 @@ describe("sub-accounts against a dev node", () => {
     await quoted();
     expect(await placeOrder(rig.store, orderFor(sizeFor(marketOf(rig.store, BTC), 300_000)))).toBe(true);
     chooseAccount(rig.store, null);
-    await wait(() => snapshot().account?.balance === parseFixed("40000"), 30_000, "the main account's figures");
+    await wait(() => snapshot().account?.balance === parseFixed("30000"), 30_000, "the main account's figures");
     const mark = marketOf(rig.store, BTC).mark ?? 0n;
     // The mock mid for BTC-USD restarts 10% lower, under which the sub-account's leveraged long is closed out.
     await restartNode({ [BTC]: mark - mark / 10n });
     await wait(() => snapshot().notices.account?.text.startsWith("In Sub-account 1: Your positions were closed out because your equity fell below the close-out level") === true, 120_000, "the close-out notice");
+    // Sub-account 1 alone: the second sub-account and the main account keep their cash and positions.
     expect(Object.keys((await client().account(derived(0))).positions)).toEqual([]);
+    const second = await client().account(derived(1));
+    expect(Object.keys(second.positions)).toEqual([String(ETH)]);
+    expect(Number(second.balance)).toBeGreaterThan(9_000);
+    const main = await client().account(ACCOUNT);
+    expect(Object.keys(main.positions)).toEqual([String(BTC)]);
+    expect(Number(main.balance)).toBeGreaterThan(29_000);
     expect(snapshot().subAccounts.acting).toBeNull();
   }, 180_000);
 });

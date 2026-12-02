@@ -38,6 +38,9 @@ export function actingAddress(state: { wallet: { address: string } | null; subAc
   return state.subAccounts.acting ?? state.wallet.address;
 }
 
+/** Whether the terminal acts for `account` now. */
+export const isActing = (state: { wallet: { address: string } | null; subAccounts: SubAccountsState }, account: string): boolean => actingAddress(state)?.toLowerCase() === account.toLowerCase();
+
 /** The name of `address` among the owner's accounts, or null when it is not one of them. */
 export function accountNameOf(state: { wallet: { address: string } | null; subAccounts: SubAccountsState }, address: string): string | null {
   if (state.wallet === null) return null;
@@ -53,14 +56,11 @@ export const actingName = (state: { wallet: { address: string } | null; subAccou
   return (acting === null ? null : accountNameOf(state, acting)) ?? MAIN_NAME;
 };
 
-/** Whether the terminal acts for a sub-account. */
-export const actsForSubAccount = (state: { subAccounts: SubAccountsState }): boolean => state.subAccounts.acting !== null;
-
 /** What replaces the Withdraw control for a sub-account (owner's wording, 2026-12-02). */
 export const SUB_ACCOUNT_WITHDRAW_NOTE = "A sub-account cannot withdraw. Transfer its cash to your main account and withdraw from there.";
 
-/** What replaces the Deposit form for a sub-account, which takes no deposit of its own. */
-export const SUB_ACCOUNT_DEPOSIT_NOTE = "A sub-account cannot receive a deposit directly. Deposit to your main account, then transfer the cash to this sub-account.";
+/** What the Deposit form says while a sub-account is in use: the console deposits to the main account only (owner, 2026-12-02). */
+export const SUB_ACCOUNT_DEPOSIT_NOTE = "Deposits are made to your main account. To fund this sub-account, transfer cash to it from your main account.";
 
 /** The sentence for a node that answered 501 to a sub-account request. */
 export const SUB_ACCOUNTS_UNAVAILABLE = "Sub-accounts are not available on this server yet.";

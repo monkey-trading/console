@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import { EngineError } from "../engine/client";
+import { fixedFromInt } from "../fixed";
+import { closeEmissionPeriods, EMISSION_PERIOD_BUDGET, recordEmissionResult } from "./emissions";
 import { subAccountAddress } from "./sub-accounts";
 import { auth, ME, funded, types } from "./test-helpers";
 import type { MockNode } from "./index";
@@ -107,7 +109,9 @@ describe("a sub-account", () => {
     const sub = subAccountAddress(ME, 0);
     await transfer(node, sub, "50000");
     expect((await node.client.eligibility(sub)).class).toBe("professional");
-    expect(node.client.state.account(sub).volume).toBe(node.client.state.account(ME).volume);
+    // One map of counted volume serves every account of the owner; each account's pending lots are its own.
+    expect(node.client.state.account(sub).volume.days).toBe(node.client.state.account(ME).volume.days);
+    expect(node.client.state.account(sub).volume.opening).not.toBe(node.client.state.account(ME).volume.opening);
     const mark = (await node.client.markets()).find((m) => m.id === 1)?.mark ?? "0";
     const filled = await node.client.placeOrder({ account: sub, client_id: 1, market: 1, side: "buy", qty: "0.1", kind: { kind: "market", quoted: mark, max_slippage_bps: 50 }, auth: { nonce: 0, expires_at: node.client.state.now + 60_000, signature: `0x${"ab".repeat(65)}` } });
     expect(types(filled.events)).toContain("fill");
@@ -130,5 +134,58 @@ describe("a sub-account's session key", () => {
     expect((await node.client.nonce(key)).next_nonce).toBe(0);
     const refused = await node.client.subAccounts.transfer({ account: sub, to: ME, amount: "10", auth: { nonce: 0, expires_at: node.client.state.now + 60_000, signature: sig } });
     expect(refused.events[0]).toMatchObject({ type: "transfer_rejected", reason: { kind: "session_key_scope" } });
+  });
+});
+
+describe("requests the node refuses before the log", () => {
+  it("spend no nonce: a sub-account's opening and a transfer to the wrong account leave the account's next nonce where it was", async () => {
+    const node = await funded(1_000);
+    await open(node, 0);
+    const sub = subAccountAddress(ME, 0);
+    await transfer(node, sub, "100");
+    const sigs = { signature: `0x${"ab".repeat(65)}`, expires_at: node.client.state.now + 60_000 };
+    const nonceOf = (account: string) => node.client.state.account(account).nextNonce;
+    const [main, held] = [nonceOf(ME), nonceOf(sub)];
+    await expect(node.client.subAccounts.open({ account: sub, index: 0, auth: { nonce: held, ...sigs } })).rejects.toMatchObject({ status: 403 });
+    await expect(node.client.subAccounts.transfer({ account: ME, to: ME, amount: "10", auth: { nonce: main, ...sigs } })).rejects.toMatchObject({ status: 400 });
+    expect([nonceOf(ME), nonceOf(sub)]).toEqual([main, held]);
+  });
+});
+
+describe("an owner that has not declared", () => {
+  it("is refused an opening in the log, naming the declaration", async () => {
+    const node = await funded(1_000);
+    const other = "0xdef0000000000000000000000000000000000002";
+    node.client.state.credited.add(other);
+    node.client.state.account(other).eligibility = null;
+    const refused = await node.client.subAccounts.open({ account: other, index: 0, auth: { nonce: 0, expires_at: node.client.state.now + 60_000, signature: `0x${"ab".repeat(65)}` } });
+    expect(refused.events[0]).toMatchObject({ type: "sub_account_rejected", reason: { kind: "access", reason: "eligibility_required" } });
+  });
+});
+
+describe("MONKEY emissions", () => {
+  const close = (node: MockNode) => {
+    node.client.state.now += 11 * 60_000;
+    return closeEmissionPeriods(node.client.state).filter((e) => e.type === "emission_allocated");
+  };
+
+  it("are the owner's: a sub-account's losses join its owner's weight and only the owner is allocated the period's share", async () => {
+    const node = await funded(1_000);
+    await open(node, 0);
+    const sub = subAccountAddress(ME, 0);
+    recordEmissionResult(node.client.state, sub, -fixedFromInt(30), 0n);
+    recordEmissionResult(node.client.state, ME, -fixedFromInt(10), 0n);
+    const allocated = close(node);
+    expect(allocated).toMatchObject([{ type: "emission_allocated", account: ME, weight: "40", amount: EMISSION_PERIOD_BUDGET.toString() }]);
+    expect(node.client.state.entitledMonkey.has(sub)).toBe(false);
+  });
+
+  it("are forfeited while any account of the owner holds negative cash", async () => {
+    const node = await funded(1_000);
+    await open(node, 0);
+    const sub = subAccountAddress(ME, 0);
+    node.client.state.account(sub).balance = -1n;
+    recordEmissionResult(node.client.state, ME, -fixedFromInt(10), 0n);
+    expect(close(node)).toEqual([]);
   });
 });

@@ -5,6 +5,7 @@ import type { HouseParams } from "../house";
 import type { Notice } from "./state";
 import { guaranteedClosedSentence } from "../guaranteed-words";
 import { levelClosedSentence, trailNotAttachedSentence } from "../level-words";
+import { MAIN_NAME } from "../sub-accounts";
 import { isMine } from "./feed";
 
 /**
@@ -14,11 +15,17 @@ import { isMine } from "./feed";
  * so it is a status; the others are failures.
  */
 export function accountNotice(message: StreamMessage, viewer: string | readonly string[] | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string, nameOf: (account: string) => string | null = () => null): Pick<Notice, "text" | "tone"> | null {
-  const found = accountNoticeOf(message, viewer, params, symbolOf);
-  if (found === null) return null;
-  // A wallet with sub-accounts hears of each one's events, so the notice names the accounts it is about: "In Sub-account 2: ...".
-  const names = [...new Set(found.accounts.flatMap((a) => nameOf(a) ?? []))];
-  return { text: names.length === 0 ? found.text : `In ${names.join(" and ")}: ${found.text}`, tone: found.tone };
+  // A wallet with sub-accounts hears of each one's events. What one account's events say never hides another's, so each account is judged alone and the notice names it: "In Sub-account 2: ...".
+  const owners = [...new Set(message.events.flatMap((e) => ("account" in e && e.account !== null && isMine(e, viewer) ? [e.account.toLowerCase()] : [])))];
+  const found = (owners.length > 1 ? owners : [undefined]).flatMap((owner) => {
+    const events = owner === undefined ? message.events : message.events.filter((e) => !("account" in e) || e.account?.toLowerCase() === owner);
+    const one = accountNoticeOf({ ...message, events }, owner ?? viewer, params, symbolOf);
+    if (one === null) return [];
+    const names = [...new Set(one.accounts.flatMap((a) => nameOf(a) ?? []))].map((name) => (name === MAIN_NAME ? "your main account" : name));
+    return [{ text: names.length === 0 ? one.text : `In ${names.join(" and ")}: ${one.text}`, tone: one.tone }];
+  });
+  if (found.length === 0) return null;
+  return { text: found.map((one) => one.text).join(" "), tone: found.some((one) => one.tone === "error") ? "error" : "info" };
 }
 
 /** The notice for `message` and the accounts of the events it is about. */

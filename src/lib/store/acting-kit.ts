@@ -14,7 +14,6 @@ import { ConsoleStore } from "./store";
 export const SIG = `0x${"ab".repeat(65)}`;
 export const MAIN = DEMO_ADDRESS.toLowerCase();
 
-/** A store over a fresh node with the browser wallet's account declared and holding $100,000, `count` sub-accounts open and the first holding `funded` dollars, the wallet connected. */
 /** A page load: a new store over `node`, sharing `storage`, with the browser wallet connected. */
 export async function open(node: ReturnType<typeof createMockNode>, storage: ReturnType<typeof memoryStorage>) {
   const start = node.client.state.now;
@@ -26,6 +25,7 @@ export async function open(node: ReturnType<typeof createMockNode>, storage: Ret
   return { node, store, storage };
 }
 
+/** A store over a fresh node with the browser wallet's account declared and holding $100,000, `count` sub-accounts open and the first holding `funded` dollars, the wallet connected. */
 export async function rig(count = 2, funded = 20_000, storage = memoryStorage()) {
   const node = createMockNode(SIM_EPOCH_MS);
   const auth = () => ({ nonce: node.client.state.account(DEMO_ADDRESS).nextNonce, expires_at: node.client.state.now + 60_000, signature: SIG });

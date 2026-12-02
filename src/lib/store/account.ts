@@ -6,7 +6,7 @@ import { UntrustedError } from "../engine/trust-errors";
 import { asSentence } from "../format";
 import { decodeAccount } from "../models";
 import { actingAddress } from "../sub-accounts";
-import { ownedFrom, settleActing } from "./acting";
+import { applyActing, ownedFrom, settleActing } from "./acting";
 import { emptyHistoryKey, NOT_CREDITED_MS, uncreditedKey, UNTIL_EVENT } from "./quiet-reads";
 import { decideSetup } from "./setup";
 import type { ConsoleStore } from "./store";
@@ -54,12 +54,15 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     const owned = ownedFrom(main?.sub_accounts);
     const settled = settleActing(store, wallet.address, owned);
     const view = settled === null ? main : await readOrNull(() => client.account(settled));
-    const account = view === null ? null : decodeAccount(view);
+    const mainAccount = main === null ? null : decodeAccount(main);
+    const account = settled === null ? mainAccount : view === null ? null : decodeAccount(view);
     const readFor = settled ?? wallet.address;
     if (account === null) quiet?.rest(uncreditedKey(readFor), NOT_CREDITED_MS, mark);
     // The wallet or the selection may have changed while the reads ran: an answer for another account is dropped.
     if (store.getSnapshot().wallet?.address !== wallet.address || actingAddress(store.getSnapshot()) !== acting) return;
-    store.patch({ subAccounts: { acting: settled, owned, read: true }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
+    // A selection restored from the browser changes the account as a choice does: what was read for the other is dropped first.
+    if (settled !== store.getSnapshot().subAccounts.acting) applyActing(store, settled);
+    store.patch({ subAccounts: { acting: settled, owned, read: true }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
     decideSetup(store, keyAtRead);
     if (withHistory || (store.getSnapshot().history.length === 0 && quiet?.resting(emptyHistory) !== true)) {
       const read = await client.history(readFor, { limit: 100 }).catch((error: unknown) => {

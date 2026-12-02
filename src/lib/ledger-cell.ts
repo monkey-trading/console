@@ -10,6 +10,8 @@ import type { LedgerState } from "./store/ledger";
 
 /** Why a closed period can allocate an account nothing, for the "0" a losing row then shows. */
 export const NO_ALLOCATION = "You earned no MONKEY in this reward period. This happens when a loss was written off, when an earlier write-off is still being repaid, or when your balance was negative at the end of the period.";
+/** Why a loss shows no MONKEY of its own once the wallet has sub-accounts. */
+export const POOLED = "Your MONKEY is counted across all your accounts together, so it is not shown for each loss. The MONKEY page shows what you have earned.";
 export const ACCRUES = "The MONKEY earned by this loss. In each ten-minute reward period, a fixed amount of MONKEY is distributed among the traders who realised a loss in that period, in proportion to the size of their losses. Your MONKEY accumulates until you claim it.";
 /** What the column's other words mean, shown under the ledger. */
 export const COLUMN_NOTE = "Each realised loss earns a share of the MONKEY distributed in its ten-minute reward period, and your MONKEY accumulates until you claim it. Pending means the period has not yet ended, and 0 means the loss earned nothing, for example because it was written off.";
@@ -27,6 +29,7 @@ export function monkeyCell(share: Share, scheduleStatus: LedgerState["scheduleSt
     case "pending": return { text: "Pending", title: "This reward period has not yet ended. Your MONKEY for the period will be determined when it ends." };
     case "loading": return { text: "Loading", title: "This reward period's figures are still loading." };
     case "zero": return { text: "0", title: NO_ALLOCATION };
+    case "pooled": return { text: "—", title: POOLED };
     case "unknown": return { text: "—", title: scheduleNotice(scheduleStatus) ?? "The reward period for this loss is not known." };
     default: return never(share);
   }

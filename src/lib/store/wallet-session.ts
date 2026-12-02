@@ -12,7 +12,7 @@ import type { Wallet } from "../engine/wallet";
 import { clearChoice, clearChoiceIf, type WalletChoice } from "../engine/wallet-persist";
 import { asSentence } from "../format";
 import { errorText } from "./signing";
-import { forgetSubKeys } from "./acting";
+import { forgetAccounts } from "./acting";
 import { installKey, keyScope, liveSessionKey, revokeSession } from "./session";
 import { revokeClears } from "../setup-steps";
 import { NO_SUB_ACCOUNTS } from "../sub-accounts";
@@ -20,7 +20,7 @@ import { NO_SETUP, NO_USDC } from "./state";
 import type { ConsoleStore } from "./store";
 
 /** The state a wallet change clears: everything read or streamed for the account before. */
-export const NO_ACCOUNT = { account: null, subAccounts: NO_SUB_ACCOUNTS, eligibility: null, queue: [], history: [], historyBegins: null, quotes: {}, quoteError: null, quoted: [], authorizations: [], approvals: [], approvalsNext: null, approvalsBegins: null, payoutsRead: null, payoutChecks: {}, payoutsProblem: null, paid: [], unpaid: [], entitlement: null, emissionsVault: null };
+export const NO_ACCOUNT = { account: null, mainAccount: null, subAccounts: NO_SUB_ACCOUNTS, eligibility: null, queue: [], history: [], historyBegins: null, quotes: {}, quoteError: null, quoted: [], authorizations: [], approvals: [], approvalsNext: null, approvalsBegins: null, payoutsRead: null, payoutChecks: {}, payoutsProblem: null, paid: [], unpaid: [], entitlement: null, emissionsVault: null };
 
 /** The rest a change of connection clears: its key's expiry and refusal, its setup, its wallet's USDC, and a wallet request the old wallet may never answer, so the next connection's buttons are not stuck behind it. */
 export const NO_SESSION = { sessionExpiresAt: 0, sessionRefusal: null, setup: NO_SETUP, walletUsdc: NO_USDC, busy: false, prompt: null, promptAt: null };
@@ -48,7 +48,7 @@ export function disconnectWallet(store: ConsoleStore): void {
   if (store.deps.persistence !== undefined && store.getSnapshot().wallet?.readOnly !== true) {
     clearChoice(store.deps.persistence);
     if (wallet !== null) removeSessionKey(store.deps.persistence, keyScope(store, wallet));
-    forgetSubKeys(store, wallet, true);
+    if (wallet !== null) forgetAccounts(store, wallet);
   }
   dropWallet(store);
 }

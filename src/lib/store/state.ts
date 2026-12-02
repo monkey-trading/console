@@ -141,6 +141,8 @@ export interface ConsoleState {
   eligibility: Eligibility;
   /** The account the terminal acts for, the selected sub-account's or the wallet's own. */
   account: AccountModel | null;
+  /** The wallet's own account whichever account is in use: what Funding shows, and what the vault's exit is judged by. */
+  mainAccount: AccountModel | null;
   /** The wallet's accounts and which one the terminal acts for. */
   subAccounts: SubAccountsState;
   queue: QueuedWithdrawal[];
@@ -258,6 +260,7 @@ export function initialState(markets: MarketView[], house: HouseView, startMs: n
     walletChain: null,
     eligibility: null,
     account: null,
+    mainAccount: null,
     subAccounts: NO_SUB_ACCOUNTS,
     queue: [],
     accountRead: false,

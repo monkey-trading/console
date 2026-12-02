@@ -7,13 +7,13 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { formatUsd } from "@/lib/fixed";
 import { formatMonkeyFigure } from "@/lib/format";
 import { allocationsShort, atBound, completeFrom, rowsRemain } from "@/lib/ledger";
-import { ACCRUES, COLUMN_NOTE, ledgerHeader, startNote } from "@/lib/ledger-cell";
+import { ACCRUES, COLUMN_NOTE, ledgerHeader, POOLED, startNote } from "@/lib/ledger-cell";
 import { viewOf } from "@/lib/ledger-share";
+import { actingAddress } from "@/lib/sub-accounts";
 import { emptySince } from "@/lib/store/history-begins";
 import type { ConsoleStore } from "@/lib/store/store";
 
 import { useSession } from "./ConsoleProvider";
-import { actingAddress } from "../lib/sub-accounts";
 import { keepFocus } from "./keep-focus";
 import { PnlLedgerCard } from "./PnlLedgerCard";
 import { PnlLedgerTableRow } from "./PnlLedgerTableRow";
@@ -40,7 +40,9 @@ export function PnlLedger() {
     return [Number(id), { symbol, places: Number(places) }] as const;
   })), [markets]);
   const { begins } = ledger;
-  const view = useMemo(() => viewOf(ledger.data, ledger.schedule), [ledger.data, ledger.schedule]);
+  // From V98 a wallet's accounts share one MONKEY result, so a wallet with sub-accounts is told no share for each loss.
+  const pooled = useSyncExternalStore(subscribe, () => store.getSnapshot().subAccounts.owned.length > 0, () => false);
+  const view = useMemo(() => viewOf(ledger.data, ledger.schedule, pooled), [ledger.data, ledger.schedule, pooled]);
 
   if (address === "") return <p className="px-4 py-6 text-caption text-fg-3">Connect a wallet to view your realised profit and loss.</p>;
   const { items, totals } = view;
@@ -58,7 +60,7 @@ export function PnlLedger() {
       <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-line px-4 py-3 text-caption">
         <div><p className={STAT}>Realised P&amp;L</p><p className={totals.realised < 0n ? "text-ember" : "text-glow"}>{blank ? "—" : formatUsd(totals.realised)}</p></div>
         <div><p className={STAT}>Profit fees</p><p className="text-fg-2">{blank ? "—" : formatUsd(totals.fees)}</p></div>
-        <div><p className={STAT} title={ACCRUES}>MONKEY</p><p className="text-fg-2">{blank ? "—" : formatMonkeyFigure(totals.monkey)}</p></div>
+        <div><p className={STAT} title={pooled ? POOLED : ACCRUES}>MONKEY</p><p className="text-fg-2">{blank || pooled ? "—" : formatMonkeyFigure(totals.monkey)}</p></div>
         <p role="status" className={`basis-full text-label ${ledger.error !== null ? "text-ember" : "text-fg-3"}`}>{status}</p>
       </div>
       {items.length === 0 ? (

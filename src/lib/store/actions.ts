@@ -25,6 +25,7 @@ import { noteDeposit } from "./setup";
 import { readWalletUsdc } from "./wallet-usdc";
 import { followWallet } from "./wallet-follow";
 import { SUB_ACCOUNT_WITHDRAW_NOTE } from "../sub-accounts";
+import { notifyFor } from "./acting";
 import { adoptStoredKey, KEY_EXPIRED, NO_ACCOUNT, NO_SESSION, release, sessionEnded } from "./wallet-session";
 
 export { REQUEST_TTL_MS, STATEMENTS };
@@ -240,11 +241,11 @@ export async function placeOrder(store: ConsoleStore, params: OrderParams, surfa
   // A trailing stop's refusal names its first stop, a price the trader never typed, so it is worded as a distance.
   const trail = params.levels?.trailBps ?? null;
   const trailClose = refused?.kind === "level_too_close" && trail !== null && fixedFromWire(refused.level) !== params.levels?.takeProfit ? describeTrailTooClose(refused, trail) : null;
-  if (refused !== null && refused.kind !== "no_price") store.notify(surface, trailClose ?? (refused.kind === "insufficient_margin" && params.levels?.guaranteed === true ? describeGuaranteeMargin(refused, true) : describeReject(refused)));
-  else if (refused === null && !filled && cancelled) store.notify(surface, "Your order could not be filled, so it has been cancelled.");
+  if (refused !== null && refused.kind !== "no_price") notifyFor(store, out.account, surface, trailClose ?? (refused.kind === "insufficient_margin" && params.levels?.guaranteed === true ? describeGuaranteeMargin(refused, true) : describeReject(refused)));
+  else if (refused === null && !filled && cancelled) notifyFor(store, out.account, surface, "Your order could not be filled, so it has been cancelled.");
   await store.refresh(true);
   // A refusal for want of a price names why from the market's pricing the read above brought.
-  if (refused?.kind === "no_price") store.notify(surface, noPriceRefusal(store.getSnapshot().markets.find((m) => m.id === market.id)?.view.pricing));
+  if (refused?.kind === "no_price") notifyFor(store, out.account, surface, noPriceRefusal(store.getSnapshot().markets.find((m) => m.id === market.id)?.view.pricing));
   return rejected === undefined && (filled || !cancelled);
 }
 
@@ -254,7 +255,7 @@ export async function cancelOrder(store: ConsoleStore, orderId: number): Promise
   );
   if (!out.ok) return;
   const refused = out.result.events.find((e) => e.type === "order_rejected");
-  if (refused && refused.type === "order_rejected") store.notify("orders", describeReject(refused.reason));
+  if (refused && refused.type === "order_rejected") notifyFor(store, out.account, "orders", describeReject(refused.reason));
   await store.refresh(true);
 }
 

@@ -19,6 +19,19 @@ describe("order-limit and rate refusals", () => {
   });
 });
 
+describe("the events of sub-accounts", () => {
+  const symbolOf = (id: number) => `market ${id}`;
+  const A = "0x0000000000000000000000000000000000000011";
+
+  it("tells an opening by its sub-account's name and a transfer by what moved, and leaves the refusals to the control that asked", () => {
+    expect(describeEvent({ type: "sub_account_opened", account: A, sub_account: A, index: 2 }, symbolOf)).toBe("Sub-account 3 opened");
+    expect(describeEvent({ type: "funds_transferred", account: A, to: A, amount: "1250.5" }, symbolOf)).toBe("Cash transferred to another of your accounts: $1,250.50");
+    expect(describeEvent({ type: "funds_received", account: A, from: A, amount: "1250.5" }, symbolOf)).toBe("Cash received from another of your accounts: $1,250.50");
+    expect(describeEvent({ type: "sub_account_rejected", account: A, index: 0, reason: { kind: "too_many_sub_accounts" } }, symbolOf)).toBeNull();
+    expect(describeEvent({ type: "transfer_rejected", account: A, to: A, amount: "1", reason: { kind: "transfer_target" } }, symbolOf)).toBeNull();
+  });
+});
+
 describe("screening refusals", () => {
   const UNCHECKED = "Your eligibility could not be confirmed at the moment, so the request was not accepted. Please try again in a few moments.";
 

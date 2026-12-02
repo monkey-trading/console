@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ConsoleState } from "@/lib/store/state";
 import { SUB_ACCOUNT_DEPOSIT_NOTE, SUB_ACCOUNT_WITHDRAW_NOTE } from "@/lib/sub-accounts";
 
+import { AccountSummary } from "./AccountSummary";
 import { AccountSwitcher } from "./AccountSwitcher";
 import { ConsoleProvider, useSession } from "./ConsoleProvider";
 import { MoveMoney } from "./MoveMoney";
@@ -52,11 +53,21 @@ describe("the account switcher", () => {
 });
 
 describe("funding while a sub-account is in use", () => {
-  it("replaces the Withdraw control with the owner's sentence and the Deposit form with its own", () => {
-    const html = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(SUB) }, MoveMoney);
+  it("replaces the Withdraw control with the owner's sentence, and keeps the Deposit form, which deposits to the main account, under a sentence that says so", () => {
+    const html = render({ wallet: WALLET, protocolVersion: 98, accountRead: true, subAccounts: subAccounts(SUB) }, MoveMoney);
     expect(html).toContain(SUB_ACCOUNT_WITHDRAW_NOTE);
     expect(html).toContain(SUB_ACCOUNT_DEPOSIT_NOTE);
+    expect(SUB_ACCOUNT_DEPOSIT_NOTE).toBe("Deposits are made to your main account. To fund this sub-account, transfer cash to it from your main account.");
+    expect(html).toContain("Deposit USDC");
     expect(html).not.toContain("Request withdrawal");
+  });
+
+  it("shows the main account's figures on Funding while a sub-account is in use, under its name", () => {
+    const main = { balance: 5_000_000_000_000n, unfinalised: 0n, equity: 5_000_000_000_000n, margin: 0n, positions: [], orders: [] };
+    const html = render({ wallet: WALLET, protocolVersion: 98, accountRead: true, subAccounts: subAccounts(SUB), mainAccount: main, account: { ...main, equity: 123_000_000_000n } }, AccountSummary);
+    expect(html).toContain("$5,000.00");
+    expect(html).not.toContain("$123.00");
+    expect(html).toContain("Main account");
   });
 
   it("keeps both forms for the main account", () => {

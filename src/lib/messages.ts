@@ -1,6 +1,5 @@
 /** Plain-language text for what the engine refused or did. */
 
-import { describeSubAccountReject } from "./sub-account-words";
 import type { TierRateLimit } from "./engine/client";
 import { MAX_SESSION_KEYS_PER_ACCOUNT } from "./engine/session-key-limits";
 import type { AccessReject } from "./engine/access-types";
@@ -10,6 +9,7 @@ import { absFixed, fixedFromWire, formatFixedPlaces, formatUsd } from "./fixed";
 import { formatMonkey, formatRate } from "./format";
 import { describeLevelEvent, describeLevelReject } from "./level-words";
 import { formatDue } from "./notes-view";
+import { describeSubAccountReject } from "./sub-account-words";
 import { describeNotesRefusal, describeSubscriptionFunds } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
 import { noPriceRefusal } from "./unpriced";

@@ -5,10 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { settle } from "../engine/test-kit";
 import { memoryStorage } from "../engine/wallet-kit";
 import { fixedFromInt } from "../fixed";
-import { actingAddress, SUB_ACCOUNT_WITHDRAW_NOTE } from "../sub-accounts";
+import { actingAddress, NO_SUB_ACCOUNTS, SUB_ACCOUNT_WITHDRAW_NOTE } from "../sub-accounts";
 import { DEMO_ADDRESS } from "../mock/demo";
-import { SIG, MAIN, buy, rig, sub, walletOf } from "./acting-kit";
-import { cancelOrder, withdraw } from "./actions";
+import { SIG, MAIN, buy, open, rig, sub, walletOf } from "./acting-kit";
+import { loadAccount } from "./account";
+import { cancelOrder, disconnectWallet, withdraw } from "./actions";
 import { chooseAccount } from "./acting";
 
 describe("the wallet's accounts", () => {
@@ -153,10 +154,65 @@ describe("the remembered selection", () => {
   it("ignores a stored value that is not an address", async () => {
     const storage = memoryStorage();
     const first = await rig(2, 20_000, storage);
-    const name = [...storage.held.keys()].find((k) => k.startsWith("monkeytrading.account.")) ?? `monkeytrading.account.x`;
-    void first;
-    storage.held.set(name, "not an address");
+    chooseAccount(first.store, sub(1));
+    const names = [...storage.held.keys()].filter((k) => k.startsWith("monkeytrading.account."));
+    expect(names).toHaveLength(1);
+    // The entry the store reads, overwritten with something that is not an address.
+    storage.held.set(names[0] ?? "", "not an address");
     const again = await rig(2, 20_000, storage);
     expect(again.store.getSnapshot().subAccounts.acting).toBeNull();
+  });
+
+  it("is forgotten when the user disconnects, and a reconnect starts in the main account", async () => {
+    const storage = memoryStorage();
+    const first = await rig(2, 20_000, storage);
+    chooseAccount(first.store, sub(1));
+    expect([...storage.held.keys()].some((k) => k.startsWith("monkeytrading.account."))).toBe(true);
+    disconnectWallet(first.store);
+    await settle();
+    expect([...storage.held.keys()].filter((k) => k.startsWith("monkeytrading.account."))).toEqual([]);
+    const again = await open(first.node, storage);
+    expect(again.store.getSnapshot().subAccounts.acting).toBeNull();
+  });
+
+  it("is kept when a node move starts a new page's store: the accounts are the same ones", async () => {
+    const first = await rig();
+    chooseAccount(first.store, sub(1));
+    const again = await open(first.node, first.storage);
+    expect(again.store.getSnapshot().subAccounts.acting).toBe(sub(1));
+  });
+});
+
+describe("a restored selection", () => {
+  it("drops what was held for the main account before it takes the sub-account's place: quotes, activity and the not-read mark", async () => {
+    const storage = memoryStorage();
+    const first = await rig(2, 20_000, storage);
+    chooseAccount(first.store, sub(0));
+    // A page load whose first read has not run: what the main account held is still in the state.
+    const { store } = await open(first.node, storage);
+    store.patch({ subAccounts: NO_SUB_ACCOUNTS, quotes: { 1: { account: MAIN, market: 1 } as never }, feed: [{ id: 1, ts: 0, text: "a fill", account: MAIN }], accountRead: true });
+    await loadAccount(store, true);
+    const state = store.getSnapshot();
+    expect(state.subAccounts.acting).toBe(sub(0));
+    expect(state.quotes).toEqual({});
+    expect(state.feed.filter((line) => line.account === MAIN)).toEqual([]);
+    expect(state.mainAccount?.balance).toBe(fixedFromInt(80_000));
+    expect(state.account?.balance).toBe(fixedFromInt(20_000));
+  });
+
+  it("marks the account as not read while a choice's read is on its way, so no screen takes it for an empty one", async () => {
+    const { store } = await rig();
+    chooseAccount(store, sub(0));
+    expect(store.getSnapshot()).toMatchObject({ account: null, accountRead: false });
+    await settle();
+    expect(store.getSnapshot().accountRead).toBe(true);
+  });
+
+  it("keeps the main account's figures for Funding while a sub-account is in use", async () => {
+    const { store } = await rig();
+    chooseAccount(store, sub(0));
+    await settle();
+    expect(store.getSnapshot().account?.balance).toBe(fixedFromInt(20_000));
+    expect(store.getSnapshot().mainAccount?.balance).toBe(fixedFromInt(80_000));
   });
 });

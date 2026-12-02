@@ -2,11 +2,13 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+import { fixedFromInt } from "../fixed";
+import { sessionKeySigner } from "../engine/session-key-class";
 import { sessionKeyName } from "../engine/session-key-store";
 import { settle } from "../engine/test-kit";
 import { buy, open, rig, sub, walletOf } from "./acting-kit";
 import { chooseAccount } from "./acting";
-import { disconnectWallet } from "./actions";
+import { disconnectWallet, placeOrder } from "./actions";
 import { keyScope } from "./session";
 
 /** The rig acting for the first sub-account with its key registered, so the next request signs with it. */
@@ -76,12 +78,72 @@ describe("a sub-account's key", () => {
     expect(node.client.state.sessionKeys.get(sub(0))?.size).toBe(1);
   });
 
+  it("ends the key of the account the request was for when the refusal comes after a switch, and says nothing on the other account's screen", async () => {
+    const { node, store, storage } = await authorized();
+    const name = sessionKeyName(keyScope(store, walletOf(store), sub(0)));
+    for (const key of node.client.state.sessionKeys.get(sub(0))?.values() ?? []) key.revoked = true;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const real = node.client.placeOrder.bind(node.client);
+    node.client.placeOrder = async (request) => { await held; return real(request); };
+    const sent = buy(store);
+    await settle();
+    chooseAccount(store, null); // the trader moves to the main account while the order is out
+    await settle();
+    release();
+    expect(await sent).toBe(false);
+    expect(store.subKeys.accounts()).toEqual([]);
+    expect(storage.held.has(name)).toBe(false);
+    expect(store.getSnapshot().notices.ticket).toBeUndefined();
+    expect(store.sessionKey).not.toBeNull();
+  });
+
+  it("says nothing of an order the node refuses on the screen of another account the trader has switched to", async () => {
+    const { node, store } = await authorized();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const real = node.client.placeOrder.bind(node.client);
+    node.client.placeOrder = async (request) => { await held; return real(request); };
+    const mark = store.getSnapshot().markets.find((m) => m.id === 1)?.mark ?? 0n;
+    // Far more than the sub-account's cash holds up: the node refuses it for margin.
+    const sent = placeOrder(store, { market: 1, side: "buy", qty: fixedFromInt(100), reduceOnly: false, kind: { kind: "market", quoted: mark, slippageBps: 50 } });
+    await settle();
+    chooseAccount(store, null);
+    await settle();
+    release();
+    expect(await sent).toBe(false);
+    expect(store.getSnapshot().notices.ticket).toBeUndefined();
+  });
+
+  it("leaves a newer key another tab stored when a refusal of the old one arrives", async () => {
+    const { node, store, storage } = await authorized();
+    const wallet = walletOf(store);
+    const name = sessionKeyName(keyScope(store, wallet, sub(0)));
+    for (const key of node.client.state.sessionKeys.get(sub(0))?.values() ?? []) key.revoked = true;
+    const newer = sessionKeySigner().generate();
+    storage.held.set(name, JSON.stringify({ privateKey: newer.exportPrivateKey(), address: newer.address, account: sub(0), chainId: 31337, vault: store.deps.client.deployment.vault.toLowerCase(), expiresAt: Date.now() + 3_600_000 }));
+    await buy(store);
+    expect(storage.held.has(name)).toBe(true);
+  });
+
   it("is forgotten when a stream message revokes it", async () => {
     const { node, store } = await authorized();
     const key = [...(node.client.state.sessionKeys.get(sub(0))?.keys() ?? [])][0] ?? "";
     node.client.state.emit({ type: "revoke_session_key" }, [{ type: "session_key_revoked", account: sub(0), session_key: key }]);
     await settle();
     expect(store.subKeys.accounts()).toEqual([]);
+  });
+
+  it("is forgotten on Disconnect even when this page load never took it up", async () => {
+    const first = await authorized();
+    chooseAccount(first.store, null); // the key stays stored, and the next page load starts in the main account
+    const { store, storage } = await open(first.node, first.storage);
+    const name = sessionKeyName(keyScope(store, walletOf(store), sub(0)));
+    expect(storage.held.has(name)).toBe(true);
+    expect(store.subKeys.accounts()).toEqual([]);
+    disconnectWallet(store);
+    await settle();
+    expect(storage.held.has(name)).toBe(false);
   });
 
   it("is forgotten with the connection, in memory and in storage", async () => {

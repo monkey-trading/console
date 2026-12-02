@@ -9,6 +9,7 @@ import { describeGuaranteeMargin } from "../guaranteed-words";
 import { describeLevelSlotReject, describeNamedLevels, describeTrailTooClose } from "../level-words";
 import { levelsWire, type Levels } from "../levels";
 import { describeReject } from "../messages";
+import { isActing } from "../sub-accounts";
 import { sessionSigned } from "./session-signed";
 import { domainOf } from "./signing";
 import type { NoticeSurface } from "./state";
@@ -52,7 +53,8 @@ export async function setPositionLevels(store: ConsoleStore, market: MarketId, l
     const { reason } = refused;
     const field = reason.kind === "level_too_close" ? refusedField(levels, reason.level) : undefined;
     const text = reason.kind === "tier_order_limit" || reason.kind === "too_many_orders" ? describeLevelSlotReject(reason) : reason.kind === "level_too_close" && field === "stop_loss" && levels.trailBps !== null ? describeTrailTooClose(reason, levels.trailBps) : reason.kind === "insufficient_margin" && levels.guaranteed ? describeGuaranteeMargin(reason, false) : describeReject(reason);
-    store.notify(surface, text, "error", reason.kind === "level_too_close" ? field : reason.kind === "trail_out_of_range" || reason.kind === "guaranteed_stop_too_close" ? "stop_loss" : undefined);
+    // Said only while its account is still the one in use.
+    if (sentFor !== null && isActing(store.getSnapshot(), sentFor)) store.notify(surface, text, "error", reason.kind === "level_too_close" ? field : reason.kind === "trail_out_of_range" || reason.kind === "guaranteed_stop_too_close" ? "stop_loss" : undefined);
   }
   await store.refresh(true);
   return refused === undefined;

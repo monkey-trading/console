@@ -13,6 +13,8 @@ import { allocationsHeldFrom, rowsHeldFrom, type LedgerData, type LedgerRow } fr
 export type Share =
   /** A win: it earns nothing. */
   | { kind: "none" }
+  /** From V98 the wallet's accounts share one result for each period and the allocation is the wallet's, so no loss of one account has a share of its own to show. */
+  | { kind: "pooled" }
   /** The node reported no schedule, so the row's period is unknown. */
   | { kind: "unknown" }
   /** The row's period is still open. */
@@ -40,11 +42,15 @@ export function splitExactly(amount: bigint, losses: readonly bigint[]): bigint[
 }
 
 /** Each losing row's share by cursor; wins are absent. */
-export function sharesOf(data: LedgerData, schedule: EmissionSchedule | null): ReadonlyMap<string, Share> {
+export function sharesOf(data: LedgerData, schedule: EmissionSchedule | null, pooled = false): ReadonlyMap<string, Share> {
   const shares = new Map<string, Share>();
   const byPeriod = new Map<number, LedgerRow[]>();
   for (const row of data.rows) {
     if (row.realised >= 0n) continue;
+    if (pooled) {
+      shares.set(row.cursor, { kind: "pooled" });
+      continue;
+    }
     if (schedule === null) {
       shares.set(row.cursor, { kind: "unknown" });
       continue;
@@ -54,7 +60,7 @@ export function sharesOf(data: LedgerData, schedule: EmissionSchedule | null): R
     if (held) held.push(row);
     else byPeriod.set(period, [row]);
   }
-  if (schedule === null) return shares;
+  if (schedule === null || pooled) return shares;
   const rowsFrom = rowsHeldFrom(data);
   const allocationsFrom = allocationsHeldFrom(data);
   const allocated = new Map(data.allocations.map((a) => [a.period, a.amount]));
@@ -94,7 +100,7 @@ export function totalsOf(rows: readonly LedgerRow[], shares: ReadonlyMap<string,
     totals.fees += row.fee;
     const share = shares.get(row.cursor);
     if (share?.kind === "share") totals.monkey += share.units;
-    else if (share?.kind === "pending" || share?.kind === "loading" || share?.kind === "unknown") totals.monkeyShort = true;
+    else if (share?.kind === "pending" || share?.kind === "loading" || share?.kind === "unknown" || share?.kind === "pooled") totals.monkeyShort = true;
   }
   return totals;
 }
@@ -110,8 +116,8 @@ export interface LedgerView {
   totals: LedgerTotals;
 }
 
-/** Every held row with its share and the totals over them; computed when the held data or schedule changes, not per price patch. */
-export function viewOf(data: LedgerData, schedule: EmissionSchedule | null): LedgerView {
-  const shares = sharesOf(data, schedule);
+/** Every held row with its share and the totals over them; computed when the held data or schedule changes, not per price patch. `pooled` is a wallet with sub-accounts, whose MONKEY is counted across them all. */
+export function viewOf(data: LedgerData, schedule: EmissionSchedule | null, pooled = false): LedgerView {
+  const shares = sharesOf(data, schedule, pooled);
   return { items: data.rows.map((row) => ({ row, share: shares.get(row.cursor) ?? { kind: "none" } })), totals: totalsOf(data.rows, shares) };
 }

@@ -50,7 +50,8 @@
 # records a sub-account factory (mock custody reads none from a chain): the wallet opens two sub-accounts at the addresses the factory
 # derives, the node's refusals of a wrong index and of a bad transfer are read, cash moves to the first, and the terminal switches to it,
 # where one wallet signature authorizes this browser for it, its orders fill in it alone, a withdrawal is refused with the console's sentence,
-# the main account still trades with its own key, and a close-out of the sub-account is noticed while the main account is in use, naming it.
+# the second sub-account trades another market after a signature of its own, the main account trades with its own key, and a close-out of the
+# first sub-account is noticed while the main account is in use, naming it, the second and the main account keeping their cash and positions.
 #
 # Needs Node, curl, python3 (3.11 or later), and either ENGINE_BIN (a built `engine` binary with
 # the access_source example built beside it) with ENGINE_DIR (the engine checkout holding
@@ -227,7 +228,7 @@ if ! ENGINE_NODE_URL="$api" ENGINE_BIN="$engine_bin" NODE_CONFIG="$node_config" 
   exit 1
 fi
 if [[ "$scenario" == subaccounts ]]; then
-  echo "PASS: two sub-accounts opened at the addresses the factory derives, a wrong index and bad transfers refused, cash moved to the first, the terminal acting for it after one wallet signature, its orders filled in it alone, a withdrawal refused, the main account trading with its own key, and a close-out of the sub-account noticed by name"
+  echo "PASS: two sub-accounts opened at the addresses the factory derives, a wrong index and bad transfers refused, cash moved to the first, the terminal acting for it after one wallet signature, its orders filled in it alone, a withdrawal refused, the second sub-account trading another market after a signature of its own, the main account trading with its own key, and a close-out of the first sub-account noticed by name with the others untouched"
   exit 0
 fi
 if [[ "$scenario" == notes ]]; then

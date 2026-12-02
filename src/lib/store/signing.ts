@@ -19,7 +19,7 @@ export const REQUEST_TTL_MS = 120_000;
 export const DISCONNECTED = new Error("Your wallet disconnected before the request could be sent.");
 
 /** A refusal shown to the user, never thrown past an action. */
-export type Outcome = { ok: true; result: ActionResult } | { ok: false };
+export type Outcome = { ok: true; result: ActionResult; /** The account the request was for. */ account: string } | { ok: false };
 
 /** The connected wallet when the console may use it now; otherwise says why on `surface`, the control the user pressed, and returns null. */
 export function usableWallet(store: ConsoleStore, action: string, surface: NoticeSurface): Wallet | null {
@@ -110,11 +110,11 @@ export async function signed(
       return send({ nonce, expires_at: expiresAt, signature }, wallet, account);
     };
     try {
-      return { ok: true, result: await attempt(next_nonce) };
+      return { ok: true, result: await attempt(next_nonce), account };
     } catch (error) {
       if (!(error instanceof EngineError) || error.reject?.kind !== "invalid_nonce") throw error;
       if (onNonceTaken === "report") throw new EngineError(error.status, "Another request from your account was processed first, so this request was not accepted. If you sent the same request twice, it may already have been executed, so check your positions, orders, withdrawals and history before you try again.");
-      return { ok: true, result: await attempt(error.reject.expected) };
+      return { ok: true, result: await attempt(error.reject.expected), account };
     }
   } catch (error) {
     const left = wentOut(sent, error);

@@ -132,6 +132,15 @@ export function nodeWait(attestation: AttestationStatus, stream: FeedStatus): "r
   return stream === "connecting" && attestation.kind !== "unverified" && attestation.kind !== "clock" ? "wait" : { away: blocked };
 }
 
+/**
+ * The state the vault's exit is judged by: the wallet's own account, whichever account the terminal acts for. A sub-account's
+ * history is not the wallet's, so while one is in use the history reads as not yet arrived and nothing is decided from it:
+ * an account that holds something is still read, and one that holds nothing waits for the main account to be in use.
+ */
+export function ownerView(state: ConsoleState): ConsoleState {
+  return state.subAccounts.acting === null ? state : { ...state, account: state.mainAccount, history: [], accountHistory: "waiting" };
+}
+
 /** Whether what the page has read says the account holds something now: a balance, a position, senior notes or a queued withdrawal. A balance under one USDC base unit does not count: it can be neither withdrawn nor claimed, as `accountClaim` floors it, and a full withdrawal leaves one. */
 export function holdsNow(state: Pick<ConsoleState, "account" | "queue">): boolean {
   const { account } = state;

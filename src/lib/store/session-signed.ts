@@ -80,11 +80,11 @@ export async function sessionSigned(
       const result = await attempt(next_nonce);
       // Two tabs can pass the node's admission on one nonce: the loser's refusal is then in the log.
       const expected = onNonceTaken === "sign-again" ? nonceLostInLog(result) : null;
-      return { ok: true, result: expected === null ? result : await attempt(expected) };
+      return { ok: true, result: expected === null ? result : await attempt(expected), account };
     } catch (error) {
       if (!(error instanceof EngineError) || error.reject?.kind !== "invalid_nonce") throw error;
       // As `signed`: a cancel is re-signed with the nonce the node names; an order is reported, since a copy may have run.
-      if (onNonceTaken === "sign-again") return { ok: true, result: await attempt(error.reject.expected) };
+      if (onNonceTaken === "sign-again") return { ok: true, result: await attempt(error.reject.expected), account };
       throw new EngineError(error.status, "Another request from your account was processed first, so this request was not accepted. If you sent the same request twice, it may already have been executed, so check your positions, orders, withdrawals and history before you try again.");
     }
   } catch (error) {
@@ -92,8 +92,10 @@ export async function sessionSigned(
     if (error === DISCONNECTED || (!left && store.liveWallet !== wallet)) return { ok: false }; // the connection ended mid-action: nothing to report
     if (keyDied(error)) {
       // Only the key that signed has died. The connection may have ended, or another tab's newer key been adopted, while the answer came.
-      if (store.liveWallet === wallet && store.getSnapshot().subAccounts.acting !== null && store.subKeys.addressOf(account) === key.address.toLowerCase()) subKeyEnded(store, account, surface);
-      else if (store.liveWallet === wallet && store.getSnapshot().subAccounts.acting === null && store.sessionKey?.address === key.address) sessionEnded(store, KEY_REFUSED);
+      // Which key it was is the account the request was for, not the account in use now: the trader may have switched while the answer came.
+      const forSub = account.toLowerCase() !== wallet.address.toLowerCase();
+      if (store.liveWallet === wallet && forSub && store.subKeys.addressOf(account) === key.address.toLowerCase()) subKeyEnded(store, account, surface, key.address);
+      else if (store.liveWallet === wallet && !forSub && store.sessionKey?.address === key.address) sessionEnded(store, KEY_REFUSED);
       else if (store.liveWallet === wallet) store.notify(surface, "This browser's trading session changed while your request was being sent, so the request was not accepted. Please try again.");
       return { ok: false };
     }
