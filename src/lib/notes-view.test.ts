@@ -102,8 +102,8 @@ describe("describeWaiting", () => {
   });
 
   it("names a change of the tier boosts", () => {
-    expect(describeWaiting(TERMS, { terms: { ...TERMS, tier_boosts_bps: [0, 500] }, applies_at: 0 })[1]).toBe("The boosts that volume tiers add to the coupon change from Tier 0: +0.00%, Tier 1: +10.00%, Tier 2: +25.00% to Tier 0: +0.00%, Tier 1: +5.00%.");
-    expect(describeWaiting({ ...TERMS, tier_boosts_bps: [] }, { terms: { ...TERMS, tier_boosts_bps: [100] }, applies_at: 0 })[1]).toBe("The boosts that volume tiers add to the coupon change from none to Tier 0: +1.00%.");
+    expect(describeWaiting(TERMS, { terms: { ...TERMS, tier_boosts_bps: [0, 500] }, applies_at: 0 })[1]).toBe("The boosts that volume tiers add to the coupon change from Tier 0: +0.00% of the coupon, Tier 1: +10.00% of the coupon, Tier 2: +25.00% of the coupon to Tier 0: +0.00% of the coupon, Tier 1: +5.00% of the coupon.");
+    expect(describeWaiting({ ...TERMS, tier_boosts_bps: [] }, { terms: { ...TERMS, tier_boosts_bps: [100] }, applies_at: 0 })[1]).toBe("The boosts that volume tiers add to the coupon change from none to Tier 0: +1.00% of the coupon.");
   });
 });
 

@@ -5,7 +5,7 @@ import { fixedFromInt, fixedFromWire, formatFixedPlaces, formatUsd, minFixed, pa
 import { formatRate } from "./format";
 import { formatSpanWords, formatStampWithYear } from "./time";
 
-/** The least a subscription or a partial redemption may be, in USDC. */
+/** The least a subscription or a partial redemption may be, in USDC (`MIN_NOTES` in `engine_core::notes`). */
 export const MINIMUM_AMOUNT: Fixed = fixedFromInt(10);
 /** Where an amount the field cannot read is told, as the withdrawal form tells it. */
 export const AMOUNT_HINT = "Enter the amount in digits, using a decimal point if needed, for example 1250.50.";
@@ -43,7 +43,7 @@ export function standingOf(view: NotesView): NotesStanding {
   return fixedFromWire(view.available) <= 0n ? "full" : "open";
 }
 
-/** The share of the coupon, in bps of it, that volume tier `tier` adds: its own entry, else the last, else none. */
+/** The share of the coupon, in bps of it, that volume tier `tier` adds: its own entry, else the last, else none (`NoteTerms::boost_bps` in `engine_core::notes`). */
 export function boostBpsOf(terms: NoteTermsWire, tier: number): number {
   return terms.tier_boosts_bps[tier] ?? terms.tier_boosts_bps[terms.tier_boosts_bps.length - 1] ?? 0;
 }
@@ -93,7 +93,7 @@ export function redeemProblem(value: Fixed | null, text: string, claim: Fixed): 
   return null;
 }
 
-/** Whether a typed redemption takes the whole holding, as the engine reads it: an amount of at least the claim does, and signs `whole`, so a coupon accrued since the read is not left behind. */
+/** Whether a typed redemption takes the whole holding, as the engine reads it (`check_redemption`): an amount of at least the claim does, and signs `whole`, so a coupon accrued since the read is not left behind. The form refuses an amount above the claim before it gets here, since it cannot be cancelled once queued. */
 export const takesWhole = (value: Fixed, claim: Fixed): boolean => value >= claim;
 
 /** A claim as a field takes it back, at the engine's nine places and without grouping or trailing zeros: `1000.000000048`. */
@@ -126,8 +126,8 @@ export const formatNotice = (ms: number): string => formatSpanWords(ms);
 /** A time as the page states it, in UTC with the year: `2026-12-30 08:00 UTC`. */
 export const formatDue = (ms: number): string => `${formatStampWithYear(ms)} UTC`;
 
-/** Each volume tier's boost as the Terms panel lists it: `Tier 0: +0.00%, Tier 1: +10.00%`; empty while the terms list none. */
-export const describeBoosts = (boostsBps: readonly number[]): string => boostsBps.map((boost, tier) => `Tier ${tier}: +${formatRate(boost)}`).join(", ");
+/** Each volume tier's boost as the Terms panel lists it: `Tier 0: +0.00% of the coupon, Tier 1: +10.00% of the coupon`; empty while the terms list none. */
+export const describeBoosts = (boostsBps: readonly number[]): string => boostsBps.map((boost, tier) => `Tier ${tier}: +${formatRate(boost)} of the coupon`).join(", ");
 
 /** The sentences that say what a waiting change of terms changes, each naming the old and the new figure. */
 export function describeWaiting(current: NoteTermsWire, waiting: WaitingTermsWire): string[] {

@@ -60,10 +60,11 @@ export function NotesPage() {
           <p>{PAYMENT}</p>
           {simulated && <p className="text-fg-3">This is a demo running in your browser, so every figure on this page is simulated.</p>}
         </div>
-        {blocked && <p className="text-data text-fg-2">Figures will appear once the trading server has been verified and connected.</p>}
-        {!blocked && view === null && feed.status === "unavailable" && <p className="text-data text-fg-2">This trading server does not offer senior notes.</p>}
-        {!blocked && view === null && feed.status !== "unavailable" && feed.status !== "failed" && <p className="min-h-[28rem] text-data text-fg-2">Loading senior notes…</p>}
-        {!blocked && problem !== null && <p className="text-label text-fg-3">{problem}</p>}
+        {untrusted && <p className="text-data text-fg-2">Figures will appear once the trading server has been verified and connected.</p>}
+        {!untrusted && blocked && view !== null && <p className="text-data text-fg-2">The figures have stopped updating, so they may be out of date.</p>}
+        {!untrusted && view === null && feed.status === "unavailable" && <p className="text-data text-fg-2">This trading server does not offer senior notes.</p>}
+        {!untrusted && view === null && feed.status !== "unavailable" && feed.status !== "failed" && <p className="min-h-[28rem] text-data text-fg-2">Loading senior notes…</p>}
+        {!untrusted && problem !== null && <p className="text-label text-fg-3">{problem}</p>}
         {view !== null && (
           // The panels stay mounted while the server is not trusted, hidden, so each keeps what was typed.
           <div hidden={untrusted} className="grid items-start gap-3 lg:grid-cols-2">

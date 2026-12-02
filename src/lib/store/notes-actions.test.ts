@@ -35,7 +35,7 @@ describe("subscribing to the senior notes", () => {
     expect(provider.calls.filter((c) => c.method === "eth_signTypedData_v4")).toHaveLength(1);
   });
 
-  it("puts the engine's refusal at the control in plain words, and reads the account again", async () => {
+  it("puts the engine's refusal at the control in plain words, and starts the console's reads again", async () => {
     const { client, store } = await connected();
     client.answer = (posted) => ({ seq: 1, events: [{ type: "notes_rejected", account: ACCOUNT, amount: (posted.body as NotesRequest).amount, reason: { kind: "notes_refused", reason: "the notes' claims would pass their capacity, 1000 USD" } }] });
     const reads = client.marketReads;
@@ -94,5 +94,27 @@ describe("the notes the page follows", () => {
     await redeemNotes(store, fixedFromInt(5), false);
     await vi.advanceTimersByTimeAsync(0);
     expect(client.notesReads).toBe(3);
+  });
+});
+
+describe("a request whose account is left before the answer", () => {
+  it("shows nothing of the answer to the account that is connected now, and the form is not held for the reads that follow", async () => {
+    const { client, store } = await connected();
+    client.answer = () => {
+      store.setWallet({ address: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8", label: "Another wallet" });
+      return { seq: 1, events: [{ type: "notes_rejected", account: ACCOUNT, amount: "100", reason: { kind: "notes_refused", reason: "a redemption of the account's notes is already queued" } }] };
+    };
+    expect(await redeemNotes(store, fixedFromInt(100), false)).toBe(false);
+    expect(store.getSnapshot().notices.notesRedeem).toBeUndefined();
+  });
+
+  it("settles without waiting for a console read that is still running", async () => {
+    const { client, store } = await connected();
+    let release: () => void = () => undefined;
+    client.markets = () => new Promise((resolve) => { release = () => resolve([]); });
+    // A read already running, which later ticks would keep asking to run again, must not hold the form.
+    void store.refresh(true);
+    expect(await subscribeNotes(store, fixedFromInt(250))).toBe(true);
+    release();
   });
 });
