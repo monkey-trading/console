@@ -116,8 +116,8 @@ describe("one-cancels-other orders against a dev node", () => {
     expect(offeredPairs(snapshot().protocolVersion)).toBe(true);
     const wrong = check("breakout", size, [-100, 100]);
     expect(wrong.ready).toBe(false);
-    expect(wrong.priceProblems[0]).toMatch(/^The buy stop price must be above the current market price of [\d,.]+\. /);
-    expect(wrong.priceProblems[1]).toMatch(/^The sell stop price must be below the current market price of [\d,.]+\. /);
+    expect(wrong.priceProblems[0]).toMatch(/^The buy stop price must be above the market price\. The market price is now [\d,.]+, /);
+    expect(wrong.priceProblems[1]).toMatch(/^The sell stop price must be below the market price\. The market price is now [\d,.]+, /);
     expect(check("breakout", size, [100, -100])).toMatchObject({ ready: true, pairProblem: null });
     // The tier gives this wallet four working order places, which the ticket counts both legs against.
     expect(ticketLimits(snapshot().account, BTC)).toMatchObject({ orderLimit: 4, resting: 0 });
@@ -210,11 +210,11 @@ describe("one-cancels-other orders against a dev node", () => {
     }
     const stopped = check("breakout", size, [100, -100]);
     expect(stopped.ready).toBe(false);
-    expect(stopped.pairProblem).toBe("Working order limit reached. Volume tier 0 allows up to 4 working orders at a time, and you have 3, but a pair needs two free places. Cancel a working order to place a pair, or trade more to reach a higher tier.");
+    expect(stopped.pairProblem).toBe("Working order limit reached. Volume tier 0 allows up to 4 working orders at a time, and you have 3, but a pair needs two free places. Cancel working orders until two places are free, or trade more to reach a higher tier.");
     // Sent past the ticket, the node refuses it for want of places, and the refusal is worded at the ticket.
     const ready = check("breakout", size, [100, -100]);
     expect(await placePair(rig.store, { market: BTC, qty: ready.qty, orders: [{ ...ready.legs[0], price: awayFromMark(100) }, { ...ready.legs[1], price: awayFromMark(-100) }] })).toBe(false);
-    expect(snapshot().notices.ticket?.text).toBe("Working order limit reached. A pair needs two free working order places, and volume tier 0 allows up to 4 working orders at a time. Cancel a working order to place a pair, or trade more to reach a higher tier.");
+    expect(snapshot().notices.ticket?.text).toBe("Working order limit reached. A pair needs two free working order places, and volume tier 0 allows up to 4 working orders at a time. Cancel working orders until two places are free, or trade more to reach a higher tier.");
     expect(orders().length).toBe(3);
     expect(await limit()).toBe(true);
     await wait(() => orders().length === 4, 30_000, "the last place");
