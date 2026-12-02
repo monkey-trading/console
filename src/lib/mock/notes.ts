@@ -22,7 +22,7 @@ const YEAR_MS = 365 * 86_400_000;
 const QUEUE_SHOWN = 100;
 
 /** The claims summed. */
-function claimsOf(state: MockState): Fixed {
+export function claimsOf(state: MockState): Fixed {
   let total = 0n;
   for (const holding of state.notes.holdings.values()) total += holding.claim;
   return total;
@@ -40,26 +40,31 @@ export function notesValue(state: MockState): Fixed {
   return mulFixedDown(claimsOf(state), noteValue(state));
 }
 
-/** The junior equity: net asset value less the claims while it covers them, and the most that is left of it otherwise. */
-function juniorOf(state: MockState): Fixed {
+/** The junior equity with the claims at `claims`: net asset value less them while it covers them, and the most that is left of it otherwise. */
+function juniorOf(state: MockState, claims: Fixed = claimsOf(state)): Fixed {
   const nav = houseNav(state);
-  return nav >= claimsOf(state) ? nav - claimsOf(state) : minFixed(nav, 0n);
+  return nav >= claims ? nav - claims : minFixed(nav, 0n);
 }
 
 /** The most the claims may be: k of the junior equity, counted in full from the staking floor up and below it only as far as donated capital reaches, which the mock has none of. */
-function capacityOf(state: MockState): Fixed {
-  const junior = juniorOf(state);
+function capacityOf(state: MockState, claims: Fixed = claimsOf(state)): Fixed {
+  const junior = juniorOf(state, claims);
   const counted = junior >= FLOOR_USD ? junior : 0n;
   return (maxFixed(counted, 0n) * BigInt(state.notes.terms.coverage_bps)) / 10_000n;
 }
 
-/** Accrues `holding` to `until` at the coupon and the boost of the holder's volume tier, rounded down. */
-function accrue(state: MockState, address: string, holding: MockHolding, until: number): Fixed {
+/** What `holding` would accrue by `until` at the coupon and the boost of the holder's volume tier, rounded down; the holding is not changed. */
+function accrual(state: MockState, address: string, holding: MockHolding, until: number): Fixed {
   const { terms } = state.notes;
   const tier = tierOfAccount(state, state.account(address)).tier;
   const boost = terms.tier_boosts_bps[tier] ?? terms.tier_boosts_bps[terms.tier_boosts_bps.length - 1] ?? 0;
   const elapsed = Math.max(0, until - holding.accruedTo);
-  const added = (holding.claim * BigInt(terms.coupon_bps) * BigInt(10_000 + boost) * BigInt(elapsed)) / (100_000_000n * BigInt(YEAR_MS));
+  return (holding.claim * BigInt(terms.coupon_bps) * BigInt(10_000 + boost) * BigInt(elapsed)) / (100_000_000n * BigInt(YEAR_MS));
+}
+
+/** Accrues `holding` to `until` and returns what it accrued: the engine commits a coupon at a staking period's end and, for an accepted request, at its time. */
+function accrue(state: MockState, address: string, holding: MockHolding, until: number): Fixed {
+  const added = accrual(state, address, holding, until);
   holding.claim += added;
   holding.accruedTo = Math.max(holding.accruedTo, until);
   return added;
@@ -150,10 +155,11 @@ export function subscribeNotes(state: MockState, req: NotesRequest): ActionResul
   if (amount > available) return refuse(state, req, "access_subscribe_notes", { kind: "insufficient_funds", available: fixedToWire(available) });
   if (state.notes.terms.coverage_bps === 0) return refuse(state, req, "access_subscribe_notes", notesRefused("the senior notes are closed"));
   if (holding !== undefined && holding.redeeming > 0n) return refuse(state, req, "access_subscribe_notes", notesRefused("a redemption of the account's notes is queued"));
-  // The capacity is read with the coupon the holding has accrued, which the subscription commits.
+  // The capacity is read with the coupon the holding has accrued, which an accepted subscription commits and a refused one does not.
+  const claims = claimsOf(state) + (holding === undefined ? 0n : accrual(state, key, holding, state.now));
+  const capacity = capacityOf(state, claims);
+  if (claims + amount > capacity) return refuse(state, req, "access_subscribe_notes", notesRefused(`the notes' claims would pass their capacity, ${fixedToWire(capacity)} USD`));
   if (holding !== undefined) accrue(state, key, holding, state.now);
-  const capacity = capacityOf(state);
-  if (claimsOf(state) + amount > capacity) return refuse(state, req, "access_subscribe_notes", notesRefused(`the notes' claims would pass their capacity, ${fixedToWire(capacity)} USD`));
   state.account(req.account).balance -= amount;
   state.houseCash += amount;
   const held = holding ?? { claim: 0n, accruedTo: state.now, redeeming: 0n };
@@ -178,9 +184,10 @@ export function redeemNotes(state: MockState, req: NotesRequest): ActionResult {
   if (holding === undefined) return refuse(state, req, "access_redeem_notes", notesRefused("the account holds no notes"));
   if (holding.redeeming > 0n) return refuse(state, req, "access_redeem_notes", notesRefused("a redemption of the account's notes is already queued"));
   if (amount === null || amount <= 0n) return refuse(state, req, "access_redeem_notes", notesRefused("a redemption names an amount above nothing and in range"));
-  accrue(state, key, holding, state.now);
+  // Whether it takes the whole claim is read from the claim as last accrued; the accrual to the request's time is committed only once it is accepted.
   const whole = req.whole === true || amount >= holding.claim;
   if (!whole && amount < MINIMUM_AMOUNT) return refuse(state, req, "access_redeem_notes", notesRefused("a redemption is at least 10 USD, or the whole claim"));
+  accrue(state, key, holding, state.now);
   const named = whole ? holding.claim : amount;
   const earliest = state.notes.queue[state.notes.queue.length - 1]?.due ?? 0;
   const due = Math.max(state.now + state.notes.terms.redemption_notice_ms, earliest);

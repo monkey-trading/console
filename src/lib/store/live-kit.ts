@@ -98,8 +98,9 @@ export class ActionClient implements EngineClient {
   withdraw(body: WithdrawalRequest) { return this.act("withdraw", body); }
   /** The notes read a test canned; null answers the node's 404 of a server that predates them. */
   notesView: NotesView | null = null;
+  notesReads = 0;
   readonly notes: NotesRoutes = {
-    view: async () => { if (this.notesView === null) throw new EngineError(404, "not found"); return this.notesView; },
+    view: async () => { this.notesReads++; if (this.notesView === null) throw new EngineError(404, "not found"); return this.notesView; },
     subscribe: (body) => this.act("notes_subscribe", body),
     redeem: (body) => this.act("notes_redeem", body),
   };

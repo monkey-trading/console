@@ -5,10 +5,9 @@
 import { useId, useState } from "react";
 
 import { formatUsd } from "@/lib/fixed";
-import { redeemProblem, takesWhole, type HoldingModel } from "@/lib/notes-view";
+import { EMPTY_REDEEM, redeemDraftProblem, redeemRequestOf, wholeDraft, type HoldingModel, type RedeemDraft } from "@/lib/notes-view";
 import { parseAmount } from "@/lib/store/actions";
 import { redeemNotes } from "@/lib/store/notes-actions";
-import { plainUsdc } from "@/lib/vault";
 
 import { useConsole, useSession } from "../ConsoleProvider";
 import { Notice } from "../Notice";
@@ -22,17 +21,19 @@ const REDEEM_NOTE = "A redemption is paid after its notice period, at the value 
 export function RedeemForm({ holding }: { holding: HoldingModel }) {
   const { busy } = useConsole();
   const { store } = useSession();
-  const [text, setText] = useState("");
+  const [draft, setDraft] = useState<RedeemDraft>(EMPTY_REDEEM);
   const gate = useSignGate(`${useId()}-gate`);
-  const value = parseAmount(text);
-  const problem = redeemProblem(value, text, holding.claim);
+  const value = parseAmount(draft.text);
+  const problem = redeemDraftProblem(draft, value, holding.claim);
+  const request = redeemRequestOf(draft, value, holding.claim);
   const blocked = holding.redeeming > 0n ? "A redemption of your notes is already waiting to be paid. You can request another once it has been paid." : null;
   return (
     <AmountField
       title="Redeem" label="Amount of your claim (USDC)" fill={`All ${formatUsd(holding.claim)}`} submit="Request redemption" notice={<Notice surface="notesRedeem" />}
-      text={text} problem={problem} blocked={blocked} gate={gate} busy={busy}
-      onText={setText} onFill={() => setText(plainUsdc(holding.claim))}
-      onSubmit={() => { if (value !== null) void redeemNotes(store, takesWhole(value, holding.claim) ? holding.claim : value, takesWhole(value, holding.claim)).then((taken) => taken && setText("")); }}
+      text={draft.text} problem={problem} blocked={blocked} gate={gate} busy={busy}
+      onText={(text) => setDraft({ text, whole: false })} onFill={() => setDraft(wholeDraft(holding.claim))}
+      // A request clears only the field it was made from: an amount typed while it waited for the wallet stays.
+      onSubmit={() => { if (request !== null) void redeemNotes(store, request.amount, request.whole).then((taken) => taken && setDraft((now) => (now.text === draft.text && now.whole === draft.whole ? EMPTY_REDEEM : now))); }}
     >
       <p className="mt-2 text-label leading-relaxed text-fg-3">{REDEEM_NOTE}</p>
     </AmountField>

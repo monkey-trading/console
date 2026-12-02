@@ -1,7 +1,7 @@
 /** What the senior notes page shows and checks, worked out from the notes read and the account read (`GET /v1/notes`, `GET /v1/accounts/{address}`). */
 
 import type { HoldingWire, NoteTermsWire, NotesView, RedemptionWire, WaitingTermsWire } from "./engine/notes-types";
-import { fixedFromInt, fixedFromWire, formatUsd, minFixed, parseFixed, type Fixed } from "./fixed";
+import { fixedFromInt, fixedFromWire, formatFixedPlaces, formatUsd, minFixed, parseFixed, type Fixed } from "./fixed";
 import { formatRate } from "./format";
 import { formatSpanWords, formatStampWithYear } from "./time";
 
@@ -89,6 +89,30 @@ export function redeemProblem(value: Fixed | null, text: string, claim: Fixed): 
 
 /** Whether a typed redemption takes the whole holding, as the engine reads it: an amount of at least the claim does, and signs `whole`, so a coupon accrued since the read is not left behind. */
 export const takesWhole = (value: Fixed, claim: Fixed): boolean => value >= claim;
+
+/** A claim as a field takes it back, at the engine's nine places and without grouping or trailing zeros: `1000.000000048`. */
+export const plainAmount = (value: Fixed): string => formatFixedPlaces(value, 9).replaceAll(",", "").replace(/\.?0+$/, "");
+
+/** What the redemption field holds: the typed text, and whether All chose the whole holding, which typing again undoes. */
+export interface RedeemDraft {
+  text: string;
+  whole: boolean;
+}
+
+/** The empty redemption field. */
+export const EMPTY_REDEEM: RedeemDraft = { text: "", whole: false };
+
+/** The field after All: the claim at full precision, and the whole holding chosen, so the claim growing before the request is sent cannot leave a part of it behind. */
+export const wholeDraft = (claim: Fixed): RedeemDraft => ({ text: plainAmount(claim), whole: true });
+
+/** The request a redemption field makes of `claim`: the whole holding, signed as such, when All chose it or the amount reaches the claim; else the amount; null while the field names none. */
+export function redeemRequestOf(draft: RedeemDraft, value: Fixed | null, claim: Fixed): { amount: Fixed; whole: boolean } | null {
+  if (draft.whole || (value !== null && takesWhole(value, claim))) return { amount: claim, whole: true };
+  return value === null ? null : { amount: value, whole: false };
+}
+
+/** What the redemption field lacks, or null: a whole holding chosen with All has no amount to check. */
+export const redeemDraftProblem = (draft: RedeemDraft, value: Fixed | null, claim: Fixed): string | null => (draft.whole ? null : redeemProblem(value, draft.text, claim));
 
 /** A notice period as a sentence says it: `28 days`. */
 export const formatNotice = (ms: number): string => formatSpanWords(ms);

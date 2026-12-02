@@ -102,6 +102,8 @@ export class MockControls {
     state.operators.delegations.delete(key);
     state.emission.results.delete(key);
     for (let i = state.queue.length - 1; i >= 0; i--) if (state.queue[i]?.account === key) state.queue.splice(i, 1);
+    state.notes.holdings.delete(key);
+    for (let i = state.notes.queue.length - 1; i >= 0; i--) if (state.notes.queue[i]?.account === key) state.notes.queue.splice(i, 1);
   }
 
   /** Stands in for the minter's `claimEmissions`, as the real wallet sends: records what the simulated minter minted. */

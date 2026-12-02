@@ -6,6 +6,7 @@ import type { NotesView } from "@/lib/engine/notes-types";
 import { formatUsd } from "@/lib/fixed";
 import { formatDue, ownRedemption, type HoldingModel } from "@/lib/notes-view";
 
+import { Notice } from "../Notice";
 import { Panel, Row } from "../house/Panel";
 import { RedeemForm } from "./RedeemForm";
 import { SubscribeForm } from "./SubscribeForm";
@@ -30,8 +31,9 @@ export function NotesHolding({ view, holding, address, canSubscribe, className }
           {lower && <p className="text-label leading-relaxed text-fg-2">Your notes are worth less than your claim, because the house&apos;s own equity has been used up. A redemption is paid at the value of a note on the day it is paid, and nothing if that value is zero.</p>}
         </>
       )}
-      {canSubscribe && <SubscribeForm view={view} redeeming={holding !== undefined && holding.redeeming > 0n} />}
-      {holding !== undefined && <RedeemForm holding={holding} />}
+      {/* A form that goes away, when the notes close or the holding ends, leaves its wallet prompt and refusal here, so a request still under way is heard. */}
+      {canSubscribe ? <SubscribeForm view={view} redeeming={holding !== undefined && holding.redeeming > 0n} /> : <Notice surface="notesSubscribe" />}
+      {holding !== undefined ? <RedeemForm holding={holding} /> : <Notice surface="notesRedeem" />}
     </Panel>
   );
 }

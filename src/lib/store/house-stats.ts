@@ -65,6 +65,8 @@ interface Entry {
   doneAt: number;
   /** When the next read starts after a refusal or failure, while that time is ahead. */
   notBefore: number;
+  /** Whether a refresh was asked while a read was running, which that read may have missed the change a request made. */
+  again: boolean;
 }
 
 export class HouseStats {
@@ -96,6 +98,11 @@ export class HouseStats {
   refresh(key: string): void {
     const entry = this.entries.get(key);
     if (entry === undefined) return;
+    if (entry.running) {
+      // The read in progress may have asked before the change; it is read again as soon as it ends.
+      entry.again = true;
+      return;
+    }
     entry.doneAt = Number.NEGATIVE_INFINITY;
     entry.notBefore = 0;
     this.schedule(entry);
@@ -122,7 +129,7 @@ export class HouseStats {
   follow<T>(spec: FeedSpec<T>): () => void {
     let entry = this.entries.get(spec.key);
     if (entry === undefined) {
-      entry = { spec: spec as FeedSpec<unknown>, refs: 0, state: LOADING, timer: null, running: false, failures: 0, doneAt: Number.NEGATIVE_INFINITY, notBefore: 0 };
+      entry = { spec: spec as FeedSpec<unknown>, refs: 0, state: LOADING, timer: null, running: false, failures: 0, doneAt: Number.NEGATIVE_INFINITY, notBefore: 0, again: false };
       this.entries.set(spec.key, entry);
       this.prune();
     }
@@ -192,6 +199,8 @@ export class HouseStats {
     } finally {
       entry.running = false;
       if (!interrupted) entry.doneAt = this.nowMs();
+      if (entry.again && !interrupted && backoffMs === 0) entry.doneAt = Number.NEGATIVE_INFINITY;
+      entry.again = false;
       if (backoffMs > 0) entry.notBefore = entry.doneAt + backoffMs;
       this.schedule(entry);
     }

@@ -35,7 +35,8 @@ export function SubscribeForm({ view, redeeming }: { view: NotesView; redeeming:
       title="Subscribe" label="Amount (USDC)" fill={`Max ${formatUsd(limit)}`} submit="Subscribe" notice={<Notice surface="notesSubscribe" />}
       text={text} problem={problem} blocked={blocked} gate={gate} busy={busy}
       onText={setText} onFill={() => setText(plainUsdc(limit))}
-      onSubmit={() => { if (value !== null) void subscribeNotes(store, value).then((taken) => taken && setText("")); }}
+      // A request clears only the field it was made from: an amount typed while it waited for the wallet stays.
+      onSubmit={() => { if (value !== null) void subscribeNotes(store, value).then((taken) => taken && setText((now) => (now === text ? "" : now))); }}
     >
       <p className="mt-2 text-label leading-relaxed text-fg-3">{SUBSCRIBE_NOTE}</p>
     </AmountField>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { ExitWallet } from "../engine/exit-types";
 import { exitPhase, registerSteps } from "../engine/exit-steps";
 import { parseExitProof } from "../engine/exit-proof";
 import { fixedFromInt } from "../fixed";
@@ -18,12 +19,34 @@ function funded() {
   return { state, vault, exit: vault.wallet(ACCOUNT) };
 }
 
+/** What the account's proof registers for, from the wallet's own check of it. */
+async function claimOf(exit: ExitWallet, proof: unknown): Promise<bigint> {
+  const parsed = parseExitProof(proof);
+  const check = await exit.check(parsed, parsed.root);
+  if (!check.ok) throw new Error(check.reason);
+  return check.accountClaim;
+}
+
 describe("MockVaultExit", () => {
   it("serves what the parser reads, at the vault's latest root", async () => {
     const { vault, exit } = funded();
     const proof = parseExitProof(vault.proof(ACCOUNT));
     expect(proof.root).toBe((await exit.facts()).latestRoot);
     expect(await exit.check(proof, proof.root)).toEqual({ ok: true, paidApprovals: [], accountClaim: 5_000_000_000n, distributionOwed: 0n, finalPaidApprovals: [], finalDistributionOwed: 0n });
+  });
+
+  it("proves senior notes as a position at the reserved market and its leaf, and values them at a note's value in the claim", async () => {
+    const { state, vault, exit } = funded();
+    state.notes.holdings.set(ACCOUNT, { claim: fixedFromInt(400), accruedTo: 1, redeeming: 0n });
+    const proof = vault.proof(ACCOUNT);
+    expect(proof?.account?.leaf.open_positions).toBe(1);
+    expect(proof?.account?.positions).toEqual([{ market: 4_294_967_295, position: { qty: "400", entry: "0" }, siblings: expect.any(Array) }]);
+    expect(proof?.account?.markets[0]).toMatchObject({ market: 4_294_967_295, leaf: { mark: "1", client_qty: "400" } });
+    // Cash 5,000 and notes worth 400 in full, in USDC base units.
+    expect(await claimOf(exit, proof)).toBe(5_400_000_000n);
+    // The notes are worth less once the house's own equity is gone, and their value is what the claim counts.
+    state.houseCash = fixedFromInt(200);
+    expect(await claimOf(exit, vault.proof(ACCOUNT))).toBe(5_200_000_000n);
   });
 
   it("holds nothing for an account it never credited", () => {

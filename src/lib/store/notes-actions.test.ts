@@ -1,18 +1,26 @@
 /** Tests for the senior notes requests against a live client, with a test wallet over a fixed key: the wallet signs each request itself, as a withdrawal is signed. */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import vectors from "../engine/eip712-vectors.json";
 import { redeemNotesTypedData, requestDomain, subscribeNotesTypedData } from "../engine/eip712";
-import type { NotesRequest } from "../engine/notes-types";
+import type { NotesRequest, NotesView } from "../engine/notes-types";
+import { enclaveOf } from "../engine/attestation";
 import { ACCOUNT } from "../engine/wallet-kit";
 import { fixedFromInt, fixedFromWire } from "../fixed";
 import { connected, NODE_TIME, signerOf, VAULT } from "./live-kit";
+import { notesFeed } from "./notes-feed";
 import { redeemNotes, subscribeNotes } from "./notes-actions";
 import { REQUEST_TTL_MS } from "./actions";
 
 const DOMAIN = requestDomain(vectors.chain_id, VAULT);
 const TERMS = { nonce: 4, expiresAt: NODE_TIME + REQUEST_TTL_MS };
+const VIEW: NotesView = {
+  terms: { coupon_bps: 500, tier_boosts_bps: [], coverage_bps: 30_000, redemption_notice_ms: 2_419_200_000, cut_notice_ms: 3_024_000_000 },
+  claims: "0", value: "1", notes_value: "0", nav: "1000", junior_nav: "1000", capacity: "3000", available: "3000", holders: 0, queued: 0, queue: [],
+};
+
+afterEach(() => vi.useRealTimers());
 
 describe("subscribing to the senior notes", () => {
   it("asks the wallet to sign the subscription itself and posts it with that signature", async () => {
@@ -55,10 +63,8 @@ describe("redeeming senior notes", () => {
     expect(whole).toMatchObject({ amount: "1234.5", whole: true });
     expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "100", false, TERMS), part?.auth?.signature)).toBe(ACCOUNT);
     expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "100", true, TERMS), part?.auth?.signature)).not.toBe(ACCOUNT);
-    // The nonce moved on after the first request, as the node's would have.
-    const next = { nonce: 4, expiresAt: NODE_TIME + REQUEST_TTL_MS };
-    expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "1234.5", true, next), whole?.auth?.signature)).toBe(ACCOUNT);
-    expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "1234.5", false, next), whole?.auth?.signature)).not.toBe(ACCOUNT);
+    expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "1234.5", true, TERMS), whole?.auth?.signature)).toBe(ACCOUNT);
+    expect(await signerOf(redeemNotesTypedData(DOMAIN, ACCOUNT, "1234.5", false, TERMS), whole?.auth?.signature)).not.toBe(ACCOUNT);
   });
 
   it("shows a refused redemption at the redemption control, not at the subscription's", async () => {
@@ -67,5 +73,26 @@ describe("redeeming senior notes", () => {
     expect(await redeemNotes(store, fixedFromInt(100), false)).toBe(false);
     expect(store.getSnapshot().notices.notesRedeem?.text).toMatch(/^A redemption of your notes is already waiting to be paid\./);
     expect(store.getSnapshot().notices.notesSubscribe).toBeUndefined();
+  });
+});
+
+describe("the notes the page follows", () => {
+  it("are read again as soon as a request is answered, whether it was taken or refused, and not before that", async () => {
+    const { client, store } = await connected();
+    client.notesView = VIEW;
+    vi.useFakeTimers();
+    store.houseStats.setOpen(true);
+    store.houseStats.follow(notesFeed(store, enclaveOf(store.getSnapshot().attestation)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.notesReads).toBe(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(client.notesReads).toBe(1);
+    await subscribeNotes(store, fixedFromInt(250));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.notesReads).toBe(2);
+    client.answer = () => ({ seq: 1, events: [{ type: "notes_rejected", account: ACCOUNT, amount: "5", reason: { kind: "notes_refused", reason: "the senior notes are closed" } }] });
+    await redeemNotes(store, fixedFromInt(5), false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.notesReads).toBe(3);
   });
 });

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { NoteTermsWire, NotesView } from "./engine/notes-types";
-import { fixedFromInt } from "./fixed";
-import { AMOUNT_HINT, boostBpsOf, decodeHolding, describeWaiting, formatMultiple, formatNotice, formatValueShare, ownRedemption, rateBpsOf, redeemProblem, standingOf, subscribeLimit, subscribeProblem, takesWhole } from "./notes-view";
+import { fixedFromInt, parseFixed } from "./fixed";
+import { AMOUNT_HINT, boostBpsOf, decodeHolding, describeWaiting, EMPTY_REDEEM, formatMultiple, formatNotice, formatValueShare, ownRedemption, plainAmount, rateBpsOf, redeemDraftProblem, redeemProblem, redeemRequestOf, standingOf, subscribeLimit, subscribeProblem, takesWhole, wholeDraft } from "./notes-view";
 
 const TERMS: NoteTermsWire = { coupon_bps: 500, tier_boosts_bps: [0, 1_000, 2_500], coverage_bps: 30_000, redemption_notice_ms: 2_419_200_000, cut_notice_ms: 3_024_000_000 };
 const view = (over: Partial<NotesView> = {}): NotesView => ({
@@ -112,3 +112,38 @@ describe("decodeHolding", () => {
     expect(decodeHolding({ claim: "1", accrued_to: 1.5, value: "1", redeeming: "0" })).toBeUndefined();
   });
 });
+
+describe("the redemption field", () => {
+  const claim = fixedFromInt(400) + 54_794_520n;
+
+  it("fills All with the claim at the engine's nine places, so that no digit of it is cut", () => {
+    expect(plainAmount(claim)).toBe("400.05479452");
+    expect(plainAmount(fixedFromInt(1_000))).toBe("1000");
+    expect(plainAmount(fixedFromInt(1_000) + 1n)).toBe("1000.000000001");
+    expect(wholeDraft(claim)).toEqual({ text: "400.05479452", whole: true });
+  });
+
+  it("signs the whole claim, as it stands, for All, and for an amount that reaches it, whatever the amount says", () => {
+    expect(redeemRequestOf(wholeDraft(claim), parseFixedText("400.05479452"), claim)).toEqual({ amount: claim, whole: true });
+    // The claim has grown since All was pressed: the amount sent is the claim now, not the text.
+    expect(redeemRequestOf(wholeDraft(claim), parseFixedText("400.05479452"), claim + 5n)).toEqual({ amount: claim + 5n, whole: true });
+    expect(redeemRequestOf(EMPTY_REDEEM, claim, claim)).toEqual({ amount: claim, whole: true });
+  });
+
+  it("signs a smaller amount as the part it names, and nothing for a field that names none", () => {
+    expect(redeemRequestOf({ text: "100", whole: false }, fixedFromInt(100), claim)).toEqual({ amount: fixedFromInt(100), whole: false });
+    expect(redeemRequestOf(EMPTY_REDEEM, null, claim)).toBeNull();
+  });
+
+  it("checks no amount for the whole holding, even one under 10 USDC, and checks a typed one", () => {
+    const small = fixedFromInt(1) + 530_000_000n;
+    expect(redeemDraftProblem(wholeDraft(small), small, small)).toBeNull();
+    expect(redeemDraftProblem({ text: "1.5", whole: false }, parseFixedText("1.5"), small)).toBe("The minimum redemption is 10 USDC, unless you redeem your whole holding.");
+  });
+});
+
+function parseFixedText(text: string): bigint {
+  const value = parseFixed(text);
+  if (value === null) throw new Error(`not an amount: ${text}`);
+  return value;
+}

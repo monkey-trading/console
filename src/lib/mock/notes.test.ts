@@ -155,6 +155,39 @@ describe("the mock's senior notes", () => {
     expect(holdingOf(state, ME)).toBeUndefined();
   });
 
+  it("removes an account's holding and queued redemption when the account is reset, so nothing is paid into the account that follows", async () => {
+    const node = await funded(1_000);
+    await subscribe(node, "500");
+    await redeem(node, "100");
+    node.controls.resetAccount(ME);
+    expect(node.client.state.notes.holdings.has(ME)).toBe(false);
+    expect(notesView(node.client.state)).toMatchObject({ claims: "0", holders: 0, queued: 0, queue: [] });
+    expect(holdingOf(node.client.state, ME)).toBeUndefined();
+  });
+
+  it("leaves a holding as it was when a request is refused: the coupon is committed only for an accepted one", async () => {
+    const node = await funded(1_000);
+    await subscribe(node, "500");
+    const { state } = node.client;
+    const before = { ...state.notes.holdings.get(ME.toLowerCase()) };
+    // Half a staking period on, a subscription past the capacity and a redemption under 10 USDC are refused.
+    state.now += EPOCH_MS / 2;
+    state.houseCash = fixedFromInt(1_000);
+    expect((await subscribe(node, "100")).events[0]).toMatchObject({ type: "notes_rejected", reason: { reason: expect.stringContaining("pass their capacity") } });
+    expect((await redeem(node, "5")).events[0]).toMatchObject({ type: "notes_rejected", reason: { reason: "a redemption is at least 10 USD, or the whole claim" } });
+    expect({ ...state.notes.holdings.get(ME.toLowerCase()) }).toEqual(before);
+    // An accepted request commits it.
+    state.houseCash = 20_000_000n * 1_000_000_000n;
+    await subscribe(node, "100");
+    const subscribed = state.notes.holdings.get(ME.toLowerCase());
+    expect(subscribed?.accruedTo).toBe(state.now);
+    expect(subscribed?.claim).toBeGreaterThan((before.claim ?? 0n) + fixedFromInt(100));
+    state.now += 1_000;
+    await redeem(node, "100");
+    expect(state.notes.holdings.get(ME.toLowerCase())?.accruedTo).toBe(state.now);
+    expect(state.notes.holdings.get(ME.toLowerCase())?.claim).toBeGreaterThan(before.claim ?? 0n);
+  });
+
   it("refuses a session key's request, as it moves no funds", async () => {
     const node = await funded(1_000);
     const { state } = node.client;
