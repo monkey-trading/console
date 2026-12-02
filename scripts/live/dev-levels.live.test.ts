@@ -40,7 +40,7 @@ const awayFromMark = (bps: number): Fixed => {
   const mark = marketOf(rig.store, BTC).mark ?? 0n;
   return roundToPlaces(mark + (mark * BigInt(bps)) / 10_000n, 2, "toward-zero");
 };
-const fields = (takeProfit: Fixed | null, stopLoss: Fixed | null): LevelFields => ({ takeProfit: takeProfit === null ? "" : fixedToWire(takeProfit), stopLoss: stopLoss === null ? "" : fixedToWire(stopLoss) });
+const fields = (takeProfit: Fixed | null, stopLoss: Fixed | null): LevelFields => ({ takeProfit: takeProfit === null ? "" : fixedToWire(takeProfit), stopLoss: stopLoss === null ? "" : fixedToWire(stopLoss), trail: "", stopMode: "price" });
 
 /** The deal ticket's figures and levels for a market order, from the same `ticketFigures` and `ticketLevels` `DealTicket` reads. */
 function ticket(side: Side, qty: Fixed, typed: LevelFields) {
@@ -112,7 +112,7 @@ describe("take profit and stop loss against a dev node", () => {
     expect(levels?.problems.stop_loss).toMatch(/^Stop loss too close to the closing price\. In this market, a stop loss on a long position must be at least 0\.3% below/);
     // Sent anyway, past the ticket, the node refuses it as the ticket said.
     const posted = rig.posted.length;
-    expect(await placeOrder(rig.store, { market: BTC, side: "buy", qty: add, kind: { kind: "market", quoted: prices.price ?? 0n, slippageBps: SLIPPAGE_BPS }, reduceOnly: false, levels: { takeProfit: null, stopLoss: close } })).toBe(false);
+    expect(await placeOrder(rig.store, { market: BTC, side: "buy", qty: add, kind: { kind: "market", quoted: prices.price ?? 0n, slippageBps: SLIPPAGE_BPS }, reduceOnly: false, levels: { takeProfit: null, stopLoss: close, trailBps: null } })).toBe(false);
     expect(rig.posted.length).toBe(posted + 1);
     expect(snapshot().notices.ticket?.text).toMatch(/^The level [\d,.]+ was not accepted\. In this market, a take profit or stop loss must be at least 0\.3% beyond the price it is measured from, which was [\d,]+(\.\d{1,9})? when your request was processed\. Set the level further from that price, on the correct side\.$/);
     expect(position()?.levels?.stopLoss).toBe(stop);
@@ -129,7 +129,7 @@ describe("take profit and stop loss against a dev node", () => {
     const closing = quote === undefined ? null : closingPrice(quote, "sell", absFixed(held.qty));
     const moved = awayFromMark(-300);
     const check = checkEditorLevels({
-      market, qty: held.qty, entry: held.entry, held: held.levels, closing, noClosing: "", capped: null, limits: ticketLimits(snapshot().account, BTC),
+      market, qty: held.qty, entry: held.entry, held: held.levels, closing, noClosing: "", capped: null, limits: ticketLimits(snapshot().account, BTC), trails: false,
       fields: fields(held.levels.takeProfit, moved), toUsdDown: market.mark === null ? null : usdConverter(market.view, market.mark, "down"),
     });
     expect(check).toMatchObject({ changed: true, blocked: false });

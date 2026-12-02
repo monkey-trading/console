@@ -15,8 +15,8 @@ import { roundToPlaces } from "@/lib/fixed-rounding";
 import { realisedAt } from "@/lib/close-preview";
 import type { HouseParams } from "@/lib/house";
 import type { HeldPosition } from "@/lib/level-draft";
-import { formatLevel, NO_LEVELS, offeredLevelDistance, type Levels } from "@/lib/levels";
-import type { LevelFields } from "@/lib/level-check";
+import { formatLevel, NO_LEVELS, offeredLevelDistance, offeredTrails, trailText, type Levels } from "@/lib/levels";
+import { EMPTY_FIELDS, type LevelFields } from "@/lib/level-check";
 import { levelsWait } from "@/lib/level-words";
 import { editorReference } from "@/lib/ticket-levels";
 import type { PositionModel } from "@/lib/models";
@@ -97,7 +97,7 @@ export function positionRows(ctx: RowContext, positions: readonly PositionModel[
     const draft = levelsEditor.draftFor(p.market);
     const editor = market === undefined || offeredLevelDistance(market.view, snapshot.protocolVersion) === null ? null : {
       market, position: p, ...editorReference(account, terms, market, p.qty, known === null ? null : quoted), noClosing: levelsWait(noPrice ?? houseTermsNote(snapshot)),
-      limits: ticketLimits(account, p.market), toUsdDown, fields: draft?.fields ?? { takeProfit: "", stopLoss: "" }, onChange: levelsEditor.edit,
+      limits: ticketLimits(account, p.market), toUsdDown, trails: offeredTrails(market.view, snapshot.protocolVersion), fields: draft?.fields ?? EMPTY_FIELDS, onChange: levelsEditor.edit,
       onCancel: levelsEditor.cancel, onSend: (sent: Levels) => { if (draft !== null) levelsEditor.sending(draft.instance, p.market, sent); }, onSaved: (sent: LevelFields, words: string) => { if (draft !== null) levelsEditor.saved(draft.instance, sent, words); },
       hedged: creditedGroupOf(account?.portfolio, p.market) !== null, saving: levelsEditor.savingFor(p.market), onSettled: () => { if (draft !== null) levelsEditor.settled(draft.instance); }, onRemovedWithFocus: levelsEditor.removedWithFocus, announced: levelsEditor.announcedFor(p.market),
     };
@@ -121,7 +121,9 @@ export function positionRows(ctx: RowContext, positions: readonly PositionModel[
       // The levels, or Add, open the dialog; a market that takes no levels shows dashes, as its card leaves them out.
       control: {
         symbol: String(market?.symbol ?? p.market), long: p.qty > 0n, takeProfit: levels.takeProfit === null ? null : formatLevel(levels.takeProfit, places),
-        stopLoss: levels.stopLoss === null ? null : formatLevel(levels.stopLoss, places), disabled: busy || readOnly.readOnly, describedBy: readOnly.describedBy, onClick: () => levelsEditor.openFor(heldOf(p)),
+        // A trailing stop shows where it stands now, and its distance beneath; a stop loss shows its price.
+        stopLoss: levels.trailBps !== null ? (p.trailingStop === undefined ? "—" : formatMark(p.trailingStop, places)) : levels.stopLoss === null ? null : formatLevel(levels.stopLoss, places),
+        trail: levels.trailBps === null ? null : `${trailText(levels.trailBps)}%`, disabled: busy || readOnly.readOnly, describedBy: readOnly.describedBy, onClick: () => levelsEditor.openFor(heldOf(p)),
       },
       hold: fee === null ? "—" : formatHold(fee.holdMs),
       fee: feeBps === null ? "—" : formatRate(feeBps),

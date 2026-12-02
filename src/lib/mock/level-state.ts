@@ -6,7 +6,7 @@
 
 import type { EngineEvent, LevelsRemovedReason, MarketId, Reject } from "../engine/types";
 import type { Fixed } from "../fixed";
-import { levelsWire, noLevels, type Levels } from "../levels";
+import { levelsWire, noLevels, trailStopAt, type Levels } from "../levels";
 import { tierOfAccount } from "./accounts";
 import type { AccountState, MockState } from "./state";
 
@@ -18,11 +18,38 @@ export type FillCause = "order" | "close_all" | "take_profit" | "stop_loss" | "c
 
 const REMOVAL: Record<FillCause, LevelsRemovedReason> = { order: "closed", close_all: "close_all", take_profit: "take_profit", stop_loss: "stop_loss", close_out: "close_out" };
 
-/** Sets the levels of the account's position in `market`, dropping the entry when neither is set, and the event that says so. */
-export function writeLevels(account: AccountState, address: string, market: MarketId, levels: Levels): EngineEvent {
+/**
+ * Sets the levels of the account's position in `market`, dropping the entry when none is set, and the event that says so. A trailing
+ * stop of a distance the position does not already hold attaches at the market's index now, and a stop of the distance held keeps its best.
+ */
+export function writeLevels(state: MockState, account: AccountState, address: string, market: MarketId, levels: Levels): EngineEvent {
+  const heldBps = account.levels.get(market)?.trailBps ?? null;
+  const mid = state.markets.get(market)?.mid;
+  if (levels.trailBps === null || mid === undefined) account.trailBest.delete(market);
+  else if (levels.trailBps !== heldBps) account.trailBest.set(market, mid);
   if (noLevels(levels)) account.levels.delete(market);
   else account.levels.set(market, levels);
   return { type: "position_levels_set", account: address, market, ...levelsWire(levels) };
+}
+
+/** The stop the account's trailing stop in `market` stands at now, from the best index price since it attached; null without a trailing stop. */
+export function trailingStopOf(account: AccountState, market: MarketId): Fixed | null {
+  const bps = account.levels.get(market)?.trailBps ?? null;
+  const best = account.trailBest.get(market);
+  const qty = account.positions.get(market)?.qty ?? 0n;
+  return bps === null || best === undefined || qty === 0n ? null : trailStopAt(qty > 0n, best, bps);
+}
+
+/** Moves each trailing stop's best price to the market's index when that is better for its position, while its market trades: a high or low made while it is shut moves no stop. */
+export function followTrails(state: MockState): void {
+  for (const account of state.accounts.values()) {
+    for (const [market, best] of account.trailBest) {
+      const runtime = state.markets.get(market);
+      const qty = account.positions.get(market)?.qty ?? 0n;
+      if (runtime === undefined || !runtime.open || runtime.halted || qty === 0n) continue;
+      if (qty > 0n ? runtime.mid > best : runtime.mid < best) account.trailBest.set(market, runtime.mid);
+    }
+  }
 }
 
 /** Removes the levels of the account's position in `market`, if it holds any, with the event naming them and why. */
@@ -30,6 +57,7 @@ export function removeLevels(account: AccountState, address: string, market: Mar
   const held = account.levels.get(market);
   if (held === undefined) return null;
   account.levels.delete(market);
+  account.trailBest.delete(market);
   return { type: "position_levels_removed", account: address, market, ...levelsWire(held), reason };
 }
 

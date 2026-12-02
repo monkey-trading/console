@@ -106,6 +106,8 @@ export interface RestingOrder {
   /** From V79, the levels an entry order's fill attaches to its position. */
   take_profit?: string;
   stop_loss?: string;
+  /** From V96, the trailing stop an entry order's fill attaches, in bps, in place of a stop loss. */
+  trail_bps?: number;
 }
 
 /** The account's signature, nonce, and expiry. */
@@ -126,6 +128,8 @@ export interface OrderRequest {
   /** From V79, the levels the position the order leaves on its side takes, each in place of its own. */
   take_profit?: string;
   stop_loss?: string;
+  /** From V96, a trailing stop in place of `stop_loss`: its distance in bps. */
+  trail_bps?: number;
   auth?: RequestAuth;
 }
 

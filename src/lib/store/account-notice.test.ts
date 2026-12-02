@@ -37,4 +37,23 @@ describe("accountNotice", () => {
   it("tells a level's close as a status, and a close-out or a cancelled order as a failure", () => {
     expect([tone([triggered(ME, 1, "stop_loss", 7)]), tone([{ type: "close_out", account: ME, equity: "1", margin: "10" }]), tone([{ type: "order_cancelled", account: ME, order_id: 4, reason: "unfillable" }])]).toEqual(["info", "error", "error"]);
   });
+
+  it("names a trailing stop that closed the position by its distance, from the removal in the same message, and not another market's", () => {
+    const removed = (market: number, reason: "stop_loss" | "take_profit" = "stop_loss"): EngineEvent => ({ type: "position_levels_removed", account: ME, market, trail_bps: 100, reason });
+    expect(say([triggered(ME, 1, "stop_loss", 7), fill(ME, 7, "94980.5"), removed(1)])).toBe("Your trailing stop of 1% at 95,000 on BTC-USD was reached, so the entire position was closed at 94,980.5. The details are shown in History.");
+    expect(say([triggered(ME, 1, "stop_loss", 7), removed(2)])).toMatch(/^Your stop loss at 95,000 on BTC-USD/);
+    // A trail discarded earlier in the message does not name the stop that closed the position.
+    expect(say([{ ...removed(1, "stop_loss"), reason: "not_opened" } as EngineEvent, triggered(ME, 1, "stop_loss", 7)])).toMatch(/^Your stop loss at 95,000/);
+    // A take profit is never named a trailing stop.
+    expect(say([triggered(ME, 1, "take_profit", 7), removed(1, "take_profit")])).toMatch(/^Your take profit at/);
+  });
+
+  it("says a trailing stop an order named could not be set, as a failure that comes before any level", () => {
+    const unattached = (reason: "too_many_trails" | "trail_unpriceable"): EngineEvent => ({ type: "position_levels_removed", account: ME, market: 1, trail_bps: 150, reason });
+    expect(say([unattached("too_many_trails")])).toBe("The trailing stop of 1.5% named on your BTC-USD order could not be set because this market already holds the most trailing stops it allows. The order was executed without it.");
+    expect(say([unattached("trail_unpriceable")])).toBe("The trailing stop of 1.5% named on your BTC-USD order could not be set because no valid starting level could be set from the market price. The order was executed without it.");
+    expect(tone([unattached("too_many_trails")])).toBe("error");
+    expect(say([triggered(ME, 1, "stop_loss", 7), unattached("too_many_trails")])).toMatch(/^The trailing stop of 1.5%/);
+    expect(say([{ type: "position_levels_removed", account: OTHER, market: 1, trail_bps: 150, reason: "too_many_trails" }])).toBeNull();
+  });
 });

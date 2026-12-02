@@ -17,7 +17,7 @@ import { REQUEST_TTL_MS } from "./signing";
 const DOMAIN = requestDomain(vectors.chain_id, VAULT);
 const ME = vectors.account;
 const TERMS = { nonce: 4, expiresAt: NODE_TIME + REQUEST_TTL_MS };
-const LEVELS = { takeProfit: fixedFromInt(105_000), stopLoss: parseFixed("95000.5") ?? 0n };
+const LEVELS = { takeProfit: fixedFromInt(105_000), stopLoss: parseFixed("95000.5") ?? 0n, trailBps: null };
 
 /** A logged-in store over a node that answers `events`, and its wallet prompt count after the login. */
 async function setup(events: EngineEvent[]) {
@@ -43,7 +43,7 @@ describe("setting a position's levels", () => {
 
   it("removes both with a request that names neither", async () => {
     const { client, store } = await setup([{ type: "position_levels_set", account: ME, market: 1 }]);
-    expect(await setPositionLevels(store, 1, { takeProfit: null, stopLoss: null })).toBe(true);
+    expect(await setPositionLevels(store, 1, { takeProfit: null, stopLoss: null, trailBps: null })).toBe(true);
     expect(posted(client, "levels")[0]).not.toHaveProperty("take_profit");
     expect(posted(client, "levels")[0]).not.toHaveProperty("stop_loss");
   });
@@ -107,7 +107,7 @@ describe("an order naming levels", () => {
   it("is signed with them over OrderWithLevels, and one naming none over OrderRequest", async () => {
     const { client, store } = await setup([{ type: "order_accepted", account: ME, client_id: 1, order_id: 9 }, { type: "fill", account: ME, order_id: 9, market: 1, side: "buy", qty: "1", price: "100", index: "100", spread_bps: 0, realised_pnl: "0", profit_fee: "0", position: "1", liquidation: false }]);
     const params = { market: 1, side: "buy", qty: fixedFromInt(1), kind: { kind: "market", quoted: fixedFromInt(100_000), slippageBps: 25 }, reduceOnly: false } as const;
-    await placeOrder(store, { ...params, levels: { takeProfit: fixedFromInt(105_000), stopLoss: null } });
+    await placeOrder(store, { ...params, levels: { takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: null } });
     await placeOrder(store, params);
     const [withLevels, without] = posted(client, "order") as OrderRequest[];
     expect(withLevels).toMatchObject({ take_profit: "105000" });
@@ -117,6 +117,59 @@ describe("an order naming levels", () => {
     const { auth, ...order } = withLevels;
     expect(await signerOf(orderTypedData(DOMAIN, order, { nonce: auth.nonce, expiresAt: auth.expires_at }), auth.signature)).toBe(store.sessionKey?.address.toLowerCase());
     expect(orderTypedData(DOMAIN, order, TERMS).primaryType).toBe("OrderWithLevels");
+  });
+
+  it("words the refusal of a trailing stop's first stop as a distance, and a take profit's as a level", async () => {
+    const tooClose = (level: string): EngineEvent => ({ type: "order_rejected", account: ME, client_id: 1, reason: { kind: "level_too_close", level, min_distance_bps: 30, reference: "99980" } });
+    const params = { market: 1, side: "buy", qty: fixedFromInt(1), kind: { kind: "market", quoted: fixedFromInt(100_000), slippageBps: 25 }, reduceOnly: false, levels: { takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: 150 } } as const;
+    const trail = await setup([tooClose("98500")]);
+    expect(await placeOrder(trail.store, params)).toBe(false);
+    expect(trail.store.getSnapshot().notices.ticket?.text).toMatch(/^Trailing distance too small\./);
+    const take = await setup([tooClose("105000")]);
+    expect(await placeOrder(take.store, params)).toBe(false);
+    expect(take.store.getSnapshot().notices.ticket?.text).toMatch(/^The level 105,000 was not accepted\./);
+  });
+
+  it("names a trailing stop by its distance, signed over OrderWithTrail", async () => {
+    const { client, store } = await setup([{ type: "order_accepted", account: ME, client_id: 1, order_id: 9 }]);
+    await placeOrder(store, { market: 1, side: "buy", qty: fixedFromInt(1), kind: { kind: "limit", price: fixedFromInt(99_000) }, reduceOnly: false, levels: { takeProfit: fixedFromInt(102_000), stopLoss: null, trailBps: 150 } });
+    const [body] = posted(client, "order") as OrderRequest[];
+    expect(body).toMatchObject({ take_profit: "102000", trail_bps: 150 });
+    expect(body).not.toHaveProperty("stop_loss");
+    if (body?.auth === undefined) throw new Error("the order was not signed");
+    const { auth, ...order } = body;
+    const typed = orderTypedData(DOMAIN, order, { nonce: auth.nonce, expiresAt: auth.expires_at });
+    expect(typed.primaryType).toBe("OrderWithTrail");
+    expect(await signerOf(typed, auth.signature)).toBe(store.sessionKey?.address.toLowerCase());
+  });
+});
+
+describe("setting a position's trailing stop", () => {
+  const TRAIL: Levels = { takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: 150 };
+
+  it("sends its distance in place of a stop loss, signed over SetPositionTrail by the session key", async () => {
+    const { client, store, prompts, loginPrompts } = await setup([{ type: "position_levels_set", account: ME, market: 1, take_profit: "105000", trail_bps: 150 }]);
+    expect(await setPositionLevels(store, 1, TRAIL)).toBe(true);
+    const [body] = posted(client, "levels") as PositionLevelsRequest[];
+    expect(body).toMatchObject({ account: ME, market: 1, take_profit: "105000", trail_bps: 150, auth: { nonce: 4 } });
+    expect(body).not.toHaveProperty("stop_loss");
+    const typed = positionLevelsTypedData(DOMAIN, { account: ME, market: 1, take_profit: "105000", trail_bps: 150 }, TERMS);
+    expect(typed.primaryType).toBe("SetPositionTrail");
+    expect(await signerOf(typed, body?.auth?.signature)).toBe(store.sessionKey?.address.toLowerCase());
+    expect(prompts()).toBe(loginPrompts);
+    expect(store.getSnapshot().notices).toEqual({});
+  });
+
+  it("shows the node's refusal of its first stop, or of its distance, under the stop's field", async () => {
+    const refusal = async (reason: Extract<EngineEvent, { type: "order_rejected" }>["reason"]) => {
+      const { store } = await setup([{ type: "order_rejected", account: ME, client_id: 0, reason }]);
+      expect(await setPositionLevels(store, 1, TRAIL)).toBe(false);
+      return store.getSnapshot().notices.levels;
+    };
+    // The first stop is a price no field holds, so a refusal naming it concerns the stop's field.
+    expect(await refusal({ kind: "level_too_close", level: "98500", min_distance_bps: 30, reference: "99980" })).toMatchObject({ tone: "error", field: "stop_loss", text: "Trailing distance too small. In this market, a stop must be at least 0.3% beyond the closing price, which was 99,980 when your request was processed, and a trailing stop of 1.5% started too close to it. Set a larger distance." });
+    expect(await refusal({ kind: "trail_out_of_range", bps: 10, min_bps: 30, max_bps: 5_000 })).toMatchObject({ tone: "error", field: "stop_loss", text: expect.stringContaining("Trailing distance outside the limits.") });
+    expect(await refusal({ kind: "level_too_close", level: "105000", min_distance_bps: 30, reference: "99980" })).toMatchObject({ field: "take_profit" });
   });
 });
 

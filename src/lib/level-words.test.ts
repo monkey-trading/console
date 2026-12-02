@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import type { LevelEvent, LevelsRemovedReason } from "./engine/types";
 import { fixedFromInt, formatUsd } from "./fixed";
-import { describeEstimate, describeLevelEvent, describeNamedLevels, headline, levelClosedSentence, levelsSavedWords } from "./level-words";
+import { NO_LEVELS } from "./levels";
+import { describeEstimate, describeLevelEvent, describeNamedLevels, describeTrailTooClose, headline, levelClosedSentence, levelsSavedWords } from "./level-words";
 import { describeEvent, describeReject } from "./messages";
 
 const symbolOf = () => "BTC-USD";
@@ -44,6 +45,42 @@ describe("the log's line for a level event", () => {
   });
 });
 
+describe("the log's line for a trailing stop", () => {
+  const set = (levels: { take_profit?: string; stop_loss?: string; trail_bps?: number }): LevelEvent => ({ type: "position_levels_set", account: ME, market: 1, ...levels });
+
+  it("names a trailing stop by its distance, alone or with a take profit", () => {
+    expect(describeLevelEvent(set({ trail_bps: 150 }), symbolOf)).toBe("The trailing stop on the BTC-USD position was set at a distance of 1.5%, with no take profit");
+    expect(describeLevelEvent(set({ take_profit: "105000", trail_bps: 35 }), symbolOf)).toBe("The take profit on the BTC-USD position was set at 105,000 and the trailing stop at a distance of 0.35%");
+  });
+
+  it("says a trailing stop an order named was removed, and why", () => {
+    const removed = (reason: LevelsRemovedReason): LevelEvent => ({ type: "position_levels_removed", account: ME, market: 1, trail_bps: 150, reason });
+    expect(describeLevelEvent(removed("not_opened"), symbolOf)).toBe("The trailing stop at a distance of 1.5% named on the BTC-USD order was removed because the order did not open or add to a position for the levels to protect");
+    expect(describeLevelEvent(removed("too_many_trails"), symbolOf)).toBe("The trailing stop at a distance of 1.5% named on the BTC-USD order was removed because this market already holds the most trailing stops it allows");
+    expect(describeLevelEvent(removed("trail_unpriceable"), symbolOf)).toBe("The trailing stop at a distance of 1.5% named on the BTC-USD order was removed because no valid starting level could be set from the market price");
+    expect(describeLevelEvent(removed("closed"), symbolOf)).toBe("The trailing stop at a distance of 1.5% on BTC-USD was removed because the position was closed");
+    expect(describeLevelEvent({ type: "position_levels_removed", account: ME, market: 1, take_profit: "105000", trail_bps: 150, reason: "stop_loss" }, symbolOf)).toBe("The take profit at 105,000 and trailing stop at a distance of 1.5% on BTC-USD were removed because the trailing stop closed the position");
+  });
+
+  it("states a trailing stop in the wallet's prompt and to a screen reader by its distance", () => {
+    expect(describeLevelEvent({ type: "position_levels_removed", account: ME, market: 1, trail_bps: 150, reason: "stop_loss" }, symbolOf)).toBe("The trailing stop at a distance of 1.5% on BTC-USD was removed because the trailing stop closed the position");
+    expect(describeNamedLevels({ takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: 150 }, 2)).toBe("a take profit at 105,000.00 and a trailing stop of 1.5%");
+    expect(describeNamedLevels({ takeProfit: null, stopLoss: null, trailBps: 35 }, 2)).toBe("a trailing stop of 0.35%");
+    expect(levelsSavedWords("BTC-USD", NO_LEVELS, 2, { takeProfit: null, stopLoss: null, trailBps: 150 })).toBe("The take profit and trailing stop on your BTC-USD position have been removed.");
+    expect(levelsSavedWords("BTC-USD", NO_LEVELS, 2, { takeProfit: null, stopLoss: fixedFromInt(95_000), trailBps: null })).toBe("The take profit and stop loss on your BTC-USD position have been removed.");
+    expect(levelsSavedWords("BTC-USD", { takeProfit: null, stopLoss: null, trailBps: 150 }, 2)).toBe("The trailing stop on your BTC-USD position is now set at a distance of 1.5%, and it has no take profit.");
+    expect(levelsSavedWords("BTC-USD", { takeProfit: fixedFromInt(105_000), stopLoss: null, trailBps: 150 }, 2)).toBe("The take profit on your BTC-USD position is now 105,000.00, and the trailing stop is set at a distance of 1.5%.");
+  });
+
+  it("puts the engine's refusals of a trailing stop in plain words", () => {
+    expect(describeReject({ kind: "trails_unsupported" })).toBe("This server does not support trailing stops yet.");
+    expect(describeReject({ kind: "trail_out_of_range", bps: 10, min_bps: 30, max_bps: 5_000 })).toBe("Trailing distance outside the limits. In this market, a trailing stop must be at least 0.3% and at most 50%. Enter a distance within those limits.");
+    expect(describeTrailTooClose({ min_distance_bps: 30, reference: "99980.5" }, 30)).toBe("Trailing distance too small. In this market, a stop must be at least 0.3% beyond the closing price, which was 99,980.5 when your request was processed, and a trailing stop of 0.3% started too close to it. Set a larger distance.");
+    expect(describeReject({ kind: "too_many_trails", max: 100_000 })).toBe("This market already holds the most trailing stops it allows, so a new trailing stop cannot be set at the moment. Set a stop loss price instead, or try again later.");
+    expect(describeReject({ kind: "invalid_order", reason: "a stop loss and a trailing stop are not both named" })).toBe("A position has either a stop loss or a trailing stop. Choose one of them and try again.");
+  });
+});
+
 describe("the engine's refusals of levels", () => {
   it("says a level was too close, the rule, and the closing price it was measured from", () => {
     // The engine's reference is a computed price, named to five places as the other refusals name one.
@@ -64,7 +101,7 @@ describe("the engine's refusals of levels", () => {
 
 describe("what the editor and the wallet say of levels", () => {
   it("tells a screen reader what the position holds once its levels are saved", () => {
-    const levels = (takeProfit: bigint | null, stopLoss: bigint | null) => ({ takeProfit, stopLoss });
+    const levels = (takeProfit: bigint | null, stopLoss: bigint | null) => ({ takeProfit, stopLoss, trailBps: null });
     expect(levelsSavedWords("BTC-USD", levels(fixedFromInt(105_000), fixedFromInt(95_000)), 2)).toBe("The take profit on your BTC-USD position is now 105,000.00, and the stop loss is 95,000.00.");
     expect(levelsSavedWords("BTC-USD", levels(fixedFromInt(105_000), null), 2)).toBe("The take profit on your BTC-USD position is now 105,000.00, and it has no stop loss.");
     expect(levelsSavedWords("BTC-USD", levels(null, fixedFromInt(95_000)), 2)).toBe("The stop loss on your BTC-USD position is now 95,000.00, and it has no take profit.");
@@ -72,8 +109,8 @@ describe("what the editor and the wallet say of levels", () => {
   });
 
   it("names the levels for the wallet's prompt at the market's places, and none as null", () => {
-    expect(describeNamedLevels({ takeProfit: fixedFromInt(105_000), stopLoss: fixedFromInt(95_000) }, 2)).toBe("a take profit at 105,000.00 and a stop loss at 95,000.00");
-    expect(describeNamedLevels({ takeProfit: null, stopLoss: null }, 2)).toBeNull();
+    expect(describeNamedLevels({ takeProfit: fixedFromInt(105_000), stopLoss: fixedFromInt(95_000), trailBps: null }, 2)).toBe("a take profit at 105,000.00 and a stop loss at 95,000.00");
+    expect(describeNamedLevels({ takeProfit: null, stopLoss: null, trailBps: null }, 2)).toBeNull();
   });
 
   it("reads out a problem's first sentence alone, which names no price that moves", () => {

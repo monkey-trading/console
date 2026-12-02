@@ -4,23 +4,30 @@
  * a valid price, each one set anew or moved at least the market's minimum distance beyond its reference
  * on its own side, a first pair of levels on a position with a working order slot free, and, on the
  * ticket, an order that leaves a position on its side for them to protect. With each, what the level
- * would realise before the profit fee.
+ * would realise before the profit fee. From V96 the stop loss may be a trailing stop (`levels/trail.rs`): a distance within the
+ * market's limits, whose first stop, measured from the market price, lies as far beyond the closing price as a stop loss must.
  */
 
 import type { LevelKind, Side } from "./engine/types";
 import { absFixed, minFixed, type Fixed } from "./fixed";
-import { describeLevelRefusal, EDITOR_LEVELS_NOTE, levelSlotProblem, REDUCING_ORDER_LEVELS, TICKET_LEVELS_NOTES, type EstimateBasis, type LevelBasis } from "./level-words";
-import { checkLevel, levelOf, minLevelDistance, movedLevels, NO_LEVELS, noLevels, parseLevel, resultAtLevel, type LevelInput, type Levels } from "./levels";
+import { describeLevelRefusal, describeTrailBounds, describeTrailRefusal, EDITOR_LEVELS_NOTE, levelSlotProblem, REDUCING_ORDER_LEVELS, TICKET_LEVELS_NOTES, TRAIL_RESTING_NOTE, trailStartWords, type EstimateBasis, type LevelBasis } from "./level-words";
+import { formatMark } from "./price-format";
+import { checkLevel, checkTrailStart, levelOf, MAX_TRAIL_BPS, minLevelDistance, movedLevels, nearestTrail, NO_LEVELS, noLevels, parseLevel, parseTrail, resultAtLevel, type LevelInput, type Levels, type TrailInput } from "./levels";
 import type { MarketModel } from "./models";
 import type { TicketLimits } from "./tier-view";
 
-/** The text typed in the two fields. */
+/** What the stop field holds: a stop loss price, or from V96 a trailing stop's distance. */
+export type StopMode = "price" | "trail";
+
+/** The text typed in the fields: the take profit, and the stop as a price or, in `stopMode` "trail", as a distance in percent; each stop's text is kept while the other is chosen. */
 export interface LevelFields {
   takeProfit: string;
   stopLoss: string;
+  trail: string;
+  stopMode: StopMode;
 }
 
-export const EMPTY_FIELDS: LevelFields = { takeProfit: "", stopLoss: "" };
+export const EMPTY_FIELDS: LevelFields = { takeProfit: "", stopLoss: "", trail: "", stopMode: "price" };
 
 /** What the checks found. */
 export interface LevelCheck {
@@ -32,6 +39,8 @@ export interface LevelCheck {
   estimates: Record<LevelKind, Fixed | null>;
   /** What the estimates cover: the size the order opens, or the whole position. */
   estimatedOn: EstimateBasis;
+  /** What a trailing stop named does: where it would start, from the market price now, or for a working order that it starts at the order's execution; null with none named or measured. */
+  trailNote: string | null;
   /** The levels to send, as typed. */
   named: Levels;
   /** What the levels do to the position the order leaves, by what the order does to the position held; null with none held. */
@@ -42,16 +51,30 @@ export interface LevelCheck {
 
 const KINDS: readonly LevelKind[] = ["take_profit", "stop_loss"];
 
-/** The two fields read, each as typed. */
-function readFields(fields: LevelFields): Record<LevelKind, LevelInput> {
-  return { take_profit: parseLevel(fields.takeProfit, "take profit"), stop_loss: parseLevel(fields.stopLoss, "stop loss") };
+/** What the fields hold, each as typed: the stop is read in the mode chosen, and a trailing stop only where the server takes one. */
+interface Inputs {
+  levels: Record<LevelKind, LevelInput>;
+  trail: TrailInput;
+}
+
+function readFields(fields: LevelFields, trails: boolean): Inputs {
+  const trailing = trails && fields.stopMode === "trail";
+  return {
+    levels: { take_profit: parseLevel(fields.takeProfit, "take profit"), stop_loss: trailing ? { kind: "empty" } : parseLevel(fields.stopLoss, "stop loss") },
+    trail: trailing ? parseTrail(fields.trail) : { kind: "empty" },
+  };
 }
 
 /** What the inputs, the reference and the estimate's terms say, for either surface. */
 interface Draft {
   market: MarketModel;
   minBps: number;
-  inputs: Record<LevelKind, LevelInput>;
+  inputs: Inputs;
+  /** The market price a trailing stop's first stop is measured from, and whether the stop starts at the order's execution instead; null with no price. */
+  mid: Fixed | null;
+  atExecution: boolean;
+  /** Whether only a trail set anew or moved is checked, as a request for a position does, and not each one named, as an order does. */
+  onlyMoved: boolean;
   long: boolean;
   /** The levels the engine measures: those set anew or moved. */
   measured: Levels;
@@ -69,17 +92,35 @@ interface Draft {
 }
 
 /** The levels the inputs name, a refused input read as none. */
-function namedOf(inputs: Record<LevelKind, LevelInput>): Levels {
+function namedOf(inputs: Inputs): Levels {
   const level = (input: LevelInput) => (input.kind === "level" ? input.level : null);
-  return { takeProfit: level(inputs.take_profit), stopLoss: level(inputs.stop_loss) };
+  return { takeProfit: level(inputs.levels.take_profit), stopLoss: level(inputs.levels.stop_loss), trailBps: inputs.trail.kind === "trail" ? inputs.trail.bps : null };
+}
+
+/** A trailing distance's problem, if any, and where its stop would start: its limits first, then, for a stop set anew or moved, the first stop measured from the market price against the closing price. */
+function checkedTrail(draft: Draft): { problem: string | null; start: Fixed | null } {
+  const input = draft.inputs.trail;
+  if (input.kind === "empty") return { problem: null, start: null };
+  if (input.kind === "refused") return { problem: input.message, start: null };
+  const bps = input.bps;
+  // A position request checks only a trail set anew or moved, so a rise in the market's minimum leaves a held one be; an order checks every trail it names.
+  if (draft.measured.trailBps === null && draft.onlyMoved) return { problem: null, start: null };
+  if (bps < draft.minBps || bps > MAX_TRAIL_BPS) return { problem: describeTrailBounds(draft.minBps), start: null };
+  // A working order's stop starts at its execution, and the first stop of one held unchanged is not measured again.
+  if (draft.atExecution || draft.measured.trailBps === null || draft.mid === null) return { problem: null, start: null };
+  const { first, refusal } = checkTrailStart(bps, draft.long, draft.mid, draft.reference ?? draft.mid, draft.minBps);
+  if (draft.reference === null || refusal === null) return { problem: null, start: first };
+  return { problem: describeTrailRefusal(refusal, bps, draft.long, draft.market.places, nearestTrail(draft.long, draft.mid, draft.reference, draft.minBps)), start: null };
 }
 
 function checked(draft: Draft): LevelCheck {
   const named = namedOf(draft.inputs);
   const problems: Record<LevelKind, string | null> = { take_profit: null, stop_loss: null };
   const estimates: Record<LevelKind, Fixed | null> = { take_profit: null, stop_loss: null };
+  const trail = checkedTrail(draft);
+  problems.stop_loss = trail.problem;
   for (const kind of KINDS) {
-    const input = draft.inputs[kind];
+    const input = draft.inputs.levels[kind];
     if (input.kind === "refused") problems[kind] = input.message;
     const measured = levelOf(draft.measured, kind);
     // A cap can only bring the closing price nearer the mark, which leaves a stop loss measured from the uncapped price on the safe side and a take profit not.
@@ -91,7 +132,7 @@ function checked(draft: Draft): LevelCheck {
     if (level !== null && draft.entry !== null && draft.toUsdDown !== null && draft.size > 0n) estimates[kind] = resultAtLevel(draft.long, draft.entry, draft.size, level, draft.toUsdDown);
   }
   const blocked = draft.general !== null || KINDS.some((kind) => problems[kind] !== null);
-  return { problems, general: draft.general, estimates, estimatedOn: draft.estimatedOn, named, blocked, note: draft.note };
+  return { problems, general: draft.general, estimates, estimatedOn: draft.estimatedOn, trailNote: trail.start === null ? (draft.atExecution && named.trailBps !== null && trail.problem === null ? TRAIL_RESTING_NOTE : null) : trailStartWords(formatMark(trail.start, draft.market.places)), named, blocked, note: draft.note };
 }
 
 /** What the deal ticket holds of an order. */
@@ -113,6 +154,8 @@ export interface TicketLevelsInput {
   /** Why a market order's closing price cannot be worked out, such as trading terms not yet read; it stops a new or moved level. Null otherwise. */
   unmeasured: string | null;
   limits: TicketLimits | null;
+  /** Whether the server takes a trailing stop in place of a stop loss. */
+  trails: boolean;
   fields: LevelFields;
   toUsdDown: ((amount: Fixed) => Fixed) | null;
 }
@@ -121,9 +164,9 @@ export interface TicketLevelsInput {
 export function checkTicketLevels(input: TicketLevelsInput): LevelCheck | null {
   const minBps = minLevelDistance(input.market.view);
   if (minBps === null) return null;
-  const inputs = readFields(input.fields);
+  const inputs = readFields(input.fields, input.trails);
   const named = namedOf(inputs);
-  const base = { market: input.market, minBps, inputs, entry: input.price, toUsdDown: input.toUsdDown, capped: null, estimatedOn: "order" as const };
+  const base = { market: input.market, minBps, inputs, mid: input.market.mark, atExecution: false, onlyMoved: false, entry: input.price, toUsdDown: input.toUsdDown, capped: null, estimatedOn: "order" as const };
   const buy = input.side === "buy";
   // Whether the position held is on the other side and at least the order's size: the order then only reduces it.
   const reduces = input.held !== 0n && (input.held > 0n) !== buy && absFixed(input.held) >= input.qty;
@@ -132,7 +175,7 @@ export function checkTicketLevels(input: TicketLevelsInput): LevelCheck | null {
     // A working order's levels are all measured from its own price when it is placed, and attach when it fills; what it opens, and
     // what it does to the position, are judged against the position held now.
     const note = input.held === 0n ? null : reduces ? TICKET_LEVELS_NOTES.restsReducing : (input.held > 0n) === (left > 0n) ? TICKET_LEVELS_NOTES.rests : TICKET_LEVELS_NOTES.restsReversing;
-    return checked({ ...base, long: buy, measured: named, reference: input.price, basis: "trigger", general: null, note, size: reduces ? 0n : minFixed(input.qty, absFixed(left)) });
+    return checked({ ...base, atExecution: true, long: buy, measured: named, reference: input.price, basis: "trigger", general: null, note, size: reduces ? 0n : minFixed(input.qty, absFixed(left)) });
   }
   const none = noLevels(named);
   // An empty size leaves the order's shape to the size field's own prompt.
@@ -162,6 +205,8 @@ export interface EditorLevelsInput {
   /** The mark, where that closing price is the console's own and may be capped nearer it; null where it is the engine's. */
   capped: Fixed | null;
   limits: TicketLimits | null;
+  /** Whether the server takes a trailing stop in place of a stop loss. */
+  trails: boolean;
   fields: LevelFields;
   toUsdDown: ((amount: Fixed) => Fixed) | null;
 }
@@ -169,13 +214,13 @@ export interface EditorLevelsInput {
 /** The editor's check, and whether the fields change the position's levels: saving is offered only for a change nothing stops. */
 export function checkEditorLevels(input: EditorLevelsInput): LevelCheck & { changed: boolean } {
   const minBps = minLevelDistance(input.market.view) ?? 0;
-  const inputs = readFields(input.fields);
+  const inputs = readFields(input.fields, input.trails);
   const named = namedOf(inputs);
   const measured = movedLevels(named, input.held);
   const unmeasured = input.closing === null && !noLevels(measured) ? input.noClosing : null;
   const general = unmeasured ?? levelSlotProblem(input.limits, noLevels(input.held) && !noLevels(named));
-  const check = checked({ market: input.market, minBps, inputs, long: input.qty > 0n, measured, reference: input.closing, capped: input.capped, basis: "closing", general, note: EDITOR_LEVELS_NOTE, estimatedOn: "position", entry: input.entry, size: absFixed(input.qty), toUsdDown: input.toUsdDown });
-  const refused = KINDS.some((kind) => inputs[kind].kind === "refused");
-  const changed = !refused && (named.takeProfit !== input.held.takeProfit || named.stopLoss !== input.held.stopLoss);
+  const check = checked({ market: input.market, minBps, inputs, mid: input.market.mark, atExecution: false, onlyMoved: true, long: input.qty > 0n, measured, reference: input.closing, capped: input.capped, basis: "closing", general, note: EDITOR_LEVELS_NOTE, estimatedOn: "position", entry: input.entry, size: absFixed(input.qty), toUsdDown: input.toUsdDown });
+  const refused = KINDS.some((kind) => inputs.levels[kind].kind === "refused") || inputs.trail.kind === "refused";
+  const changed = !refused && (named.takeProfit !== input.held.takeProfit || named.stopLoss !== input.held.stopLoss || named.trailBps !== input.held.trailBps);
   return { ...check, changed };
 }

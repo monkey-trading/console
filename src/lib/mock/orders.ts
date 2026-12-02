@@ -107,7 +107,7 @@ export function orderEvents(state: MockState, req: OrderRequest, account: Accoun
       ...(named.kind === "levels" ? { check: marketOrderLevels(state, req.account, account, { market: req.market, side: req.side, qty }, named.levels) } : {}),
     });
     if (!outcome.ok) return rejected(req, outcome.reject);
-    return [accepted, ...fillEvents(outcome), ...(named.kind === "levels" ? [attachLevels(account, req.account, req.market, req.side, named.levels)] : [])];
+    return [accepted, ...fillEvents(outcome), ...(named.kind === "levels" ? [attachLevels(state, account, req.account, req.market, req.side, named.levels)] : [])];
   }
   const price = parseFixed(req.kind.price);
   if (price === null || price <= 0n || price > MAX_INPUT) return rejected(req, { kind: "invalid_order", reason: "trigger price" });
@@ -121,7 +121,7 @@ export function orderEvents(state: MockState, req: OrderRequest, account: Accoun
   const slot = slotRefusal(state, account);
   if (slot !== null) return rejected(req, slot);
   // A resting order is admitted while its market is closed; it cannot trigger until the market trades. Its levels wait with it.
-  const levels = { ...(req.take_profit === undefined ? {} : { take_profit: req.take_profit }), ...(req.stop_loss === undefined ? {} : { stop_loss: req.stop_loss }) };
+  const levels = { ...(req.take_profit === undefined ? {} : { take_profit: req.take_profit }), ...(req.stop_loss === undefined ? {} : { stop_loss: req.stop_loss }), ...(req.trail_bps === undefined ? {} : { trail_bps: req.trail_bps }) };
   account.orders.set(orderId, { order_id: orderId, client_id: req.client_id, market: req.market, side: req.side, qty: req.qty, kind: req.kind, reduce_only: req.reduce_only ?? false, ...levels });
   // A newly accepted order that is already executable fills at once, as the engine checks it on insertion.
   return [accepted, ...triggerResting(state, req.account, orderId)];
@@ -214,6 +214,6 @@ function fillClosingSlice(state: MockState, address: string, order: RestingOrder
 function attachOrderLevels(state: MockState, address: string, account: AccountState, order: RestingOrder): EngineEvent[] {
   const named = namedLevels(order);
   if (named.kind !== "levels") return [];
-  const attached = attachLevels(account, address, order.market, order.side, named.levels);
+  const attached = attachLevels(state, account, address, order.market, order.side, named.levels);
   return account.levels.has(order.market) ? [attached, ...checkAttachedLevels(state, address, account, order.market)] : [attached];
 }

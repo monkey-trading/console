@@ -9,7 +9,7 @@
 
 import type { MarketId } from "./engine/types";
 import type { LevelFields } from "./level-check";
-import { levelsWire, type Levels } from "./levels";
+import { levelsWire, trailText, type Levels } from "./levels";
 
 /** The open editor's position, its draft, and the instance it was opened as. */
 export interface LevelsDraft {
@@ -29,12 +29,15 @@ export interface HeldPosition {
   levels: Levels;
 }
 
-const sameLevels = (a: Levels, b: Levels) => a.takeProfit === b.takeProfit && a.stopLoss === b.stopLoss;
+const sameLevels = (a: Levels, b: Levels) => a.takeProfit === b.takeProfit && a.stopLoss === b.stopLoss && a.trailBps === b.trailBps;
 
-/** The fields a position's levels prefill: each as the plain digits it was set with, or empty. */
+/** Whether two sets of fields hold the same stop: its mode and the text of each. */
+const sameStop = (a: LevelFields, b: LevelFields) => a.stopMode === b.stopMode && a.stopLoss === b.stopLoss && a.trail === b.trail;
+
+/** The fields a position's levels prefill: each as the plain digits it was set with, or empty; a trailing stop as its distance in percent, with the trailing mode chosen. */
 export function fieldsOf(levels: Levels): LevelFields {
   const wire = levelsWire(levels);
-  return { takeProfit: wire.take_profit ?? "", stopLoss: wire.stop_loss ?? "" };
+  return { takeProfit: wire.take_profit ?? "", stopLoss: wire.stop_loss ?? "", trail: levels.trailBps === null ? "" : trailText(levels.trailBps), stopMode: levels.trailBps === null ? "price" : "trail" };
 }
 
 /**
@@ -51,9 +54,10 @@ export function openDraft(draft: LevelsDraft | null, owner: string | null, held:
   if (shown !== -1) return { ...draft, base: position.levels, sent: draft.sent.slice(shown + 1) };
   const was = fieldsOf(draft.base);
   const now = fieldsOf(position.levels);
+  // The stop is one choice in two fields: it is replaced whole, or kept whole.
   const fields = {
     takeProfit: draft.fields.takeProfit === was.takeProfit ? now.takeProfit : draft.fields.takeProfit,
-    stopLoss: draft.fields.stopLoss === was.stopLoss ? now.stopLoss : draft.fields.stopLoss,
+    ...(sameStop(draft.fields, was) ? { stopLoss: now.stopLoss, trail: now.trail, stopMode: now.stopMode } : { stopLoss: draft.fields.stopLoss, trail: draft.fields.trail, stopMode: draft.fields.stopMode }),
   };
   return { ...draft, base: position.levels, fields };
 }
