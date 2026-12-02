@@ -2,7 +2,7 @@
 
 /** One amount form of the notes page: a labelled amount with a button that fills the most it may be, a submit button, and the problems and refusals under it. */
 
-import { useId, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { AMOUNT_INPUT } from "../amount-input";
 
@@ -25,6 +25,8 @@ export interface AmountFieldProps {
   /** The gate's reason signing is unavailable, as `useSignGate` words it. */
   gate: { blocked: boolean; describedBy: string | undefined; note: ReactNode };
   busy: boolean;
+  /** What a screen reader is told once a request is taken, which the screen shows by its figures alone; empty until then. */
+  announce: string;
   onText: (text: string) => void;
   onFill: () => void;
   onSubmit: () => void;
@@ -32,12 +34,20 @@ export interface AmountFieldProps {
 }
 
 /** An amount form: the same controls, hints and refusals for subscribing and for redeeming. */
-export function AmountField({ title, label, fill, submit, notice, text, problem, blocked, gate, busy, onText, onFill, onSubmit, children }: AmountFieldProps) {
+export function AmountField({ title, label, fill, submit, notice, text, problem, blocked, gate, busy, announce, onText, onFill, onSubmit, children }: AmountFieldProps) {
   const id = useId();
+  const section = useRef<HTMLElement>(null);
+  // Removed while it holds focus, as the page's figures can make it, the panel around it takes the focus, so the user's place is not dropped to the top of the page.
+  useLayoutEffect(() => {
+    const node = section.current;
+    return () => {
+      if (node !== null && node.contains(document.activeElement)) node.closest<HTMLElement>("[data-focus-home]")?.focus();
+    };
+  }, []);
   const reason = `${id}-reason`;
   const ready = text.trim() !== "" && problem === null && blocked === null && !busy && !gate.blocked;
   return (
-    <section aria-labelledby={`${id}-title`} className="border-t border-line p-3 first:border-t-0">
+    <section ref={section} aria-labelledby={`${id}-title`} className="border-t border-line p-3 first:border-t-0">
       <h4 id={`${id}-title`} className="text-label tracking-caps text-fg-3 uppercase">{title}</h4>
       <form onSubmit={(event) => { event.preventDefault(); if (ready) onSubmit(); }}>
         <div className="mt-3 flex items-center justify-between text-caption text-fg-2">
@@ -48,6 +58,7 @@ export function AmountField({ title, label, fill, submit, notice, text, problem,
           <input {...AMOUNT_INPUT} id={id} value={text} inputMode="decimal" maxLength={24} onChange={(event) => onText(event.target.value)} className={INPUT} />
           <button type="submit" aria-disabled={!ready} aria-describedby={blocked === null ? gate.describedBy : reason} className={SUBMIT}>{submit}</button>
         </div>
+        <p role="status" className="sr-only">{announce}</p>
         {children}
         {blocked !== null && <p id={reason} className="mt-2 text-label leading-relaxed text-fg-3">{blocked}</p>}
         {gate.note}

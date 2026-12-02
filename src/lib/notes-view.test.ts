@@ -78,7 +78,7 @@ describe("redemption checks", () => {
   it("allows less than 10 USDC only as the whole holding, and nothing above the holding", () => {
     expect(redeemProblem(fixedFromInt(5), "5", claim)).toBe("The minimum redemption is 10 USDC, unless you redeem your whole holding.");
     expect(redeemProblem(fixedFromInt(5), "5", fixedFromInt(5))).toBeNull();
-    expect(redeemProblem(fixedFromInt(1_001), "1001", claim)).toBe("That is more than your holding. To redeem all of it, press All.");
+    expect(redeemProblem(fixedFromInt(1_001), "1001", claim)).toBe("The amount is more than your holding. To redeem all of it, press All.");
     expect(redeemProblem(null, "x", claim)).toBe(AMOUNT_HINT);
     expect(redeemProblem(null, "0.00", claim)).toBe("Enter an amount above zero.");
     expect(redeemProblem(fixedFromInt(10), "10", claim)).toBeNull();
@@ -102,7 +102,8 @@ describe("describeWaiting", () => {
   });
 
   it("names a change of the tier boosts", () => {
-    expect(describeWaiting(TERMS, { terms: { ...TERMS, tier_boosts_bps: [0, 500] }, applies_at: 0 })[1]).toBe("The boosts that volume tiers add to the coupon change.");
+    expect(describeWaiting(TERMS, { terms: { ...TERMS, tier_boosts_bps: [0, 500] }, applies_at: 0 })[1]).toBe("The boosts that volume tiers add to the coupon change from Tier 0: +0.00%, Tier 1: +10.00%, Tier 2: +25.00% to Tier 0: +0.00%, Tier 1: +5.00%.");
+    expect(describeWaiting({ ...TERMS, tier_boosts_bps: [] }, { terms: { ...TERMS, tier_boosts_bps: [100] }, applies_at: 0 })[1]).toBe("The boosts that volume tiers add to the coupon change from none to Tier 0: +1.00%.");
   });
 });
 

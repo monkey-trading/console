@@ -18,7 +18,7 @@ import { useSignGate } from "../SignGate";
 import { AmountField } from "./AmountField";
 
 /** What a subscription does, under its button. */
-const SUBSCRIBE_NOTE = "Only cash you could withdraw can be subscribed, and it leaves your balance at once. You can redeem it after the notice period.";
+const SUBSCRIBE_NOTE = "Only cash you could withdraw can be subscribed, and it leaves your balance at once. You can request a redemption at any time, and it is paid after its notice period.";
 
 /** The subscription form, for a connected account. `redeeming` is whether a redemption of its notes is waiting, and `full` whether the notes have no capacity left; each blocks a subscription. */
 export function SubscribeForm({ view, redeeming, full }: { view: NotesView; redeeming: boolean; full: boolean }) {
@@ -27,6 +27,7 @@ export function SubscribeForm({ view, redeeming, full }: { view: NotesView; rede
   const [text, setText] = useState("");
   // From the press until the request is settled, which outlasts the wallet's busy state: a second press would sign a second subscription.
   const [pending, setPending] = useState(false);
+  const [announce, setAnnounce] = useState("");
   const gate = useSignGate(`${useId()}-gate`);
   const limit = account ? subscribeLimit(withdrawableOf(account), view) : 0n;
   const value = parseAmount(text);
@@ -35,13 +36,18 @@ export function SubscribeForm({ view, redeeming, full }: { view: NotesView; rede
   return (
     <AmountField
       title="Subscribe" label="Amount (USDC)" fill={`Max ${formatUsd(limit)}`} submit="Subscribe" notice={<Notice surface="notesSubscribe" />}
-      text={text} problem={problem} blocked={blocked} gate={gate} busy={busy || pending}
-      onText={setText} onFill={() => setText(plainUsdc(limit))}
+      text={text} problem={problem} blocked={blocked} gate={gate} busy={busy || pending} announce={announce}
+      onText={(next) => { setText(next); setAnnounce(""); }} onFill={() => setText(plainUsdc(limit))}
       // A request clears only the field it was made from: an amount typed while it waited for the wallet stays.
       onSubmit={() => {
         if (value === null) return;
         setPending(true);
-        void subscribeNotes(store, value).then((taken) => taken && setText((now) => (now === text ? "" : now))).finally(() => setPending(false));
+        setAnnounce("");
+        void subscribeNotes(store, value).then((taken) => {
+          if (!taken) return;
+          setText((now) => (now === text ? "" : now));
+          setAnnounce(`Subscribed ${formatUsd(value)} to senior notes.`);
+        }).finally(() => setPending(false));
       }}
     >
       <p className="mt-2 text-label leading-relaxed text-fg-3">{SUBSCRIBE_NOTE}</p>

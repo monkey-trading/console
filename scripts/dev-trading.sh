@@ -31,7 +31,7 @@
 #
 # TRADING_SCENARIO=notes runs the senior notes scenario instead (scripts/live/dev-notes.live.test.ts), on a node whose genesis opens the
 # notes at the engine's labelled fixture terms (a 5% coupon, a capacity of three times the house's own equity, a 28-day redemption notice):
-# a funded wallet reads the terms, is stopped at the control for a subscription under 10 USDC and one past its cash, subscribes and holds
+# a funded wallet reads the terms, is refused by the server, with the refusal worded at the subscription's control, for a subscription under 10 USDC and one past its cash, subscribes and holds
 # the notes at par in the account read, queues a redemption that the queue lists with its due time, and is refused a second one and a
 # subscription while it waits.
 #
@@ -204,7 +204,7 @@ if ! ENGINE_NODE_URL="$api" ENGINE_BIN="$engine_bin" NODE_CONFIG="$node_config" 
   exit 1
 fi
 if [[ "$scenario" == notes ]]; then
-  echo "PASS: the notes' terms read, a subscription under 10 USDC and one past the cash stopped at the control, a subscription held at par, a redemption queued with its due time, and a second redemption and a subscription refused while it waits"
+  echo "PASS: the notes' terms read, a subscription under 10 USDC and one past the cash refused by the server and worded at the control, a subscription held at par, a redemption queued with its due time, and a second redemption and a subscription refused while it waits"
   exit 0
 fi
 if [[ "$scenario" == portfolio ]]; then

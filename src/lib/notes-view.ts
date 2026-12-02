@@ -88,7 +88,7 @@ export function subscribeProblem(value: Fixed | null, text: string, limit: Fixed
 export function redeemProblem(value: Fixed | null, text: string, claim: Fixed): string | null {
   if (text.trim() !== "" && value === null) return unreadHint(text);
   if (value === null) return null;
-  if (value > claim) return "That is more than your holding. To redeem all of it, press All.";
+  if (value > claim) return "The amount is more than your holding. To redeem all of it, press All.";
   if (value < MINIMUM_AMOUNT && value < claim) return "The minimum redemption is 10 USDC, unless you redeem your whole holding.";
   return null;
 }
@@ -126,12 +126,15 @@ export const formatNotice = (ms: number): string => formatSpanWords(ms);
 /** A time as the page states it, in UTC with the year: `2026-12-30 08:00 UTC`. */
 export const formatDue = (ms: number): string => `${formatStampWithYear(ms)} UTC`;
 
+/** Each volume tier's boost as the Terms panel lists it: `Tier 0: +0.00%, Tier 1: +10.00%`; empty while the terms list none. */
+export const describeBoosts = (boostsBps: readonly number[]): string => boostsBps.map((boost, tier) => `Tier ${tier}: +${formatRate(boost)}`).join(", ");
+
 /** The sentences that say what a waiting change of terms changes, each naming the old and the new figure. */
 export function describeWaiting(current: NoteTermsWire, waiting: WaitingTermsWire): string[] {
   const next = waiting.terms;
   const lines = [`A change to the terms of the notes, approved by a vote, applies on ${formatDue(waiting.applies_at)}.`];
   if (next.coupon_bps !== current.coupon_bps) lines.push(`The coupon changes from ${formatRate(current.coupon_bps)} to ${formatRate(next.coupon_bps)} a year.`);
-  if (next.tier_boosts_bps.join() !== current.tier_boosts_bps.join()) lines.push("The boosts that volume tiers add to the coupon change.");
+  if (next.tier_boosts_bps.join() !== current.tier_boosts_bps.join()) lines.push(`The boosts that volume tiers add to the coupon change from ${describeBoosts(current.tier_boosts_bps) || "none"} to ${describeBoosts(next.tier_boosts_bps) || "none"}.`);
   if (next.coverage_bps !== current.coverage_bps) lines.push(`The capacity of the notes changes from ${formatMultiple(current.coverage_bps)} to ${formatMultiple(next.coverage_bps)} times the house's own equity.`);
   if (next.redemption_notice_ms !== current.redemption_notice_ms) lines.push(`The notice before a redemption is paid changes from ${formatNotice(current.redemption_notice_ms)} to ${formatNotice(next.redemption_notice_ms)}.`);
   if (next.cut_notice_ms !== current.cut_notice_ms) lines.push(`The notice before a change that is worse for holders applies changes from ${formatNotice(current.cut_notice_ms)} to ${formatNotice(next.cut_notice_ms)}.`);

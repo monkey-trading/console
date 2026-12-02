@@ -13,7 +13,7 @@ import { houseNav, tierOfAccount } from "./accounts";
 import { withdrawable } from "./funds";
 import { checkAccess, identifySigner } from "./orders";
 import { EPOCH_MS, FLOOR_USD } from "./monkey-state";
-import { MINIMUM_AMOUNT } from "../notes-view";
+import { boostBpsOf, MINIMUM_AMOUNT } from "../notes-view";
 import type { MockHolding } from "./notes-state";
 import type { MockState } from "./state";
 
@@ -57,7 +57,7 @@ function capacityOf(state: MockState, claims: Fixed = claimsOf(state)): Fixed {
 function accrual(state: MockState, address: string, holding: MockHolding, until: number): Fixed {
   const { terms } = state.notes;
   const tier = tierOfAccount(state, state.account(address)).tier;
-  const boost = terms.tier_boosts_bps[tier] ?? terms.tier_boosts_bps[terms.tier_boosts_bps.length - 1] ?? 0;
+  const boost = boostBpsOf(terms, tier);
   const elapsed = Math.max(0, until - holding.accruedTo);
   return (holding.claim * BigInt(terms.coupon_bps) * BigInt(10_000 + boost) * BigInt(elapsed)) / (100_000_000n * BigInt(YEAR_MS));
 }

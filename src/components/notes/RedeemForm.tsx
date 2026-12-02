@@ -24,6 +24,7 @@ export function RedeemForm({ holding }: { holding: HoldingModel }) {
   const [draft, setDraft] = useState<RedeemDraft>(EMPTY_REDEEM);
   // From the press until the request is settled, which outlasts the wallet's busy state: a second press would sign a second request.
   const [pending, setPending] = useState(false);
+  const [announce, setAnnounce] = useState("");
   const gate = useSignGate(`${useId()}-gate`);
   const value = parseAmount(draft.text);
   const problem = redeemDraftProblem(draft, value, holding.claim);
@@ -32,13 +33,18 @@ export function RedeemForm({ holding }: { holding: HoldingModel }) {
   return (
     <AmountField
       title="Redeem" label="Amount of your claim (USDC)" fill={`All ${formatUsd(holding.claim)}`} submit="Request redemption" notice={<Notice surface="notesRedeem" />}
-      text={draft.text} problem={problem} blocked={blocked} gate={gate} busy={busy || pending}
-      onText={(text) => setDraft({ text, whole: false })} onFill={() => setDraft(wholeDraft(holding.claim))}
+      text={draft.text} problem={problem} blocked={blocked} gate={gate} busy={busy || pending} announce={announce}
+      onText={(text) => { setDraft({ text, whole: false }); setAnnounce(""); }} onFill={() => setDraft(wholeDraft(holding.claim))}
       // A request clears only the field it was made from: an amount typed while it waited for the wallet stays.
       onSubmit={() => {
         if (request === null) return;
         setPending(true);
-        void redeemNotes(store, request.amount, request.whole).then((taken) => taken && setDraft((now) => (now.text === draft.text && now.whole === draft.whole ? EMPTY_REDEEM : now))).finally(() => setPending(false));
+        setAnnounce("");
+        void redeemNotes(store, request.amount, request.whole).then((taken) => {
+          if (!taken) return;
+          setDraft((now) => (now.text === draft.text && now.whole === draft.whole ? EMPTY_REDEEM : now));
+          setAnnounce(request.whole ? "Redemption of your whole holding requested. The holding shows when it is due." : `Redemption of ${formatUsd(request.amount)} requested. The holding shows when it is due.`);
+        }).finally(() => setPending(false));
       }}
     >
       <p className="mt-2 text-label leading-relaxed text-fg-3">{REDEEM_NOTE}</p>

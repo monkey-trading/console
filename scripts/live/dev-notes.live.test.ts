@@ -1,7 +1,7 @@
 /**
  * The senior notes dev scenario: the console's store and actions against a real dev node whose genesis opens the notes
  * (`TRADING_SCENARIO=notes scripts/dev-trading.sh`). A funded wallet reads the notes' terms through the signed client,
- * is stopped at the control with the engine's own reasons for a subscription under 10 USDC and one past its cash, subscribes
+ * is refused by the server, with its own reasons worded at the subscription's control, for a subscription under 10 USDC and one past its cash, subscribes
  * and holds the notes at par in the account read, queues a redemption that the queue lists with its due time after the notice
  * in force, and is refused a second redemption and a subscription while it waits.
  */
@@ -49,7 +49,7 @@ describe("the senior notes on a node that opens them", () => {
     expect(await holding()).toBeUndefined();
   });
 
-  it("refuses a subscription under 10 USDC and one past the cash, each at the subscription's control, in the engine's reasons in plain words", async () => {
+  it("shows the server's refusal of a subscription under 10 USDC and of one past the cash at the subscription's control, in plain words", async () => {
     expect(await subscribeNotes(rig.store, fixedFromInt(9))).toBe(false);
     expect(snapshot().notices.notesSubscribe?.text).toBe("The minimum subscription is 10 USDC.");
     expect(await subscribeNotes(rig.store, fixedFromInt(20_000))).toBe(false);

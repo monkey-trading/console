@@ -35,7 +35,7 @@ describe("subscribing to the senior notes", () => {
     expect(provider.calls.filter((c) => c.method === "eth_signTypedData_v4")).toHaveLength(1);
   });
 
-  it("puts the engine's refusal at the control in plain words, and reads the account and the notes again", async () => {
+  it("puts the engine's refusal at the control in plain words, and reads the account again", async () => {
     const { client, store } = await connected();
     client.answer = (posted) => ({ seq: 1, events: [{ type: "notes_rejected", account: ACCOUNT, amount: (posted.body as NotesRequest).amount, reason: { kind: "notes_refused", reason: "the notes' claims would pass their capacity, 1000 USD" } }] });
     const reads = client.marketReads;

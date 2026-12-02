@@ -8,7 +8,7 @@ import { formatHold } from "./fee-words";
 import { absFixed, fixedFromWire, formatFixedPlaces, formatUsd } from "./fixed";
 import { formatMonkey, formatRate } from "./format";
 import { describeLevelEvent, describeLevelReject } from "./level-words";
-import { describeNotesRefusal } from "./notes-words";
+import { describeNotesRefusal, describeSubscriptionFunds } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
 import { formatDue } from "./notes-view";
 import { noPriceRefusal } from "./unpriced";
@@ -174,7 +174,7 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "notes_subscribed": return `Senior notes subscribed: ${usd(event.amount)}`;
     case "notes_redemption_queued": return `Senior notes redemption of ${usd(event.amount)} queued, due ${formatDue(event.due)}`;
     case "notes_redeemed": return `Senior notes redeemed: ${usd(event.paid)} paid for a claim of ${usd(event.amount)}`;
-    case "notes_rejected": return `Senior notes request rejected: ${describeReject(event.reason)}`;
+    case "notes_rejected": return `Senior notes request rejected: ${event.reason.kind === "insufficient_funds" ? describeSubscriptionFunds(event.reason.available) : describeReject(event.reason)}`;
     // The coupon's accrual and a change of terms are the notes page's to show, not the viewer's activity.
     case "notes_accrued": return null;
     case "note_terms_set": return null;

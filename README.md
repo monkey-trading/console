@@ -75,8 +75,8 @@ only.
 
 ### Signing
 
-You connect a browser wallet, or a wallet app through WalletConnect. Deposits, withdrawals and
-MONKEY claims are always signed by the wallet. Orders, cancellations, Cancel all and Close all are
+You connect a browser wallet, or a wallet app through WalletConnect. Deposits, withdrawals, MONKEY
+claims, and subscribing to and redeeming senior notes are always signed by the wallet. Orders, cancellations, Cancel all and Close all are
 signed by a session key: a key held in this browser that places orders without a wallet prompt.
 The wallet authorises the session key with one signature. An account that has already declared its
 eligibility gives that signature right after it connects, and a new account gives it in the setup
