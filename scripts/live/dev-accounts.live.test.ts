@@ -102,7 +102,7 @@ describe("the Accounts page against a dev node", () => {
 
   it("words the node's refusal of a transfer under 1 USDC and one past the cash, when they are sent past the page's own checks", async () => {
     expect(await transferCash(rig.store, ACCOUNT, derived(0), parseFixed("0.5") ?? 0n)).toBe(false);
-    expect(snapshot().notices.transfer?.text).toBe("The minimum transfer is 1 USDC.");
+    expect(snapshot().notices.transfer?.text).toBe("This transfer was not made. The minimum transfer is 1 USDC.");
     expect(await transferCash(rig.store, ACCOUNT, derived(0), fixedFromInt(70_000))).toBe(false);
     expect(snapshot().notices.transfer?.text).toBe(`Insufficient funds. You can transfer at most $${formatFixedPlaces(fixedFromInt(40_000), 2)} from Main account at the moment.`);
   });
@@ -115,14 +115,16 @@ describe("the Accounts page against a dev node", () => {
       const signature = await wallet.sign({ summary: "transfer 10 USDC", typed: transferTypedData(requestDomain(31337, VAULT), ACCOUNT, to, "10", terms) });
       const refused = await client().subAccounts.transfer({ account: ACCOUNT, to, amount: "10", auth: { nonce: terms.nonce, expires_at: terms.expiresAt, signature } }).catch((error: unknown) => error);
       expect(refused).toBeInstanceOf(EngineError);
-      expect(describeSubAccountError(refused)).toBe("Cash can be moved only between your own accounts, and not from an account to itself.");
+      expect(describeSubAccountError(refused)).toBe("This transfer was not made. Cash can be moved only between your own accounts, and not from an account to itself.");
     }
   });
 
   it("opens up to ten and words the eleventh: the page stops it, and the node refuses it", async () => {
     // The node's reads apply durable batches, so each opening is read before the next is asked for, as a trader's presses are.
     for (let i = 2; i < 10; i += 1) {
-      expect(await openSubAccount(rig.store)).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 1_500)); // a trader's presses are further apart than the node's request rate for a new account
+      const opened = await openSubAccount(rig.store);
+      expect([opened, snapshot().notices.accounts?.text]).toEqual([true, undefined]);
       await wait(() => snapshot().subAccounts.owned.length === i + 1, 30_000, `Sub-account ${i + 1} in the account read`);
     }
     await wait(() => snapshot().subAccounts.owned.length === 10, 60_000, "ten sub-accounts in the account read");
@@ -136,7 +138,7 @@ describe("the Accounts page against a dev node", () => {
     const signature = await wallet.sign({ summary: "open Sub-account 11", typed: openSubAccountTypedData(requestDomain(31337, VAULT), ACCOUNT, 10, terms) });
     const answer = await client().subAccounts.open({ account: ACCOUNT, index: 10, auth: { nonce: terms.nonce, expires_at: terms.expiresAt, signature } });
     expect(answer.events[0]).toMatchObject({ type: "sub_account_rejected", reason: { kind: "too_many_sub_accounts" } });
-  }, 120_000);
+  }, 180_000);
 
   it("makes the terminal act for the account chosen on the page", async () => {
     chooseAccount(rig.store, derived(0));
