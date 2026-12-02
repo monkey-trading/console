@@ -35,7 +35,7 @@ export interface FeedState<T> {
 export interface FeedSpec<T> {
   key: string;
   everyMs: number;
-  /** `alive` turns false once nothing follows the feed or the page has closed, so a read of several requests stops asking and throws `ReadInterrupted`. */
+  /** `alive` turns false once nothing follows the feed or the page has closed, so a read of several requests stops asking; it may throw `ReadInterrupted` to keep nothing it read. */
   read(previous: T | null, alive: () => boolean): Promise<T>;
 }
 

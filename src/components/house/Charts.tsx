@@ -22,7 +22,9 @@ const EXPOSURE_LINES: readonly LineSpec[] = [
   { id: "long", metric: "long", label: "Long", tip: "The total size of traders' long positions in this market. A long position profits when the price rises, and the house, as counterparty, incurs the corresponding loss.", tone: "glow", nonNegative: true, sampled: true },
   { id: "short", metric: "short", label: "Short", tip: "The total size of traders' short positions in this market. A short position profits when the price falls, and the house, as counterparty, incurs the corresponding loss.", tone: "ember", nonNegative: true, sampled: true },
 ];
-const VOLUME_LINES: readonly LineSpec[] = [{ id: "volume", metric: "volume", label: "Volume", tip: "This is the total value traded in this market in each period, in US dollars. Opening and closing a position both count.", tone: "amber", area: true, nonNegative: true }];
+const VOLUME_LINES: readonly LineSpec[] = [{ id: "volume", metric: "volume", label: "Latest period", tip: "This is the total value traded in this market in the most recent period on the chart, in US dollars. Opening and closing a position both count.", tone: "amber", area: true, nonNegative: true }];
+const EXPOSURE_TIP = "The total size of traders' long and short positions in the selected market, in US dollars. The house is the counterparty to both sides.";
+const MARKET_EXPOSURE_TIP = "The total size of traders' long and short positions in this market, in US dollars. The house is the counterparty to both sides.";
 const QUEUE_LINES: readonly LineSpec[] = [{ id: "queue", metric: "withdrawal_queue", label: "Queued", tip: "The amount still owed to traders whose withdrawal requests are waiting in the queue.", tone: "amber", area: true, nonNegative: true }];
 
 const selectNav = (s: ConsoleState) => ({ nav: fixedToNumber(s.house.nav) });
@@ -65,7 +67,7 @@ export function ExposureChart({ range, className, pending, only }: { range?: Ran
   return (
     <SeriesPanel
       title="House exposure"
-      tip="The total size of traders' long and short positions in the selected market, in US dollars. The house is the counterparty to both sides."
+      tip={only === undefined ? EXPOSURE_TIP : MARKET_EXPOSURE_TIP}
       lines={EXPOSURE_LINES}
       markets={markets}
       range={range}

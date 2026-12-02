@@ -24,6 +24,7 @@ import { FinancingPanel } from "./FinancingPanel";
 import { MarketFigures } from "./MarketFigures";
 import { MarketTerms } from "./MarketTerms";
 import { PriceStatistics } from "./PriceStatistics";
+import { selectEnclave } from "./use-enclave";
 
 const LINK = "text-caption text-glow hover:text-glow-hover focus-visible:outline-2 focus-visible:outline-glow";
 
@@ -49,14 +50,15 @@ function PriceLine({ market }: { market: number }) {
 /** The page for the market named by `symbol`, or a prompt to choose one when the address names none. */
 export function MarketPage({ symbol }: { symbol: string | null }) {
   const { store } = useSession();
-  const { blocked, ready, fresh, simulated } = useHouseReads();
+  const { blocked, ready, fresh, simulated } = useHouseReads(true);
   const select = useCallback((s: ConsoleState): Identity | null => {
     const m = symbol === null ? undefined : s.markets.find((x) => x.symbol.toUpperCase() === symbol.toUpperCase());
     return m === undefined ? null : { id: m.id, symbol: m.symbol, name: m.name, assetClass: m.view.asset_class };
   }, [symbol]);
   const market = useSelected(select);
   // Financing is read only for a server that provides it, and its place is held while the first answer is awaited.
-  const financing = useFeed(useMemo(() => (market === null ? null : financingFeed(store, market.id)), [store, market]));
+  const enclave = useSelected(selectEnclave);
+  const financing = useFeed(useMemo(() => (market === null ? null : financingFeed(store, market.id, enclave)), [store, market, enclave]));
   const showFinancing = financing.status !== "unavailable" || financing.data !== null;
   return (
     <div role="region" aria-label="Market details" tabIndex={0} className="relative min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow lg:overflow-y-auto">
@@ -77,7 +79,7 @@ export function MarketPage({ symbol }: { symbol: string | null }) {
         {!blocked && !ready && <p className="mt-3 text-data text-fg-2">{simulated ? "Loading the demo figures…" : "Loading figures…"}</p>}
         {ready && market === null && (
           <p className="mt-3 text-data text-fg-2">
-            {symbol === null ? "No market has been chosen." : `This trading server does not list a market called ${symbol}.`} <Link href="/" className={LINK}>Return to trading</Link> to choose from the markets it lists.
+            {symbol === null ? "No market has been chosen." : `This trading server does not list a market called ${symbol}.`} <Link href="/" className={`${LINK} underline`}>Return to trading</Link> to choose from the markets it lists.
           </p>
         )}
         {ready && market !== null && (

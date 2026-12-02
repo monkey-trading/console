@@ -23,13 +23,17 @@ const READ_DAYS = 33;
 const PAGE_LIMIT = 3;
 
 /**
+ * Every feed here is keyed by the verified `enclave` whose answers it holds: a different enclave answers
+ * afresh, as the console does for any read that keeps signed answers, and nothing the replaced one signed
+ * is read again as the new one's.
+ *
  * A market's daily financing, a year of it. A node that does not serve the metric answers 400 for the unknown name, which reads
  * as not served, so the page shows nothing in its place.
  */
-export function financingFeed(store: ConsoleStore, market: MarketId): FeedSpec<SeriesData> {
+export function financingFeed(store: ConsoleStore, market: MarketId, enclave: string | null): FeedSpec<SeriesData> {
   const series = seriesFeed(store, "financing", market, "1y");
   return {
-    key: `financing:${market}`,
+    key: `financing:${market}:${enclave ?? "-"}`,
     everyMs: FINANCING_EVERY_MS,
     async read(previous, alive) {
       try {
@@ -63,24 +67,26 @@ async function fetchCloses(store: ConsoleStore, market: MarketId): Promise<Daily
  * is not kept, and a read in progress is shared.
  */
 class CloseHistories {
-  private readonly held = new Map<MarketId, { at: number; closes: DailyClose[] }>();
-  private readonly reading = new Map<MarketId, Promise<DailyClose[]>>();
+  private readonly held = new Map<string, { at: number; closes: DailyClose[] }>();
+  private readonly reading = new Map<string, Promise<DailyClose[]>>();
 
   constructor(private readonly store: ConsoleStore) {}
 
-  closes(market: MarketId): Promise<DailyClose[]> {
+  /** The market's closing prices as the `enclave` that signed them gave them. */
+  closes(market: MarketId, enclave: string | null): Promise<DailyClose[]> {
+    const key = `${enclave ?? "-"}:${market}`;
     const now = nodeNow(this.store);
-    const kept = this.held.get(market);
+    const kept = this.held.get(key);
     if (kept !== undefined && now - kept.at < HISTORY_EVERY_MS) return Promise.resolve(kept.closes);
-    const reading = this.reading.get(market);
+    const reading = this.reading.get(key);
     if (reading !== undefined) return reading;
     const read = fetchCloses(this.store, market)
       .then((closes) => {
-        this.held.set(market, { at: now, closes });
+        this.held.set(key, { at: now, closes });
         return closes;
       })
-      .finally(() => this.reading.delete(market));
-    this.reading.set(market, read);
+      .finally(() => this.reading.delete(key));
+    this.reading.set(key, read);
     return read;
   }
 }
@@ -98,8 +104,8 @@ function historiesOf(store: ConsoleStore): CloseHistories {
 }
 
 /** A market's closing prices over the statistics window. */
-export function closesFeed(store: ConsoleStore, market: MarketId): FeedSpec<DailyClose[]> {
-  return { key: `closes:${market}`, everyMs: HISTORY_EVERY_MS, read: () => historiesOf(store).closes(market) };
+export function closesFeed(store: ConsoleStore, market: MarketId, enclave: string | null): FeedSpec<DailyClose[]> {
+  return { key: `closes:${market}:${enclave ?? "-"}`, everyMs: HISTORY_EVERY_MS, read: () => historiesOf(store).closes(market, enclave) };
 }
 
 /** One other market's correlation with the page's market. */
@@ -118,19 +124,19 @@ export interface CorrelationRow {
  * had, marked failed, and is read again at the next scan. A scan stopped part-way throws
  * `ReadInterrupted`, so no half-finished table is kept, and the markets it had read are not read again.
  */
-export function correlationsFeed(store: ConsoleStore, market: MarketId, others: readonly { id: MarketId; symbol: string }[]): FeedSpec<CorrelationRow[]> {
+export function correlationsFeed(store: ConsoleStore, market: MarketId, others: readonly { id: MarketId; symbol: string }[], enclave: string | null): FeedSpec<CorrelationRow[]> {
   const history = historiesOf(store);
   return {
-    key: `correlations:${market}:${others.map((o) => o.id).join(",")}`,
+    key: `correlations:${market}:${enclave ?? "-"}:${others.map((o) => o.id).join(",")}`,
     everyMs: HISTORY_EVERY_MS,
     async read(previous, alive) {
-      const own = await history.closes(market);
+      const own = await history.closes(market, enclave);
       const rows: CorrelationRow[] = [];
       for (const other of others) {
         if (other.id === market) continue;
         if (!alive()) throw new ReadInterrupted();
         try {
-          rows.push({ market: other.id, symbol: other.symbol, result: correlation(own, await history.closes(other.id)), failed: false });
+          rows.push({ market: other.id, symbol: other.symbol, result: correlation(own, await history.closes(other.id, enclave)), failed: false });
         } catch (error) {
           store.noteAccess(error);
           rows.push({ market: other.id, symbol: other.symbol, result: previous?.find((row) => row.market === other.id)?.result ?? null, failed: true });

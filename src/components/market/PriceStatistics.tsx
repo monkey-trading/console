@@ -11,10 +11,11 @@ import { closesFeed, correlationsFeed, type CorrelationRow } from "@/lib/store/m
 
 import { useSession } from "../ConsoleProvider";
 import { Panel, Quiet, Row } from "../house/Panel";
-import { useFeed } from "../house/use-feed";
+import { useFeed, useSelected } from "../house/use-feed";
 import { useMarketOptions } from "../house/use-markets";
+import { selectEnclave } from "./use-enclave";
 
-const METHOD = `Volatility is the sample standard deviation of daily price changes over the last ${STATS_WINDOW_DAYS} days, shown as a yearly percentage using 365 days for crypto markets and 252 trading days for all others. A change across a missing day is not counted. Correlation compares daily price changes on the days when both markets have a closing price. Closing prices are taken at midnight UTC, and today is left out.`;
+const METHOD = `Volatility is the sample standard deviation of daily logarithmic price changes over the last ${STATS_WINDOW_DAYS} days, shown as a yearly percentage using 365 days for crypto markets and 252 trading days for all others. For crypto markets, a change across a missing day is left out, and for all others, a change across more than four days is left out. Correlation compares the price changes between the days on which both markets have a closing price. Closing prices are taken at midnight UTC, and today is left out.`;
 const SCALE = "A correlation of +1 means two markets have moved together, 0 means their daily changes show no consistent relationship, and −1 means they have moved in opposite directions.";
 
 /** A correlation as a signed figure, or the reason there is none. */
@@ -37,8 +38,9 @@ export function PriceStatistics({ market, assetClass, className }: { market: Mar
   const { store } = useSession();
   const options = useMarketOptions();
   const others = useMemo(() => options.map((o) => ({ id: o.id, symbol: o.label })), [options]);
-  const closes = useFeed(useMemo(() => closesFeed(store, market), [store, market]));
-  const correlations = useFeed(useMemo(() => (others.length === 0 ? null : correlationsFeed(store, market, others)), [store, market, others]));
+  const enclave = useSelected(selectEnclave);
+  const closes = useFeed(useMemo(() => closesFeed(store, market, enclave), [store, market, enclave]));
+  const correlations = useFeed(useMemo(() => (others.length === 0 ? null : correlationsFeed(store, market, others, enclave)), [store, market, others, enclave]));
   const vol = closes.data === null ? null : volatility(closes.data, periodsPerYear(assetClass), maxReturnGapDays(assetClass));
   const rows = useMemo(() => orderCorrelations(correlations.data ?? []), [correlations.data]);
   const unavailable = closes.status === "unavailable" && closes.data === null;
@@ -51,7 +53,7 @@ export function PriceStatistics({ market, assetClass, className }: { market: Mar
       ) : (
         <>
           <dl className="space-y-1">
-            <Row label={`Volatility, ${STATS_WINDOW_DAYS} days`} tip="The typical size of this market's daily price changes, shown as a yearly percentage. A higher figure means larger price swings." value={closes.data === null ? "…" : vol === null ? "Not yet available" : `${(vol * 100).toFixed(1)}%`} />
+            <Row label={`Volatility, ${STATS_WINDOW_DAYS} days`} tip="Volatility measures the typical size of this market's daily price changes, shown as a yearly percentage. A higher figure means larger price swings." value={closes.data === null ? "…" : vol === null ? "Not yet available" : `${(vol * 100).toFixed(1)}%`} />
           </dl>
           {closes.data !== null && vol === null && <p className="text-label text-fg-3">There are fewer than {MIN_RETURNS} days of price changes for this market, so its volatility cannot yet be shown.</p>}
           {rows.length > 0 ? (
