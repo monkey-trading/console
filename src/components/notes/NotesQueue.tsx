@@ -10,10 +10,10 @@ import { shortHex } from "@/lib/format";
 import { Panel, Quiet } from "../house/Panel";
 
 /** The queue the read lists, with the reader's own place marked. `address` is the connected account, or null. */
-export function NotesQueue({ view, address, className }: { view: NotesView; address: string | null; className?: string }) {
+export function NotesQueue({ view, address }: { view: NotesView; address: string | null }) {
   const mine = address?.toLowerCase();
   return (
-    <Panel title="Redemption queue" tip="Redemptions are paid in the order they were requested, once their notice has run, while the house has cash to pay them. A redemption that cannot yet be paid waits, with the requests behind it." className={className}>
+    <Panel title="Redemption queue" tip="Redemptions are paid in the order they were requested, once their notice has run, while the house has cash to pay them. A redemption that cannot yet be paid waits, with the requests behind it.">
       {view.queue.length === 0 ? (
         <Quiet>No redemptions are waiting to be paid.</Quiet>
       ) : (

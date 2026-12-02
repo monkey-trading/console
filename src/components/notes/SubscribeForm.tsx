@@ -18,7 +18,7 @@ import { useSignGate } from "../SignGate";
 import { AmountField } from "./AmountField";
 
 /** What a subscription does, under its button. */
-const SUBSCRIBE_NOTE = "Only cash you could withdraw can be subscribed, and it leaves your balance at once. You can request a redemption at any time, and it is paid after its notice period.";
+const SUBSCRIBE_NOTE = "Only cash you could withdraw can be subscribed, and it leaves your balance at once. You can request a redemption whenever none is already waiting, and it is paid after its notice period.";
 
 /** The subscription form, for a connected account. `redeeming` is whether a redemption of its notes is waiting, and `full` whether the notes have no capacity left; each blocks a subscription. */
 export function SubscribeForm({ view, redeeming, full }: { view: NotesView; redeeming: boolean; full: boolean }) {

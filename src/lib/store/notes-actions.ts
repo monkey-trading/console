@@ -5,8 +5,7 @@ import { redeemNotesTypedData, subscribeNotesTypedData } from "../engine/eip712"
 import type { ActionResult } from "../engine/client";
 import type { EngineEvent } from "../engine/types";
 import { fixedToWire, type Fixed } from "../fixed";
-import { describeReject } from "../messages";
-import { describeSubscriptionFunds } from "../notes-words";
+import { describeNotesReject } from "../messages";
 import { notesKey } from "./notes-feed";
 import { domainOf, signed } from "./signing";
 import type { NoticeSurface } from "./state";
@@ -15,7 +14,7 @@ import type { ConsoleStore } from "./store";
 /** Puts a refusal on `surface` and reads the account and the notes again; true when the request was not refused. */
 async function settle(store: ConsoleStore, surface: NoticeSurface, result: ActionResult): Promise<boolean> {
   const refused = result.events.find((event): event is Extract<EngineEvent, { type: "notes_rejected" }> => event.type === "notes_rejected");
-  if (refused !== undefined) store.notify(surface, refused.reason.kind === "insufficient_funds" ? describeSubscriptionFunds(refused.reason.available) : describeReject(refused.reason));
+  if (refused !== undefined) store.notify(surface, describeNotesReject(refused.reason));
   await store.refresh(true);
   store.houseStats.refresh(notesKey(enclaveOf(store.getSnapshot().attestation)));
   return refused === undefined;

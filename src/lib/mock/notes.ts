@@ -56,7 +56,7 @@ function capacityOf(state: MockState, claims: Fixed = claimsOf(state)): Fixed {
 /** What `holding` would accrue by `until` at the coupon and the boost of the holder's volume tier, rounded down; the holding is not changed. */
 function accrual(state: MockState, address: string, holding: MockHolding, until: number): Fixed {
   const { terms } = state.notes;
-  const tier = tierOfAccount(state, state.account(address)).tier;
+  const tier = tierOfAccount(state, state.account(address), until).tier;
   const boost = boostBpsOf(terms, tier);
   const elapsed = Math.max(0, until - holding.accruedTo);
   return (holding.claim * BigInt(terms.coupon_bps) * BigInt(10_000 + boost) * BigInt(elapsed)) / (100_000_000n * BigInt(YEAR_MS));

@@ -75,6 +75,21 @@ describe("the mock's senior notes", () => {
     expect(holdingOf(state, ME)?.claim).toBe(fixedToWire(fixedFromInt(1_000) + expected));
   });
 
+  it("accrues at the tier the holder had at the staking period's end, not at the tick that processes it", async () => {
+    const node = await funded(1_000);
+    await subscribe(node, "1000");
+    const { state } = node.client;
+    const start = state.now;
+    const until = state.monkey.startMs + (Math.floor((start - state.monkey.startMs) / EPOCH_MS) + 1) * EPOCH_MS;
+    // Tier 1 takes volume on two days: yesterday's counts at both times, and today's counts only a moment after the period ends.
+    const book = state.account(ME).volume;
+    book.days.set(Math.floor(start / 86_400_000) - 1, fixedFromInt(1_000_000_000_000));
+    book.opening.set(1, [{ maturesAt: until + 1, qty: fixedFromInt(1), notional: fixedFromInt(1_000_000_000_000) }]);
+    node.client.tick(until + 2);
+    const expected = (fixedFromInt(1_000) * 500n * 10_000n * BigInt(until - start)) / (100_000_000n * BigInt(365 * 86_400_000));
+    expect(holdingOf(state, ME)?.claim).toBe(fixedToWire(fixedFromInt(1_000) + expected));
+  });
+
   it("takes the whole claim for an amount of at least the claim even when the request does not say so, and names it whole in the queue", async () => {
     const node = await funded(1_000);
     await subscribe(node, "500");

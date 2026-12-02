@@ -45,6 +45,9 @@ export function AmountField({ title, label, fill, submit, notice, text, problem,
     };
   }, []);
   const reason = `${id}-reason`;
+  const problemId = `${id}-problem`;
+  // The submit button names why it is dimmed, and the field names what is wrong with its amount.
+  const describing = [blocked === null ? gate.describedBy : reason, problem === null ? undefined : problemId].filter((name) => name !== undefined).join(" ") || undefined;
   const ready = text.trim() !== "" && problem === null && blocked === null && !busy && !gate.blocked;
   return (
     <section ref={section} aria-labelledby={`${id}-title`} className="border-t border-line p-3 first:border-t-0">
@@ -55,15 +58,15 @@ export function AmountField({ title, label, fill, submit, notice, text, problem,
           <button type="button" onClick={onFill} className="inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow lg:min-h-6">{fill}</button>
         </div>
         <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-          <input {...AMOUNT_INPUT} id={id} value={text} inputMode="decimal" maxLength={24} onChange={(event) => onText(event.target.value)} className={INPUT} />
-          <button type="submit" aria-disabled={!ready} aria-describedby={blocked === null ? gate.describedBy : reason} className={SUBMIT}>{submit}</button>
+          <input {...AMOUNT_INPUT} id={id} value={text} inputMode="decimal" maxLength={24} aria-invalid={problem !== null} aria-describedby={problem === null ? undefined : problemId} onChange={(event) => onText(event.target.value)} className={INPUT} />
+          <button type="submit" aria-disabled={!ready} aria-describedby={describing} className={SUBMIT}>{submit}</button>
         </div>
         <p role="status" className="sr-only">{announce}</p>
         {children}
         {blocked !== null && <p id={reason} className="mt-2 text-label leading-relaxed text-fg-3">{blocked}</p>}
         {gate.note}
         {notice}
-        {problem !== null && <p className="mt-2 text-label text-ember">{problem}</p>}
+        {problem !== null && <p id={problemId} className="mt-2 text-label text-ember">{problem}</p>}
       </form>
     </section>
   );

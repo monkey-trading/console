@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { readBlock } from "@/lib/engine/attestation";
 import { standingOf } from "@/lib/notes-view";
 import { feedProblem } from "@/lib/store/house-feed-text";
 import { notesFeed } from "@/lib/store/notes-feed";
@@ -26,9 +27,11 @@ import { NotesTerms } from "./NotesTerms";
 /** What the notes are, and what a holder risks. */
 const INTRO = "Senior notes let you lend USDC to the house in return for a yearly coupon, which is added to your claim at the end of each staking period. Notes earn no MONKEY and no share of the house's profit, and they cannot be used as margin.";
 const RISK = "Notes take losses only after the house's own equity, which belongs to MONKEY stakers, has been used up. If that happens, the notes are worth less than their claims until the house recovers, and you could lose part or all of what you lend.";
-const PAYMENT = "A redemption is paid after its notice period, in the order the requests were made, at the value of the notes on the day it is paid. If the notes are worth nothing on that day, the redemption pays nothing and the claim ends.";
+const PAYMENT = "A redemption is paid once its notice period has run and the house has the cash to pay it, in the order the requests were made, at the value of the notes on the day it is paid. If the notes are worth nothing on that day, the redemption pays nothing and the claim ends.";
 
-const selectHolder = (s: ConsoleState) => ({ address: s.wallet?.address ?? null, account: s.account, read: s.accountRead });
+const selectHolder = (s: ConsoleState) => ({ address: s.wallet?.address ?? null, account: s.account, read: s.accountRead, readFailed: s.notices.accountRead !== undefined });
+/** Whether the server is not trusted now, which hides the figures; live prices stopping does not, since nothing here reads them. */
+const selectUntrusted = (s: ConsoleState): boolean => readBlock(s.attestation, "live") !== null;
 
 /** The senior notes screen; the console's layout supplies the provider, the access gate and the shell. */
 export function NotesPage() {
@@ -40,7 +43,8 @@ export function NotesPage() {
   if (verified !== null && verified !== last) setLast(verified);
   const enclave = verified ?? last;
   const feed = useFeed(useMemo(() => notesFeed(store, enclave), [store, enclave]));
-  const { address, account, read } = useSelected(selectHolder);
+  const { address, account, read, readFailed } = useSelected(selectHolder);
+  const untrusted = useSelected(selectUntrusted);
   const view = feed.data;
   const problem = feedProblem(feed, "the senior notes");
   return (
@@ -58,11 +62,11 @@ export function NotesPage() {
         </div>
         {blocked && <p className="text-data text-fg-2">Figures will appear once the trading server has been verified and connected.</p>}
         {!blocked && view === null && feed.status === "unavailable" && <p className="text-data text-fg-2">This trading server does not offer senior notes.</p>}
-        {!blocked && view === null && feed.status !== "unavailable" && feed.status !== "failed" && <p className="text-data text-fg-2">Loading senior notes…</p>}
+        {!blocked && view === null && feed.status !== "unavailable" && feed.status !== "failed" && <p className="min-h-[28rem] text-data text-fg-2">Loading senior notes…</p>}
         {!blocked && problem !== null && <p className="text-label text-fg-3">{problem}</p>}
         {view !== null && (
           // The panels stay mounted while the server is not trusted, hidden, so each keeps what was typed.
-          <div hidden={blocked} className="grid items-start gap-3 lg:grid-cols-2">
+          <div hidden={untrusted} className="grid items-start gap-3 lg:grid-cols-2">
             <div className="flex flex-col gap-3">
               <NotesTerms view={view} tier={address === null || !read ? null : (account?.volume?.tier ?? 0)} />
               <NotesQueue view={view} address={address} />
@@ -71,7 +75,7 @@ export function NotesPage() {
               <p className="rounded-xl border border-line-2 p-4 text-caption text-fg-2">Connect a wallet from the top bar to see your senior notes and to subscribe or redeem. Your wallet signs each request.</p>
             ) : !read ? (
               // Nothing is said of the holding until the account read has landed, so an unread account is not taken for one with no notes.
-              <div className="rounded-xl border border-line-2 p-4 text-caption text-fg-2">Loading your account…<Notice surface="accountRead" /></div>
+              <div className="min-h-64 rounded-xl border border-line-2 p-4 text-caption text-fg-2">{readFailed ? null : "Loading your account…"}<Notice surface="accountRead" /></div>
             ) : (
               <div>
                 <NotesHolding view={view} holding={account?.notes} address={address} standing={standingOf(view)} />

@@ -15,7 +15,7 @@ import { useSignGate } from "../SignGate";
 import { AmountField } from "./AmountField";
 
 /** What a redemption pays, under its button. */
-const REDEEM_NOTE = "A redemption is paid after its notice period, at the value of your notes on the day it is paid. It pays nothing if the notes are worth nothing on that day.";
+const REDEEM_NOTE = "A redemption is paid once its notice period has run and the house has the cash to pay it, at the value of your notes on the day it is paid. It pays nothing if the notes are worth nothing on that day.";
 
 /** The redemption form for `holding`. An amount of at least the whole claim redeems all of it, with the coupon it earns while it waits. */
 export function RedeemForm({ holding }: { holding: HoldingModel }) {
