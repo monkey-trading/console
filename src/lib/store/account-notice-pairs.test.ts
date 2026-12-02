@@ -55,6 +55,20 @@ describe("the notice when the events are not in the order of cause and effect", 
     expect(notice(events)?.text).toBe("Order 3 was cancelled because of a share split, so the order paired with it, order 4, has been cancelled too. Order 6 was cancelled because of a share split, so the order paired with it, order 5, has been cancelled too.");
   });
 
+  it("pairs each linked cancel with the order the account held it linked with, whatever the ids beside it", () => {
+    const links = new Map([[3, 4], [4, 3], [5, 6], [6, 5], [8, 9], [9, 8]]);
+    const told = (events: EngineEvent[]) => accountNotice(message(events), ME, null, symbolOf, (id) => links.get(id))?.text;
+    const events = [cancelled(ME, 3, "linked"), cancelled(ME, 4, "split"), cancelled(ME, 5, "linked"), cancelled(ME, 6, "split")];
+    expect(told(events)).toBe("Order 4 was cancelled because of a share split, so the order paired with it, order 3, has been cancelled too. Order 6 was cancelled because of a share split, so the order paired with it, order 5, has been cancelled too.");
+    // A single order numbered next to a pair is no one's partner.
+    expect(told([cancelled(ME, 7, "split"), cancelled(ME, 8, "linked"), cancelled(ME, 9, "split")])).toBe("Order 7 was cancelled because of a share split. Order 9 was cancelled because of a share split, so the order paired with it, order 8, has been cancelled too.");
+  });
+
+  it("gives a cause to one linked cancel only when the links are no longer known", () => {
+    const events = [cancelled(ME, 3, "linked"), cancelled(ME, 4, "split"), cancelled(ME, 5, "linked"), cancelled(ME, 6, "split")];
+    expect(notice(events)?.text).toBe("Order 4 was cancelled because of a share split, so the order paired with it, order 3, has been cancelled too. Order 6 was cancelled because of a share split, so the order paired with it, order 5, has been cancelled too.");
+  });
+
   it("does not pair a linked cancel with an order whose id is not next to it", () => {
     expect(notice([filled(ME, 20), cancelled(ME, 8, "linked")])?.text).toBe("Order 8 has been cancelled because the order paired with it was cancelled.");
   });

@@ -52,11 +52,13 @@ describe("placing a pair", () => {
     expect(new Set(ids).size).toBe(2);
   });
 
-  it("reads the account again once the pair is placed", async () => {
+  it("reads the account again once the pair is placed, so Orders lists both legs with their links", async () => {
     const { client, store } = await setup([accepted(1, 7), accepted(2, 8)]);
-    const before = client.marketReads;
+    const leg = (order_id: number, link: number) => ({ order_id, client_id: order_id - 6, market: 1, side: "buy" as const, qty: "0.1", kind: { kind: "stop" as const, price: "101000" }, reduce_only: false, link });
+    expect(store.getSnapshot().account?.orders ?? []).toEqual([]);
+    client.orders = { 7: leg(7, 8), 8: leg(8, 7) };
     await placePair(store, PAIR);
-    expect(client.marketReads).toBeGreaterThan(before);
+    expect(store.getSnapshot().account?.orders.map((o) => [o.order_id, o.link])).toEqual([[7, 8], [8, 7]]);
   });
 
   it("sends nothing for a size of zero or a market it does not list", async () => {

@@ -13,7 +13,9 @@ import { btcAt } from "@/lib/ticket-fixtures";
 import { ConsoleProvider, useSession } from "./ConsoleProvider";
 import { DealTicket } from "./DealTicket";
 import { OrdersView } from "./OrdersView";
-import { PairChoice, PairInputs, PairShapes } from "./PairFields";
+import { PairChoice } from "./PairChoice";
+import { PairInputs } from "./PairInputs";
+import { PairShapes } from "./PairShapes";
 
 const market = await btcAt(100_000);
 const account = (orders: AccountModel["orders"] = []): AccountModel => ({ balance: fixedFromInt(10_000), unfinalised: 0n, equity: fixedFromInt(10_000), margin: 0n, positions: [], orders });
@@ -30,14 +32,14 @@ const plain = (html: string) => html.replace(/<[^>]*>/g, "|").split("|").filter(
 describe("the ticket's choice between one order and a pair", () => {
   it("is offered once the server runs V99, with the single order chosen, and not before", () => {
     const html = render(createElement(DealTicket), { protocolVersion: 99 });
-    expect(html).toMatch(/<fieldset[^>]*><legend class="sr-only">Order entry<\/legend><button type="button" aria-pressed="true"[^>]*>Single order<\/button><button type="button" aria-pressed="false"[^>]*>One cancels other<\/button><\/fieldset>/);
+    expect(html).toMatch(/<fieldset[^>]*><legend class="sr-only">Order entry<\/legend><button type="button" aria-pressed="true"[^>]*>Single order<\/button><button type="button" aria-pressed="false"[^>]*>One cancels the other<\/button><\/fieldset>/);
     // The single order's own fields stay.
     expect(html).toContain("Order type");
-    for (const version of [98, null]) expect(render(createElement(DealTicket), { protocolVersion: version })).not.toContain("One cancels other");
+    for (const version of [98, null]) expect(render(createElement(DealTicket), { protocolVersion: version })).not.toContain("One cancels the other");
   });
 
   it("shows the pair as chosen when it is", () => {
-    expect(render(createElement(PairChoice, { pair: true, onChange: () => undefined }))).toMatch(/aria-pressed="false"[^>]*>Single order<\/button><button type="button" aria-pressed="true"[^>]*>One cancels other/);
+    expect(render(createElement(PairChoice, { pair: true, onChange: () => undefined }))).toMatch(/aria-pressed="false"[^>]*>Single order<\/button><button type="button" aria-pressed="true"[^>]*>One cancels the other/);
   });
 });
 
@@ -79,7 +81,7 @@ describe("the pair's fields", () => {
     expect(html).toMatch(/<label[^>]*>Buy stop price<\/label><input[^>]* value="101000"/);
     expect(html).toMatch(/<label[^>]*>Sell stop price<\/label><input[^>]* value="99000"/);
     expect(html).toMatch(/<label[^>]*>Size \(contracts\)<\/label><input[^>]* value="0\.1"/);
-    expect(html).toContain("1 contract = 1 BTC · Each order is for this size");
+    expect(html).toContain("1 contract = 1 BTC · Both orders are for the size entered here");
   });
 
   it("name the exit's legs", () => {
@@ -127,8 +129,11 @@ describe("working orders that are a pair", () => {
     expect(html).toContain('aria-label="Cancel order 9"');
   });
 
-  it("show the link on the card, below the table's width, and count both legs in Cancel all", () => {
-    expect(html).toContain("Linked with order 8");
+  it("show the link and Cancel both on the card, below the table's width, and count both legs in Cancel all", () => {
+    const card = (html.split("<ul")[1] ?? "").split("</ul>")[0] ?? "";
+    expect(card).toContain("Linked with order 8");
+    expect(card).toContain("Linked with order 7");
+    expect(card.match(/>Cancel both<\/button>/g)).toHaveLength(2);
     expect(html).toContain("Cancel all (3)");
   });
 });

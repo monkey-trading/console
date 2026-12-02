@@ -15,7 +15,7 @@ import { isMine } from "./feed";
  * so it is a status; the others are failures. From V99 an order that went with its partner is told with the partner's fill or
  * cancel (`pairedCancels`); one the trader cancelled is not, since Orders shows both gone.
  */
-export function accountNotice(message: StreamMessage, viewer: string | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string): Pick<Notice, "text" | "tone"> | null {
+export function accountNotice(message: StreamMessage, viewer: string | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string, linkOf: LinkOf = () => undefined): Pick<Notice, "text" | "tone"> | null {
   const failure = (text: string) => ({ text, tone: "error" as const });
   const closedOut = message.events.some((event) => event.type === "close_out" && isMine(event, viewer));
   if (closedOut) return failure(`Your positions were closed out because your equity fell below the close-out level${params === null ? "" : ` of ${params.closeoutLevelBps / 100}% of your margin requirement`}. They were closed at the market price, and the details are shown in History.`);
@@ -37,7 +37,7 @@ export function accountNotice(message: StreamMessage, viewer: string | undefined
     return [levelClosedSentence(event.level, symbolOf(event.market), event.price, fill?.type === "fill" ? fill.price : null, trail)];
   });
   if (reached.length > 0) return { text: `${reached.join(" ")} The details are shown in History.`, tone: "info" };
-  const paired = pairedCancels(message, viewer);
+  const paired = pairedCancels(message, viewer, linkOf);
   const open = (reasons: readonly string[]) => message.events.flatMap((event, at) => (event.type === "order_cancelled" && reasons.includes(event.reason) && !paired.consumed.has(at) && isMine(event, viewer) ? [event.order_id] : []));
   const [cancelled, split] = [open(["unfillable"]), open(["split"])];
   const plain = [
@@ -50,6 +50,9 @@ export function accountNotice(message: StreamMessage, viewer: string | undefined
   return plain.length === 0 && paired.sentences.every((s) => s.tone === "info") ? { text: sentences.join(" "), tone: "info" } : failure(sentences.join(" "));
 }
 
+/** The order a working order is linked with, from the account before the message, if the account still holds it. */
+type LinkOf = (order: number) => number | undefined;
+
 /** One sentence of the notice, and whether it is a status or a failure. */
 interface Statement { text: string; tone: "info" | "error" }
 
@@ -58,16 +61,21 @@ interface Statement { text: string; tone: "info" | "error" }
  * a fill, or a cancel the market made. A cancel the trader made says nothing. `consumed` holds the indexes of the cancels a sentence
  * already names, so the plain notice for orders that could not be filled does not count them again.
  */
-function pairedCancels(message: StreamMessage, viewer: string | undefined): { sentences: Statement[]; consumed: Set<number> } {
+function pairedCancels(message: StreamMessage, viewer: string | undefined, linkOf: LinkOf): { sentences: Statement[]; consumed: Set<number> } {
   const consumed = new Set<number>();
+  // The cause events a linked cancel has been paired with.
+  const taken = new Set<number>();
   const sentences = message.events.flatMap<Statement>((event, at) => {
     if (event.type !== "order_cancelled" || event.reason !== "linked" || !isMine(event, viewer)) return [];
-    // The partner's event is a fill or a cancel of the order whose id is next to this one (a pair's two orders are numbered together), nearest
-    // before this one, else after it: a split lists its cancels in order id order, so a lower leg's linked cancel comes before its partner's.
-    const next = (e: EngineEvent) => (e.type === "fill" || (e.type === "order_cancelled" && e.reason !== "linked")) && Math.abs(e.order_id - event.order_id) === 1 && isMine(e, viewer);
+    // The partner is the order this one was linked with, from the account as it stood before this message; where that is no longer known, the order
+    // numbered next to it (a pair's two orders are numbered together) whose event no other cancel has taken. Its event is nearest before this
+    // one, else after it: a split lists its cancels in order id order, so a lower leg's linked cancel comes before its partner's.
+    const known = linkOf(event.order_id);
+    const next = (e: EngineEvent, index: number) => (e.type === "fill" || (e.type === "order_cancelled" && e.reason !== "linked")) && (known === undefined ? Math.abs(e.order_id - event.order_id) === 1 && !taken.has(index) : e.order_id === known) && isMine(e, viewer);
     const earlier = message.events.slice(0, at).findLastIndex(next);
-    const later = message.events.slice(at + 1).findIndex(next);
+    const later = message.events.slice(at + 1).findIndex((e, index) => next(e, at + 1 + index));
     const partner = earlier !== -1 ? earlier : later === -1 ? -1 : at + 1 + later;
+    if (partner !== -1) taken.add(partner);
     const cause = message.events[partner];
     if (cause?.type === "fill") return [{ text: pairFilledSentence(cause.order_id, event.order_id), tone: "info" as const }];
     if (cause?.type !== "order_cancelled") return [{ text: pairLeftSentence(event.order_id), tone: "error" as const }];

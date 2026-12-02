@@ -34,7 +34,9 @@ import { CloseSummary } from "./CloseSummary";
 import { useConsole, useNodeFollow, useSession } from "./ConsoleProvider";
 import { LevelInputs } from "./LevelInputs";
 import { MarketInfo } from "./MarketInfo";
-import { PairChoice, PairInputs, PairShapes } from "./PairFields";
+import { PairChoice } from "./PairChoice";
+import { PairInputs } from "./PairInputs";
+import { PairShapes } from "./PairShapes";
 import { Notice } from "./Notice";
 import { SigningFor } from "./SigningFor";
 import { useOrderPreviews } from "./use-order-previews";
@@ -106,7 +108,8 @@ export function DealTicket() {
   const named = levels === null || noLevels(levels.named) ? undefined : levels.named;
   const pairing = pairDraft.on && offeredPairs(state.protocolVersion);
   const pairCheck = pairing ? checkPair(market, pairDraft.draft, held, limits) : null;
-  const pairingNote = pairCheck === null ? null : triggeredNote(state.account, market.id, { side: pairCheck.legs[0].side, qty: pairCheck.qty, resting: true }, false);
+  // Either leg that only reduces a hedged position is executed when it triggers, whatever that does to the margin, as a single limit or stop is.
+  const pairingNote = pairCheck === null ? null : pairCheck.legs.map((leg) => triggeredNote(state.account, market.id, { side: leg.side, qty: pairCheck.qty, resting: true }, false)).find((note) => note !== null) ?? null;
   const triggered = triggeredNote(state.account, market.id, order, named !== undefined, concernsHedge(state, market.id, order));
   // A live node's quote already says whether it would decline for margin; the console's own estimate does not know its toxicity spread.
   // A size the field refuses says why, so the generic prompt would only repeat it.
@@ -215,8 +218,7 @@ export function DealTicket() {
           pairCheck !== null && (
             <>
               <PairInputs market={market} draft={pairDraft.draft} check={pairCheck} onSize={pairDraft.setSize} onPrice={pairDraft.setPrice} />
-              {/* An exit that reduces a hedged position is executed when it triggers, whatever it does to the margin, as a single limit or stop is. */}
-              {pairDraft.draft.shape === "exit" && pairingNote !== null && <p className="mt-2 text-label leading-relaxed text-fg-3">{pairingNote}</p>}
+              {pairingNote !== null && <p className="mt-2 text-label leading-relaxed text-fg-3">{pairingNote}</p>}
             </>
           )
         ) : (
@@ -263,7 +265,7 @@ export function DealTicket() {
           {!gate && listedProblems.map((p) => <p key={p}>{p}{p === NO_FUNDS && <> <FundingLink /></>}</p>)}
         </div>
       </form>
-      <MarketInfo market={market} spreadTiers={spreadTiers} ownBands={ownBands} preview={preview} side={side} price={kind === "market" ? prices.price : null} slippageBps={slippage} stress={terms?.stressLevels[market.stress] ?? null} closeoutBps={terms?.closeoutLevelBps ?? null} notice={terms === null ? null : (state.listingNotices[market.id] ?? null)} paramsNote={houseTermsNote(state)} levelDistance={offeredLevelDistance(market.view, state.protocolVersion)} forOrder={!pairing} />
+      <MarketInfo market={market} spreadTiers={spreadTiers} ownBands={ownBands} preview={preview} side={side} price={kind === "market" ? prices.price : null} slippageBps={slippage} stress={terms?.stressLevels[market.stress] ?? null} closeoutBps={terms?.closeoutLevelBps ?? null} notice={terms === null ? null : (state.listingNotices[market.id] ?? null)} paramsNote={houseTermsNote(state)} levelDistance={pairing ? null : offeredLevelDistance(market.view, state.protocolVersion)} forOrder={!pairing} />
     </>
   );
 }
