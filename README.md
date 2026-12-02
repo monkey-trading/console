@@ -16,6 +16,7 @@ solvency. The console has the following pages:
 | MONKEY | The MONKEY you have earned and claimed, and the latest activity |
 | Staking | Staking, delegation to operator candidates, USDC distributions, the operators and their rotation, and governance votes |
 | Dashboard | Charts of the house's net asset value, exposure and withdrawal queue, MONKEY emissions and supply, and distributions |
+| Market | One market's client positions, close-out map, history, financing, volatility, correlations and terms, from the watchlist or the House page |
 | House | The house's net asset value, cash and exposure against its limits, the withdrawal queue, and the signed checkpoints these figures rest on |
 | Settings | Trading preferences, and the browsers authorised to trade for your account |
 

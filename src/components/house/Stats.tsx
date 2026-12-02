@@ -10,6 +10,7 @@ import { fixedToNumber, formatUsd, type Fixed } from "@/lib/fixed";
 import { groupThousands } from "@/lib/format";
 import { queueCaveats } from "@/lib/house";
 import { monkeyFigureRows } from "@/lib/house/monkey-figures";
+import { marketHref } from "@/lib/market-link";
 import { PAGES } from "@/lib/nav";
 import type { HouseScan } from "@/lib/house-scan";
 import { feedProblem } from "@/lib/store/house-feed-text";
@@ -67,7 +68,7 @@ export function OpenPositions() {
               <tbody>
                 {scan.markets.map((m) => (
                   <tr key={m.market} className="border-t border-line">
-                    <th scope="row" className="truncate py-1 text-left text-caption font-normal text-fg-2">{m.symbol}</th>
+                    <th scope="row" className="truncate py-1 text-left text-caption font-normal text-fg-2"><Link href={marketHref(m.symbol)} className={LINK}>{m.symbol}</Link></th>
                     <td className={`${CELL} text-glow`}>{compact(m.long)}</td>
                     <td className={`${CELL} text-ember`}>{compact(m.short)}</td>
                     <td className={`${CELL} ${m.net !== null && m.net < 0n ? "text-ember" : "text-fg"}`}>{net(m.net)}</td>

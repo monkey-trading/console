@@ -4,7 +4,7 @@
 
 import { DashboardLink } from "../DashboardLink";
 import { CapPanel, Checkpoints, Parameters } from "./HouseDetails";
-import { selectGate } from "./HouseSection";
+import { selectGate } from "./use-house-reads";
 import { HouseFigures, MonkeyFigures, OpenPositions } from "./Stats";
 import { useSelected } from "./use-feed";
 

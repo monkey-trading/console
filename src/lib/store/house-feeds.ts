@@ -20,7 +20,7 @@ export const HOUSE_CHART_EVERY_MS = 10_000;
 const MAP_BARS = 120;
 
 /** The node's clock; a series window is anchored to it, never to the device's. */
-function nodeNow(store: ConsoleStore): number {
+export function nodeNow(store: ConsoleStore): number {
   const { now } = store.getSnapshot();
   if (now === 0) throw new Error("The server's time is not yet known.");
   return now;

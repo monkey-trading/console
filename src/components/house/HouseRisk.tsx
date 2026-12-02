@@ -6,7 +6,7 @@ import { CloseoutMap } from "./CloseoutMap";
 import { MarketCaps } from "./HouseDetails";
 import { PnlCurve } from "./PnlCurve";
 import { PositionMap } from "./PositionMap";
-import { selectGate } from "./HouseSection";
+import { selectGate } from "./use-house-reads";
 import { useSelected } from "./use-feed";
 
 /** The Risk tab: the close-out map beside the position map and the house result at ±1%, the market caps across the page below. */

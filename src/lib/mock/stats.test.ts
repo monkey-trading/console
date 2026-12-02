@@ -117,3 +117,25 @@ describe("the mock node's dashboard routes", () => {
     expect(numberOf(last?.close ?? "0")).toBeCloseTo(numberOf((await client.markets())[0]?.mark ?? "0"), 1);
   });
 });
+
+describe("the mock's financing series", () => {
+  const daily = { metric: "financing" as const, resolution: "1d" as const, fromMs: SIM_EPOCH_MS - 3 * 86_400_000, toMs: SIM_EPOCH_MS, limit: 10 };
+
+  it("serves a market's daily financing as a flow, each market its own", async () => {
+    const { client } = node();
+    const first = await client.stats.series({ ...daily, market: 1 });
+    const second = await client.stats.series({ ...daily, market: 2 });
+    expect(first.kind).toBe("flow");
+    expect(first.market).toBe(1);
+    expect(first.entries.length).toBeGreaterThan(0);
+    expect(first.entries.map((e) => e.ts)).toEqual(second.entries.map((e) => e.ts));
+    const values = (page: typeof first) => page.entries.map((e) => ("value" in e ? e.value : null));
+    expect(values(first)).not.toContain(null);
+    expect(values(first)).not.toEqual(values(second));
+  });
+
+  it("refuses the metric without a market, or for one the node does not list, as the real node does", async () => {
+    const { client } = node();
+    for (const market of [null, 99]) await expect(client.stats.series({ ...daily, market })).rejects.toBeInstanceOf(EngineError);
+  });
+});

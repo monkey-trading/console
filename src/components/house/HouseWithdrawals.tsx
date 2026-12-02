@@ -4,7 +4,7 @@
 
 import { WithdrawalHealth } from "./HouseDetails";
 import { QueuePlace, QueueStats } from "./QueuePanels";
-import { selectGate } from "./HouseSection";
+import { selectGate } from "./use-house-reads";
 import { useSelected } from "./use-feed";
 
 /** The Withdrawals tab: the queue's totals, the connected account's place and the queue's health. */
