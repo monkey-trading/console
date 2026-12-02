@@ -118,9 +118,9 @@ export async function signed(
     // A wallet that declines or fails after its connection ended has nothing to tell the connection that came next.
     if (error === DISCONNECTED || (!left && store.liveWallet !== wallet)) return { ok: false };
     if (store.noteAccess(error)) return { ok: false };
-    // A sent request the node refused, left unanswered, or answered unverifiably may still have run: read the account first.
-    if (left) await store.refresh(true);
     store.notify(surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
+    // A sent request the node refused, left unanswered, or answered unverifiably may still have run: the account is read again, but not waited for, since every tick can ask that read to run again and the controls would stay busy for as long as ticks keep coming.
+    if (left) void store.refresh(true);
     return { ok: false };
   } finally {
     notBusy(store, wallet);
