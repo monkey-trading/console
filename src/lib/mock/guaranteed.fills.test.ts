@@ -103,6 +103,9 @@ describe("a guaranteed stop and the fills around it", () => {
     // Keeping the guarantee over the larger position holds back more, so it needs more equity.
     expect(withKeep).toBeGreaterThan(withRelease);
     account.balance = withRelease + (withKeep - withRelease) / 2n;
+    // At that equity only the margin tells the two apart.
+    expect(fill(false)).toMatchObject({ ok: false, reject: { kind: "insufficient_margin" } });
+    expect(fill(true).ok).toBe(true);
     const seen = triggerResting(state);
     expect(seen.filter((e) => e.type === "fill")).toHaveLength(1);
     expect(seen.filter((e) => e.type === "order_cancelled")).toMatchObject([{ reason: "unfillable" }]);
