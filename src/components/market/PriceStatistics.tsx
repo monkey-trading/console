@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import type { AssetClass, MarketId } from "@/lib/engine/types";
 import { maxReturnGapDays, MIN_COMMON_DAYS, MIN_RETURNS, periodsPerYear, STATS_WINDOW_DAYS, volatility } from "@/lib/market-stats";
 import { feedProblem } from "@/lib/store/house-feed-text";
+import type { FeedStatus } from "@/lib/store/house-stats";
 import { closesFeed, correlationsFeed, type CorrelationRow } from "@/lib/store/market-feeds";
 
 import { useSession } from "../ConsoleProvider";
@@ -33,6 +34,14 @@ export function orderCorrelations(rows: readonly CorrelationRow[]): CorrelationR
   return [...rows].sort((a, b) => strength(b) - strength(a) || a.symbol.localeCompare(b.symbol));
 }
 
+/** The line and reserved height shown in the table's place while it has no rows, so the panels below it do not move when it arrives. */
+export function tablePlaceholder(status: FeedStatus, others: number): { text: string; minHeight: string } | null {
+  const minHeight = `${Math.min(18, (others + 1) * 1.75)}rem`;
+  if (status === "loading") return { text: "Loading correlations…", minHeight };
+  if (status === "waiting") return { text: "The trading server is preparing price history. The correlations will load automatically once it is ready.", minHeight };
+  return null;
+}
+
 /** The market's volatility and the table of its correlations. */
 export function PriceStatistics({ market, assetClass, className }: { market: MarketId; assetClass: AssetClass; className?: string }) {
   const { store } = useSession();
@@ -43,6 +52,7 @@ export function PriceStatistics({ market, assetClass, className }: { market: Mar
   const correlations = useFeed(useMemo(() => (others.length === 0 ? null : correlationsFeed(store, market, others, enclave)), [store, market, others, enclave]));
   const vol = closes.data === null ? null : volatility(closes.data, periodsPerYear(assetClass), maxReturnGapDays(assetClass));
   const rows = useMemo(() => orderCorrelations(correlations.data ?? []), [correlations.data]);
+  const placeholder = tablePlaceholder(correlations.status, others.length);
   const unavailable = closes.status === "unavailable" && closes.data === null;
   const problems = [feedProblem(closes, "the price history"), feedProblem(correlations, "the correlations")].filter((line) => line !== null);
   if (rows.some((row) => row.failed)) problems.push("The history of some markets could not be loaded, so their correlations may be missing or out of date. The app will try again at the next update.");
@@ -77,10 +87,7 @@ export function PriceStatistics({ market, assetClass, className }: { market: Mar
               </table>
             </div>
           ) : (
-            correlations.status === "loading" && (
-              // The table's place is held, so the panels below it do not move when it arrives.
-              <div className="flex" style={{ minHeight: `${Math.min(18, (others.length + 1) * 1.75)}rem` }}><p className="m-auto text-label text-fg-3">Loading correlations…</p></div>
-            )
+            placeholder !== null && <div className="flex" style={{ minHeight: placeholder.minHeight }}><p className="m-auto text-center text-label text-fg-3">{placeholder.text}</p></div>
           )}
           <p className="text-label text-fg-3">{METHOD} {SCALE}</p>
           {problems.map((line) => <p key={line} className="text-label text-fg-3">{line}</p>)}
