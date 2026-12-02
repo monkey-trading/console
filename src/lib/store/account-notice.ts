@@ -5,13 +5,15 @@ import type { HouseParams } from "../house";
 import type { Notice } from "./state";
 import { guaranteedClosedSentence } from "../guaranteed-words";
 import { levelClosedSentence, trailNotAttachedSentence } from "../level-words";
+import { pairFilledSentence, pairLeftSentence, pairSplitSentence, pairUnfilledSentence } from "../pair-words";
 import { isMine } from "./feed";
 
 /**
  * The notice for `message`, or null: a close-out first, then a take profit or stop loss that closed a
  * position (from V79), then resting orders the node cancelled later on a tick. Each changes the account with
  * no control the trader pressed to say why. A level that closed a position did what the trader set it to do,
- * so it is a status; the others are failures.
+ * so it is a status; the others are failures. From V99 an order that went with its partner is told with the partner's fill or
+ * cancel (`pairedCancels`); one the trader cancelled is not, since Orders shows both gone.
  */
 export function accountNotice(message: StreamMessage, viewer: string | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string): Pick<Notice, "text" | "tone"> | null {
   const failure = (text: string) => ({ text, tone: "error" as const });
@@ -35,7 +37,36 @@ export function accountNotice(message: StreamMessage, viewer: string | undefined
     return [levelClosedSentence(event.level, symbolOf(event.market), event.price, fill?.type === "fill" ? fill.price : null, trail)];
   });
   if (reached.length > 0) return { text: `${reached.join(" ")} The details are shown in History.`, tone: "info" };
-  const cancelled = message.events.flatMap((event) => (event.type === "order_cancelled" && event.reason !== "client" && isMine(event, viewer) ? [event.order_id] : []));
-  if (cancelled.length === 0) return null;
-  return failure(`${cancelled.length === 1 ? `Order ${cancelled[0]}` : `Orders ${cancelled.join(", ")}`} could not be filled, so ${cancelled.length === 1 ? "it has" : "they have"} been cancelled.`);
+  const paired = pairedCancels(message, viewer);
+  const cancelled = message.events.flatMap((event, at) => (event.type === "order_cancelled" && event.reason !== "client" && event.reason !== "linked" && !paired.consumed.has(at) && isMine(event, viewer) ? [event.order_id] : []));
+  const plain = cancelled.length === 0 ? [] : [`${cancelled.length === 1 ? `Order ${cancelled[0]}` : `Orders ${cancelled.join(", ")}`} could not be filled, so ${cancelled.length === 1 ? "it has" : "they have"} been cancelled.`];
+  const sentences = [...plain, ...paired.sentences.map((s) => s.text)];
+  if (sentences.length === 0) return null;
+  // A pair that lost an order to a fill is a status, as a level that closed a position is; any order the market could not fill makes the whole notice a failure.
+  return plain.length === 0 && paired.sentences.every((s) => s.tone === "info") ? { text: sentences.join(" "), tone: "info" } : failure(sentences.join(" "));
+}
+
+/** One sentence of the notice, and whether it is a status or a failure. */
+interface Statement { text: string; tone: "info" | "error" }
+
+/**
+ * What became of each order of a pair that left the book with its partner (`CancelReason::Linked`), told from the event that took its partner:
+ * a fill, or a cancel the market made. A cancel the trader made says nothing. `consumed` holds the indexes of the cancels a sentence
+ * already names, so the plain notice for orders that could not be filled does not count them again.
+ */
+function pairedCancels(message: StreamMessage, viewer: string | undefined): { sentences: Statement[]; consumed: Set<number> } {
+  const consumed = new Set<number>();
+  const sentences = message.events.flatMap<Statement>((event, at) => {
+    if (event.type !== "order_cancelled" || event.reason !== "linked" || !isMine(event, viewer)) return [];
+    // The partner's event is the nearest fill or cancel before this one; other events a fill brings may lie between.
+    const before = message.events.slice(0, at);
+    const partner = before.findLastIndex((e) => e.type === "fill" || e.type === "order_cancelled");
+    const cause = before[partner];
+    if (cause?.type === "fill") return [{ text: pairFilledSentence(cause.order_id, event.order_id), tone: "info" as const }];
+    if (cause?.type !== "order_cancelled") return [{ text: pairLeftSentence(event.order_id), tone: "error" as const }];
+    consumed.add(partner);
+    if (cause.reason === "client") return [];
+    return [{ text: cause.reason === "split" ? pairSplitSentence(cause.order_id, event.order_id) : cause.reason === "unfillable" ? pairUnfilledSentence(cause.order_id, event.order_id) : pairLeftSentence(event.order_id), tone: "error" as const }];
+  });
+  return { sentences, consumed };
 }

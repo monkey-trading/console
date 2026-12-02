@@ -5,148 +5,23 @@
  * and sides and order kinds are their JSON names. `CancelAllRequest` and `CloseAllRequest` (with its
  * `CloseEntry`) are the V44 batch forms; `OrderWithLevels` and `SetPositionLevels` the V79 levels, and from V96
  * `OrderWithTrail` and `SetPositionTrail` the same with a trailing stop's distance after them, and from V97 `OrderWithGuaranteedStop` and `SetPositionLevelsGuaranteed` with the flag.
+ * From V99 `OcoRequest` (with its `OcoLeg`) rests two linked orders on one signature.
  */
 
 import { fixedFromWire } from "../fixed";
-import type { Address, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityClass, OrderRequest, PositionLevelsRequest } from "./types";
+import { TYPES, type RequestType } from "./eip712-types";
+import type { Address, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityClass, OcoRequest, OrderRequest, PositionLevelsRequest } from "./types";
 
 export const DOMAIN_NAME = "monkeytrading";
 export const DOMAIN_VERSION = "1";
+
+export type { RequestType };
 
 /** The statement each eligibility class signs, as `EligibilityClass::statement` defines it. */
 export const STATEMENTS: Record<EligibilityClass, string> = {
   professional: "I attest that I am a professional client.",
   eligible_client: "I attest that I am an eligible client.",
 };
-
-/** `OrderRequest`'s fields, which `OrderWithLevels` starts with. */
-const ORDER_FIELDS = [
-  { name: "account", type: "address" },
-  { name: "nonce", type: "uint64" },
-  { name: "expiresAt", type: "int64" },
-  { name: "clientId", type: "uint64" },
-  { name: "market", type: "uint32" },
-  { name: "side", type: "string" },
-  { name: "qty", type: "int128" },
-  { name: "kind", type: "string" },
-  { name: "price", type: "int128" },
-  { name: "hasMaxSlippage", type: "bool" },
-  { name: "maxSlippageBps", type: "int64" },
-  { name: "reduceOnly", type: "bool" },
-] as const;
-
-/** Each level with whether it is named, after the fields `OrderWithLevels` and `SetPositionLevels` start with. */
-const LEVEL_FIELDS = [
-  { name: "hasTakeProfit", type: "bool" },
-  { name: "takeProfit", type: "int128" },
-  { name: "hasStopLoss", type: "bool" },
-  { name: "stopLoss", type: "int128" },
-] as const;
-
-/** A trailing stop's distance in bps, after the level fields. */
-const TRAIL_FIELD = { name: "trailBps", type: "int64" } as const;
-
-/** Whether the stop loss is guaranteed, after the level fields, from V97. */
-const GUARANTEED_FIELD = { name: "guaranteedStop", type: "bool" } as const;
-
-const TYPES = {
-  OrderRequest: ORDER_FIELDS,
-  OrderWithLevels: [...ORDER_FIELDS, ...LEVEL_FIELDS],
-  OrderWithTrail: [...ORDER_FIELDS, ...LEVEL_FIELDS, TRAIL_FIELD],
-  OrderWithGuaranteedStop: [...ORDER_FIELDS, ...LEVEL_FIELDS, GUARANTEED_FIELD],
-  SetPositionLevelsGuaranteed: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "market", type: "uint32" },
-    ...LEVEL_FIELDS,
-    GUARANTEED_FIELD,
-  ],
-  SetPositionTrail: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "market", type: "uint32" },
-    ...LEVEL_FIELDS,
-    TRAIL_FIELD,
-  ],
-  SetPositionLevels: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "market", type: "uint32" },
-    ...LEVEL_FIELDS,
-  ],
-  CancelRequest: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "orderId", type: "uint64" },
-  ],
-  CancelAllRequest: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-  ],
-  CloseAllRequest: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "closes", type: "CloseEntry[]" },
-    { name: "hasMaxSlippage", type: "bool" },
-    { name: "maxSlippageBps", type: "int64" },
-  ],
-  CloseEntry: [
-    { name: "market", type: "uint32" },
-    { name: "quoted", type: "int128" },
-  ],
-  WithdrawalRequest: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "amount", type: "int128" },
-  ],
-  SubscribeNotes: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "amount", type: "int128" },
-  ],
-  RedeemNotes: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "amount", type: "int128" },
-    { name: "whole", type: "bool" },
-  ],
-  EligibilityRequest: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "statement", type: "string" },
-  ],
-  RegisterSessionKey: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "sessionKey", type: "address" },
-    { name: "sessionExpiresAt", type: "int64" },
-  ],
-  RevokeSessionKey: [
-    { name: "account", type: "address" },
-    { name: "nonce", type: "uint64" },
-    { name: "expiresAt", type: "int64" },
-    { name: "sessionKey", type: "address" },
-  ],
-  ReissueRequest: [
-    { name: "account", type: "address" },
-    { name: "payoutNonce", type: "uint64" },
-    { name: "replacesExpiresAt", type: "uint64" },
-  ],
-} as const;
-
-/** A request's primary type; `CloseEntry` is only ever nested in `CloseAllRequest`. */
-export type RequestType = Exclude<keyof typeof TYPES, "CloseEntry">;
 
 /** The deployment a signature is bound to: the custody chain and vault. */
 export interface RequestDomain {
@@ -161,8 +36,11 @@ export interface TypedRequest {
   domain: RequestDomain;
   types: { readonly [name: string]: readonly { readonly name: string; readonly type: string }[] };
   primaryType: RequestType;
-  message: Record<string, string | number | bigint | boolean | readonly { market: number; quoted: bigint }[]>;
+  message: Record<string, string | number | bigint | boolean | readonly { market: number; quoted: bigint }[] | readonly TypedOcoLeg[]>;
 }
+
+/** One leg of a pair as it is signed. */
+export interface TypedOcoLeg { clientId: bigint; market: number; side: string; qty: bigint; kind: string; price: bigint; reduceOnly: boolean }
 
 /** A signature's nonce and expiry. */
 export interface Terms {
@@ -188,7 +66,7 @@ function hexAddress(value: string): `0x${string}` {
 
 function typed(domain: RequestDomain, primaryType: RequestType, message: TypedRequest["message"]): TypedRequest {
   // A struct that nests another lists it beside the primary type, as the engine's fixtures do.
-  const types: TypedRequest["types"] = primaryType === "CloseAllRequest" ? { [primaryType]: TYPES[primaryType], CloseEntry: TYPES.CloseEntry } : { [primaryType]: TYPES[primaryType] };
+  const types: TypedRequest["types"] = primaryType === "CloseAllRequest" ? { [primaryType]: TYPES[primaryType], CloseEntry: TYPES.CloseEntry } : primaryType === "OcoRequest" ? { [primaryType]: TYPES[primaryType], OcoLeg: TYPES.OcoLeg } : { [primaryType]: TYPES[primaryType] };
   return { domain, types, primaryType, message };
 }
 
@@ -224,6 +102,17 @@ function levelFields(levels: { take_profit?: string; stop_loss?: string }) {
     hasTakeProfit: levels.take_profit !== undefined, takeProfit: levels.take_profit === undefined ? 0n : fixedFromWire(levels.take_profit),
     hasStopLoss: levels.stop_loss !== undefined, stopLoss: levels.stop_loss === undefined ? 0n : fixedFromWire(levels.stop_loss),
   };
+}
+
+/**
+ * `oco_hash`'s struct: the two legs are signed in the order they rest in, each as the limit or stop order it is, its `price` the trigger price.
+ * A pair names no take profit, stop loss or slippage bound, so there is no field for one.
+ */
+export function ocoTypedData(domain: RequestDomain, pair: Omit<OcoRequest, "auth">, terms: Terms): TypedRequest {
+  const leg = ({ client_id, market, side, qty, kind, reduce_only }: OcoRequest["legs"][number]): TypedOcoLeg => ({
+    clientId: BigInt(client_id), market, side, qty: fixedFromWire(qty), kind: kind.kind, price: fixedFromWire(kind.price), reduceOnly: reduce_only ?? false,
+  });
+  return typed(domain, "OcoRequest", { account: hexAddress(pair.account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt), legs: [leg(pair.legs[0]), leg(pair.legs[1])] });
 }
 
 /** `cancel_hash`'s struct. */

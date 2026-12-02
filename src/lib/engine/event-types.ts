@@ -14,7 +14,8 @@ export type EngineEvent =
   | { type: "deposit_pending" | "deposit_held"; chain_ref: string; account: Address | null; payer: Address | null; amount: string; reason: string }
   | { type: "order_accepted"; account: Address; client_id: number; order_id: OrderId }
   | { type: "order_rejected"; account: Address; client_id: number; reason: Reject }
-  | { type: "order_cancelled"; account: Address; order_id: OrderId; reason: "client" | "unfillable" }
+  | { type: "order_cancelled"; account: Address; order_id: OrderId; /** `linked` is the other leg of a pair (from V99): a fill, a cancel or a cancellation of its partner took it off the book; `split` is a share split that cancelled it. */
+  reason: "client" | "unfillable" | "split" | "linked" }
   | ({ type: "fill" } & Fill)
   /** From V79, a position's take profit and stop loss set, triggered or removed. */
   | LevelEvent

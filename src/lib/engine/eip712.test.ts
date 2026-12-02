@@ -3,8 +3,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 
 import vectors from "./eip712-vectors.json";
-import { cancelAllTypedData, cancelTypedData, closeAllTypedData, eligibilityTypedData, orderTypedData, positionLevelsTypedData, redeemNotesTypedData, registerSessionKeyTypedData, requestDomain, reissueTypedData, revokeSessionKeyTypedData, subscribeNotesTypedData, withdrawalTypedData, type TypedRequest } from "./eip712";
-import type { CloseAllRequest, EligibilityClass, OrderRequest, PositionLevelsRequest } from "./types";
+import { cancelAllTypedData, cancelTypedData, closeAllTypedData, eligibilityTypedData, ocoTypedData, orderTypedData, positionLevelsTypedData, redeemNotesTypedData, registerSessionKeyTypedData, requestDomain, reissueTypedData, revokeSessionKeyTypedData, subscribeNotesTypedData, withdrawalTypedData, type TypedRequest } from "./eip712";
+import type { CloseAllRequest, EligibilityClass, OcoRequest, OrderRequest, PositionLevelsRequest } from "./types";
 
 // The vectors are the engine's own fixtures: typed data a wallet signs, and the signature
 // `cast wallet sign --data` (or the engine's signer) made with Anvil's public account 0.
@@ -35,6 +35,7 @@ function fromVector(request: (typeof vectors.requests)[number]): TypedRequest {
     case "revoke_session_key": return revokeSessionKeyTypedData(domain, String(body.account), String(body.session_key), terms);
     case "notes_subscription": return subscribeNotesTypedData(domain, String(body.account), String(body.amount), terms);
     case "notes_redemption": return redeemNotesTypedData(domain, String(body.account), String(body.amount), body.whole === true, terms);
+    case "oco": return ocoTypedData(domain, body as unknown as OcoRequest, terms);
     case "position_levels": return positionLevelsTypedData(domain, body as unknown as PositionLevelsRequest, terms);
     default: throw new Error(`unknown vector kind ${request.kind}`);
   }
@@ -91,6 +92,30 @@ describe("client request typed data", () => {
     const swapped = closeAllTypedData(domain, { ...body, closes: [...body.closes].reverse() }, { nonce: request.nonce, expiresAt: request.expires_at });
     const recovered = await recoverTypedDataAddress({ ...(swapped as unknown as Parameters<typeof recoverTypedDataAddress>[0]), signature: request.signature as `0x${string}` });
     expect(recovered.toLowerCase()).not.toBe(vectors.account);
+  });
+
+  it("replays the engine's vector for a pair of linked orders, with its two legs nested in the one request", () => {
+    const pair = vectors.requests.find((r) => r.kind === "oco");
+    expect(pair?.typed_data.primaryType).toBe("OcoRequest");
+    expect(Object.keys(pair?.typed_data.types ?? {})).toEqual(expect.arrayContaining(["OcoRequest", "OcoLeg"]));
+  });
+
+  it("signs the legs of a pair in the order given: the same two legs swapped recover another signer", async () => {
+    const request = vectors.requests.find((r) => r.kind === "oco");
+    if (!request) throw new Error("no oco vector");
+    const body = request.body as unknown as OcoRequest;
+    const swapped = ocoTypedData(domain, { ...body, legs: [body.legs[1], body.legs[0]] }, { nonce: request.nonce, expiresAt: request.expires_at });
+    const recovered = await recoverTypedDataAddress({ ...(swapped as unknown as Parameters<typeof recoverTypedDataAddress>[0]), signature: request.signature as `0x${string}` });
+    expect(recovered.toLowerCase()).not.toBe(vectors.account);
+  });
+
+  it("signs a leg's trigger price as its raw int128, its kind by name, and a leg that names no reduce-only as false", () => {
+    const leg = { client_id: 5, market: 2, side: "buy", qty: "0.5", kind: { kind: "stop", price: "3000.25" } } as const;
+    const data = ocoTypedData(domain, { account: vectors.account, legs: [leg, { ...leg, client_id: 6, side: "sell", kind: { kind: "stop", price: "2900" }, reduce_only: true }] }, { nonce: 1, expiresAt: 2 });
+    expect(data.message.legs).toEqual([
+      { clientId: 5n, market: 2, side: "buy", qty: 500_000_000n, kind: "stop", price: 3_000_250_000_000n, reduceOnly: false },
+      { clientId: 6n, market: 2, side: "sell", qty: 500_000_000n, kind: "stop", price: 2_900_000_000_000n, reduceOnly: true },
+    ]);
   });
 
   it("replays the engine's vectors for both level structs", () => {

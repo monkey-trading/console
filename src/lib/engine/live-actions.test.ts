@@ -49,6 +49,7 @@ describe("signed actions", () => {
 
   it.each([
     ["placeOrder", "/v1/orders"],
+    ["placeOco", "/v1/orders/oco"],
     ["cancelOrder", "/v1/orders/cancel"],
     ["cancelAll", "/v1/orders/cancel-all"],
     ["closeAll", "/v1/positions/close-all"],

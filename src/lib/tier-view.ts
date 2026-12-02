@@ -85,12 +85,17 @@ function slotsOf(account: AccountModel): { resting: number; levelSlots: number }
   return { resting: account.orders.length + levelSlots, levelSlots };
 }
 
-/** The reason a limit or stop order is stopped at the ticket: the account already rests its tier's most. Null for a market order or while there is room. */
-export function orderLimitProblem(limits: TicketLimits | null, resting: boolean): string | null {
-  if (limits === null || !resting || limits.orderLimit === null || limits.resting < limits.orderLimit) return null;
+/**
+ * The reason a limit or stop order is stopped at the ticket: the account already rests its tier's most, or too near it for `needed` places (a pair of
+ * orders needs two, from V99). Null for a market order or while there is room.
+ */
+export function orderLimitProblem(limits: TicketLimits | null, resting: boolean, needed = 1): string | null {
+  if (limits === null || !resting || limits.orderLimit === null || limits.resting + needed <= limits.orderLimit) return null;
   const counting = limits.levelSlots > 0 ? ", counting the take profit and stop loss on each position as one" : "";
-  const remedy = limits.levelSlots > 0 ? "Cancel a working order or remove the levels from a position to place a new one, or trade more to reach a higher tier." : "Cancel a working order to place a new one, or trade more to reach a higher tier.";
-  return `Working order limit reached. Volume tier ${limits.tier} allows up to ${limits.orderLimit} working orders at a time, and you have ${limits.resting}${counting}. ${remedy}`;
+  const place = needed === 1 ? "to place a new one" : "to place a pair";
+  const remedy = limits.levelSlots > 0 ? `Cancel a working order or remove the levels from a position ${place}, or trade more to reach a higher tier.` : `Cancel a working order ${place}, or trade more to reach a higher tier.`;
+  const shortBy = needed === 1 ? "" : ", but a pair needs two free places";
+  return `Working order limit reached. Volume tier ${limits.tier} allows up to ${limits.orderLimit} working orders at a time, and you have ${limits.resting}${counting}${shortBy}. ${remedy}`;
 }
 
 /** Why the leverage limit applies, for a size the node declines for margin: the tier's limit, named. */

@@ -11,7 +11,7 @@ import type { QuoteRequest } from "../engine/live-stream";
 import { ProviderWallet } from "../engine/provider-wallet";
 import type { KeyStorage } from "../engine/session-key-store";
 import { settle } from "../engine/test-kit";
-import type { AccountView, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityClass, EligibilityRequest, HistoryPage, OrderRequest, PayoutsPage, PositionLevelsRequest, SessionKeyRequest, SessionKeyRevocationRequest, SignedWithdrawal, StreamMessage, WithdrawalRequest, MarketView } from "../engine/types";
+import type { AccountView, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityClass, EligibilityRequest, HistoryPage, OcoRequest, OrderRequest, PayoutsPage, PositionLevelsRequest, SessionKeyRequest, SessionKeyRevocationRequest, SignedWithdrawal, StreamMessage, WithdrawalRequest, MarketView } from "../engine/types";
 import type { MarkPage } from "../engine/mark-types";
 import { ACCOUNT, MINTER, memoryStorage, StubProvider, type StubOptions } from "../engine/wallet-kit";
 import type { Wallet } from "../engine/wallet";
@@ -24,7 +24,7 @@ export const VAULT = vectors.vault;
 export const BTC = { id: 1, symbol: "BTC-USD", open: true, reduce_only: false, mark: "100000", stress_level: 0, max_slippage_bps: 25, min_order_notional: "10", margin_tiers: [], spread_tiers: [], house_cap_bps: 0, schedule: { kind: "always_open" }, asset_class: "crypto" } as unknown as MarketView;
 export const NODE_TIME = 1_792_540_800_000;
 
-export type Posted = { route: string; body: OrderRequest | CancelRequest | CancelAllRequest | CloseAllRequest | PositionLevelsRequest | WithdrawalRequest | NotesRequest | EligibilityRequest | SessionKeyRequest | SessionKeyRevocationRequest | { replaces_expires_at: number; signature: string } };
+export type Posted = { route: string; body: OrderRequest | CancelRequest | CancelAllRequest | CloseAllRequest | OcoRequest | PositionLevelsRequest | WithdrawalRequest | NotesRequest | EligibilityRequest | SessionKeyRequest | SessionKeyRevocationRequest | { replaces_expires_at: number; signature: string } };
 
 /** A live client whose actions record what they were sent and answer as the test says. */
 export class ActionClient implements EngineClient {
@@ -90,6 +90,7 @@ export class ActionClient implements EngineClient {
   private act(route: string, body: Posted["body"]) { const posted = { route, body }; this.posted.push(posted); return Promise.resolve().then(() => this.answer(posted)); }
   attestEligibility(body: EligibilityRequest) { return this.act("eligibility", body); }
   placeOrder(body: OrderRequest) { return this.act("order", body); }
+  placeOco(body: OcoRequest) { return this.act("oco", body); }
   cancelOrder(body: CancelRequest) { return this.act("cancel", body); }
   cancelAll(body: CancelAllRequest) { return this.act("cancel_all", body); }
   closeAll(body: CloseAllRequest) { return this.act("close_all", body); }
