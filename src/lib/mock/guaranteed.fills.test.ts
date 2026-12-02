@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import type { EngineEvent, MarketView } from "../engine/types";
 import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
+import { checkFill } from "./execute";
 import { reserveOf } from "./guaranteed";
+import { triggerResting } from "./orders";
 import type { MockNode } from "./index";
 import { funded, ME, order, types } from "./test-helpers";
 
@@ -74,6 +76,36 @@ describe("a guaranteed stop and the fills around it", () => {
     // The order naming a stop fills; the one that keeps the guarantee over the larger position meets the cap and is cancelled.
     expect(seen.filter((e) => e.type === "fill")).toHaveLength(1);
     expect(seen.filter((e) => e.type === "order_cancelled")).toHaveLength(1);
+  });
+
+  it.each([["an ordinary stop", "ordinary"], ["a trailing stop", "trail"]] as const)("releases the guarantee's premium from a triggered order's reserve when the order names %s, which equity between the two requirements can carry", async (_, kind) => {
+    const node = await funded(100_000);
+    const state = node.client.state;
+    const account = state.account(ME);
+    await order(node, "0.1", "buy", { stop_loss: off(node, -300), guaranteed_stop: true });
+    // The order that keeps the guarantee is first in line; the one naming a stop replaces it.
+    await order(node, "0.1", "buy", { kind: { kind: "limit", price: off(node, -100) } });
+    const replacing = { kind: { kind: "limit" as const, price: off(node, -100) }, ...(kind === "ordinary" ? { stop_loss: off(node, -300) } : { trail_bps: 200 }) };
+    await order(node, "0.1", "buy", replacing);
+    runtimeOf(node).mid = runtimeOf(node).mid - (runtimeOf(node).mid * 200n) / 10_000n;
+    const fill = (replaces: boolean) => checkFill(state, { address: ME, market: 1, side: "buy", qty: fixedFromWire("0.1"), reduceOnly: false, orderId: 1, ...(replaces ? { namedStop: { guaranteed: null } } : {}) });
+    const least = (replaces: boolean): Fixed => {
+      let [low, high] = [0n, 1_000_000n * 1_000_000_000n];
+      while (high - low > 1n) {
+        const middle = (low + high) / 2n;
+        account.balance = middle;
+        if (fill(replaces).ok) high = middle;
+        else low = middle;
+      }
+      return high;
+    };
+    const [withRelease, withKeep] = [least(true), least(false)];
+    // Keeping the guarantee over the larger position holds back more, so it needs more equity.
+    expect(withKeep).toBeGreaterThan(withRelease);
+    account.balance = withRelease + (withKeep - withRelease) / 2n;
+    const seen = triggerResting(state);
+    expect(seen.filter((e) => e.type === "fill")).toHaveLength(1);
+    expect(seen.filter((e) => e.type === "order_cancelled")).toMatchObject([{ reason: "unfillable" }]);
   });
 
   it("refuses an add that grows a guaranteed position past a cap, though it names no stop, and lets one that replaces the guarantee or only reduces through", async () => {
