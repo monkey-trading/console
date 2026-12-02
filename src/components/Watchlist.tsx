@@ -17,6 +17,8 @@ import { useConsole, useSession } from "./ConsoleProvider";
 const CLASS_WORDS: [AssetClass, string][] = [["crypto", "crypto"], ["fx", "FX"], ["index", "index"], ["commodity", "commodity"], ["equity", "share"]];
 
 /** The dot beside each market status; Tailwind needs each class name whole. */
+/** The Market details link under each row: 24 px tall at every width, 44 px below the desktop layout. */
+export const DETAILS_LINK_CLASS = "mx-4 mb-3 inline-flex min-h-6 items-center text-label text-glow hover:text-glow-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow max-lg:min-h-11";
 const DOT = { open: "bg-glow", closed: "bg-ember", unpriced: "bg-amber", unfed: "bg-fg-3" } as const;
 
 /** The note under the list, naming the kinds of market it holds, or null for an empty list. */
@@ -62,7 +64,7 @@ export function Watchlist({ onPick }: { onPick?: () => void }) {
                   {STATUS_LABELS[status]}{m.stress > 0 ? ` · stress ${m.stress}` : ""}
                 </span>
               </button>
-              <Link href={marketHref(m.symbol)} aria-label={`Market details for ${m.symbol}`} className="mx-4 mb-3 inline-flex text-label text-glow hover:text-glow-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow max-lg:min-h-11 max-lg:items-center">Market details</Link>
+              <Link href={marketHref(m.symbol)} aria-label={`Market details for ${m.symbol}`} className={DETAILS_LINK_CLASS}>Market details</Link>
             </li>
           );
         })}
