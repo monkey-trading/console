@@ -10,7 +10,7 @@ import { formatMonkey, formatRate } from "./format";
 import { describeLevelEvent, describeLevelReject } from "./level-words";
 import { describeNotesRefusal } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
-import { formatStamp } from "./time";
+import { formatDue } from "./notes-view";
 import { noPriceRefusal } from "./unpriced";
 
 /** An engine decimal with at most `places` places, grouped in thousands. */
@@ -172,7 +172,7 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "session_key_revoked": return null;
     case "session_key_rejected": return null;
     case "notes_subscribed": return `Senior notes subscribed: ${usd(event.amount)}`;
-    case "notes_redemption_queued": return `Senior notes redemption of ${usd(event.amount)} queued, due ${formatStamp(event.due)} UTC`;
+    case "notes_redemption_queued": return `Senior notes redemption of ${usd(event.amount)} queued, due ${formatDue(event.due)}`;
     case "notes_redeemed": return `Senior notes redeemed: ${usd(event.paid)} paid for a claim of ${usd(event.amount)}`;
     case "notes_rejected": return `Senior notes request rejected: ${describeReject(event.reason)}`;
     // The coupon's accrual and a change of terms are the notes page's to show, not the viewer's activity.

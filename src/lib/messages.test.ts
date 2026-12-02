@@ -142,7 +142,7 @@ describe("senior notes events and refusals", () => {
 
   it("gives each event of the notes a line of its own, and the coupon's accrual and a change of terms none", () => {
     expect(describeEvent({ type: "notes_subscribed", account: ACCOUNT, amount: "250", claim: "250" }, symbolOf)).toBe("Senior notes subscribed: $250.00");
-    expect(describeEvent({ type: "notes_redemption_queued", account: ACCOUNT, ticket: 1, amount: "100", due: Date.UTC(2026, 11, 30, 8, 0, 5) }, symbolOf)).toBe("Senior notes redemption of $100.00 queued, due 30 Dec 08:00:05 UTC");
+    expect(describeEvent({ type: "notes_redemption_queued", account: ACCOUNT, ticket: 1, amount: "100", due: Date.UTC(2026, 11, 30, 8, 0, 5) }, symbolOf)).toBe("Senior notes redemption of $100.00 queued, due 2026-12-30 08:00 UTC");
     expect(describeEvent({ type: "notes_redeemed", account: ACCOUNT, ticket: 1, amount: "100", value: "0.5", paid: "50", claim: "0" }, symbolOf)).toBe("Senior notes redeemed: $50.00 paid for a claim of $100.00");
     expect(describeEvent({ type: "notes_rejected", account: ACCOUNT, amount: "5", reason: { kind: "notes_refused", reason: "a subscription is at least 10 USD" } }, symbolOf)).toBe("Senior notes request rejected: The minimum subscription is 10 USDC.");
     expect(describeEvent({ type: "notes_accrued", epoch: 3, until: 9, accrued: "1", claims: "2" }, symbolOf)).toBeNull();

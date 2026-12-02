@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeNotesRefusal, NOTES_CLOSED } from "./notes-words";
+import { describeNotesRefusal, describeSubscriptionFunds, NOTES_CLOSED } from "./notes-words";
 
 describe("describeNotesRefusal", () => {
   it("words a refusal for passing the capacity with the capacity the engine names", () => {
@@ -26,5 +26,11 @@ describe("describeNotesRefusal", () => {
 
   it("shows a reason it does not know as a sentence of its own", () => {
     expect(describeNotesRefusal("something new")).toBe("This request was not accepted. Something new.");
+  });
+});
+
+describe("describeSubscriptionFunds", () => {
+  it("says what a subscription may use, not what a withdrawal may", () => {
+    expect(describeSubscriptionFunds("120.5")).toBe("Insufficient funds. You can subscribe at most $120.50 at the moment, which is the cash you could withdraw.");
   });
 });

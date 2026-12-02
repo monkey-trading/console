@@ -41,7 +41,7 @@ describe("figures", () => {
     expect(formatValueShare(view({ value: "0" }))).toBe("0.00%");
   });
 
-  it("states a notice in the largest whole days or hours, and the minutes of the mock's", () => {
+  it("states a notice in days, and in the minutes of the simulated server's", () => {
     expect([2_419_200_000, 180_000].map(formatNotice)).toEqual(["28 days", "3 minutes"]);
   });
 });
@@ -65,6 +65,7 @@ describe("subscription checks", () => {
   it("says why an amount cannot be subscribed, and nothing for one that can", () => {
     expect(subscribeProblem(null, "", limit)).toBeNull();
     expect(subscribeProblem(null, "1,5", limit)).toBe(AMOUNT_HINT);
+    expect(subscribeProblem(null, "0", limit)).toBe("Enter an amount above zero.");
     expect(subscribeProblem(fixedFromInt(9), "9", limit)).toBe("The minimum subscription is 10 USDC.");
     expect(subscribeProblem(fixedFromInt(10), "10", limit)).toBeNull();
     expect(subscribeProblem(fixedFromInt(300), "300", limit)).toBeNull();
@@ -77,8 +78,9 @@ describe("redemption checks", () => {
   it("allows less than 10 USDC only as the whole holding, and nothing above the holding", () => {
     expect(redeemProblem(fixedFromInt(5), "5", claim)).toBe("The minimum redemption is 10 USDC, unless you redeem your whole holding.");
     expect(redeemProblem(fixedFromInt(5), "5", fixedFromInt(5))).toBeNull();
-    expect(redeemProblem(fixedFromInt(1_001), "1001", claim)).toBe("Your holding is $1,000.00, so you can redeem at most that amount.");
+    expect(redeemProblem(fixedFromInt(1_001), "1001", claim)).toBe("That is more than your holding. To redeem all of it, press All.");
     expect(redeemProblem(null, "x", claim)).toBe(AMOUNT_HINT);
+    expect(redeemProblem(null, "0.00", claim)).toBe("Enter an amount above zero.");
     expect(redeemProblem(fixedFromInt(10), "10", claim)).toBeNull();
   });
 

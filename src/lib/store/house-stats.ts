@@ -1,9 +1,10 @@
 /**
- * The House page's dashboard reads. A panel follows a feed (one signed read, repeated on its own
- * interval) and the feed runs only while the House page is open and a panel follows it, so nothing
- * here reads the node once the page is left. The node signs every answer and its scan figures move
- * once per `api.stats_interval`, so a feed is never read more than once in `MIN_EVERY_MS`, and a
- * feed nothing follows is dropped once more than `MAX_IDLE` of them are kept.
+ * The dashboard reads of the House, Dashboard, Notes and market pages. A panel follows a feed (one
+ * signed read, repeated on its own interval) and the feed runs only while such a page is open and a
+ * panel follows it, so nothing here reads the node once the page is left. The node signs every
+ * answer and its scan figures move once per `api.stats_interval`, so a feed is never read more than
+ * once in `MIN_EVERY_MS`, except that a page's own request reads its feed again at once
+ * (`refresh`), and a feed nothing follows is dropped once more than `MAX_IDLE` of them are kept.
  */
 
 import { EngineError } from "../engine/client";

@@ -53,7 +53,7 @@ describe("the senior notes on a node that opens them", () => {
     expect(await subscribeNotes(rig.store, fixedFromInt(9))).toBe(false);
     expect(snapshot().notices.notesSubscribe?.text).toBe("The minimum subscription is 10 USDC.");
     expect(await subscribeNotes(rig.store, fixedFromInt(20_000))).toBe(false);
-    expect(snapshot().notices.notesSubscribe?.text).toMatch(/^Insufficient funds\. You can withdraw up to \$10,000\.00 at the moment\.$/);
+    expect(snapshot().notices.notesSubscribe?.text).toBe("Insufficient funds. You can subscribe at most $10,000.00 at the moment, which is the cash you could withdraw.");
     expect(snapshot().notices.notesRedeem).toBeUndefined();
   });
 

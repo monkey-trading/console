@@ -45,11 +45,11 @@ describe("subscribing to the senior notes", () => {
     expect(client.marketReads).toBeGreaterThan(reads);
   });
 
-  it("names the money that has no cash behind it as the engine's own refusal", async () => {
+  it("says what a subscription may use when the cash is short, not what a withdrawal may", async () => {
     const { client, store } = await connected();
     client.answer = () => ({ seq: 1, events: [{ type: "notes_rejected", account: ACCOUNT, amount: "5000", reason: { kind: "insufficient_funds", available: "120.5" } }] });
     await subscribeNotes(store, fixedFromInt(5_000));
-    expect(store.getSnapshot().notices.notesSubscribe?.text).toBe("Insufficient funds. You can withdraw up to $120.50 at the moment.");
+    expect(store.getSnapshot().notices.notesSubscribe?.text).toBe("Insufficient funds. You can subscribe at most $120.50 at the moment, which is the cash you could withdraw.");
   });
 });
 

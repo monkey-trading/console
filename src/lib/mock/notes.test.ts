@@ -26,11 +26,13 @@ describe("the mock's senior notes", () => {
     expect(fixedFromWire(view.available)).toBe(fixedFromWire(view.capacity) - fixedFromInt(400));
   });
 
-  it("refuses as the engine does, in its order: under 10, more than the withdrawable cash, while closed, and with a redemption waiting", async () => {
+  it("refuses as the engine does, one rule at a time and in its order when a request breaks several: under 10 before the cash, the cash before the notes being closed", async () => {
     const node = await funded(1_000);
     expect(await subscribe(node, "9")).toMatchObject({ events: [{ type: "notes_rejected", reason: { kind: "notes_refused", reason: "a subscription is at least 10 USD" } }] });
     expect((await subscribe(node, "5000")).events[0]).toMatchObject({ type: "notes_rejected", reason: { kind: "insufficient_funds" } });
     node.client.state.notes.terms = { ...MOCK_NOTE_TERMS, coverage_bps: 0 };
+    expect((await subscribe(node, "9")).events[0]).toMatchObject({ reason: { reason: "a subscription is at least 10 USD" } });
+    expect((await subscribe(node, "5000")).events[0]).toMatchObject({ reason: { kind: "insufficient_funds" } });
     expect((await subscribe(node, "100")).events[0]).toMatchObject({ reason: { kind: "notes_refused", reason: "the senior notes are closed" } });
     node.client.state.notes.terms = MOCK_NOTE_TERMS;
     await subscribe(node, "100");
@@ -100,7 +102,7 @@ describe("the mock's senior notes", () => {
     expect(state.log.flatMap((message) => message.events).filter((event) => event.type === "notes_redeemed")).toHaveLength(1);
   });
 
-  it("queues a redemption after the notice, no earlier than the one before it, takes the whole claim for an amount of at least the claim, and refuses a second", async () => {
+  it("queues a redemption after the notice and refuses a second from the same account", async () => {
     const node = await funded(1_000);
     await subscribe(node, "500");
     const asked = node.client.state.now;
@@ -109,6 +111,21 @@ describe("the mock's senior notes", () => {
     expect(holdingOf(node.client.state, ME)?.redeeming).toBe("100");
     expect((await redeem(node, "50")).events[0]).toMatchObject({ reason: { reason: "a redemption of the account's notes is already queued" } });
     expect(notesView(node.client.state).queue).toEqual([{ ticket: 0, account: ME, amount: "100", due: asked + MOCK_NOTE_TERMS.redemption_notice_ms, whole: false }]);
+  });
+
+  it("makes a redemption due no earlier than the one before it, though the notice has been shortened since", async () => {
+    const node = await funded(1_000);
+    const { state } = node.client;
+    const OTHER = "0xabc0000000000000000000000000000000000002";
+    state.credited.add(OTHER);
+    state.notes.holdings.set(OTHER, { claim: fixedFromInt(300), accruedTo: state.now, redeeming: 0n });
+    await subscribe(node, "500");
+    const first = (await redeem(node, "100")).events[0];
+    state.notes.terms = { ...MOCK_NOTE_TERMS, redemption_notice_ms: 1_000 };
+    const second = (await node.client.notes.redeem({ account: OTHER, amount: "100", whole: false, auth: { nonce: 0, expires_at: state.now + 60_000, signature: `0x${"ab".repeat(65)}` } })).events[0];
+    if (first?.type !== "notes_redemption_queued" || second?.type !== "notes_redemption_queued") throw new Error("both redemptions are queued");
+    expect(first.due).toBe(state.now + MOCK_NOTE_TERMS.redemption_notice_ms);
+    expect(second).toMatchObject({ ticket: 1, due: first.due });
   });
 
   it("refuses a redemption by an account holding nothing, under 10 without being the whole claim, and of nothing", async () => {

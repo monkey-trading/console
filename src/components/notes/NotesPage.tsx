@@ -74,7 +74,7 @@ export function NotesPage() {
               <div className="rounded-xl border border-line-2 p-4 text-caption text-fg-2">Loading your account…<Notice surface="accountRead" /></div>
             ) : (
               <div>
-                <NotesHolding view={view} holding={account?.notes} address={address} canSubscribe={standingOf(view) === "open"} />
+                <NotesHolding view={view} holding={account?.notes} address={address} standing={standingOf(view)} />
                 <Notice surface="accountRead" />
               </div>
             )}

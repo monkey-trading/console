@@ -28,6 +28,12 @@ export function decodeHolding(wire: HoldingWire | undefined): HoldingModel | und
   return claim === null || value === null || redeeming === null || !Number.isSafeInteger(wire.accrued_to) ? undefined : { claim, accruedTo: wire.accrued_to, value, redeeming };
 }
 
+/** What an amount of zero is told, apart from text that cannot be read. */
+const ZERO_HINT = "Enter an amount above zero.";
+
+/** The hint for typed text that parsed to no amount: zero is named, anything else is text that is not a number. */
+const unreadHint = (text: string): string => (parseFixed(text.trim()) === 0n ? ZERO_HINT : AMOUNT_HINT);
+
 /** Whether the notes take subscriptions: closed while their terms are absent or their capacity multiple is zero, full while none is left, else open. */
 export type NotesStanding = "closed" | "full" | "open";
 
@@ -71,7 +77,7 @@ export function subscribeLimit(withdrawable: Fixed, view: NotesView): Fixed {
 
 /** What an amount typed to subscribe lacks, or null: the amount unread, below the minimum, or above `limit`. */
 export function subscribeProblem(value: Fixed | null, text: string, limit: Fixed): string | null {
-  if (text.trim() !== "" && value === null) return AMOUNT_HINT;
+  if (text.trim() !== "" && value === null) return unreadHint(text);
   if (value === null) return null;
   if (value < MINIMUM_AMOUNT) return "The minimum subscription is 10 USDC.";
   if (value > limit) return `You can subscribe at most ${formatUsd(limit)} at the moment, which is the smaller of your withdrawable cash and the capacity the notes have left.`;
@@ -80,9 +86,9 @@ export function subscribeProblem(value: Fixed | null, text: string, limit: Fixed
 
 /** What an amount typed to redeem lacks, or null: the amount unread, below the minimum without being the whole holding, or above the claim. */
 export function redeemProblem(value: Fixed | null, text: string, claim: Fixed): string | null {
-  if (text.trim() !== "" && value === null) return AMOUNT_HINT;
+  if (text.trim() !== "" && value === null) return unreadHint(text);
   if (value === null) return null;
-  if (value > claim) return `Your holding is ${formatUsd(claim)}, so you can redeem at most that amount.`;
+  if (value > claim) return "That is more than your holding. To redeem all of it, press All.";
   if (value < MINIMUM_AMOUNT && value < claim) return "The minimum redemption is 10 USDC, unless you redeem your whole holding.";
   return null;
 }

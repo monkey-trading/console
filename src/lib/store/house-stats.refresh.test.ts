@@ -49,7 +49,26 @@ describe("refreshing a feed", () => {
     expect(reads).toHaveLength(2);
   });
 
-  it("reads a feed that is backing off after a failure at once when asked, and keeps the backoff of a read that fails again", async () => {
+  it("reads a feed that is backing off after a failure at once when asked, and a read that fails again backs off from there", async () => {
+    const { store } = setup();
+    const reads: string[] = [];
+    const failing: FeedSpec<number> = { key: "failing", everyMs: 5_000, read: async () => { reads.push("failing"); throw new EngineError(500, "failed"); } };
+    store.houseStats.setOpen(true);
+    store.houseStats.follow(failing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveLength(1);
+    // The first failure backs off 10 s; the refresh reads at once, and its failure backs off 20 s from then.
+    await vi.advanceTimersByTimeAsync(2_000);
+    store.houseStats.refresh("failing");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(reads).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads).toHaveLength(3);
+  });
+
+  it("recovers a feed at once when the refreshed read succeeds", async () => {
     const { store } = setup();
     let failing = true;
     const reads: string[] = [];
@@ -57,11 +76,28 @@ describe("refreshing a feed", () => {
     store.houseStats.setOpen(true);
     store.houseStats.follow(flaky);
     await vi.advanceTimersByTimeAsync(0);
-    expect(reads).toHaveLength(1);
     failing = false;
     store.houseStats.refresh("flaky");
     await vi.advanceTimersByTimeAsync(0);
     expect(reads).toHaveLength(2);
     expect(store.houseStats.state<number>("flaky").status).toBe("ready");
+  });
+
+  it("keeps the backoff of a read that is running and fails, whatever refresh was asked while it ran", async () => {
+    const { store } = setup();
+    const reads: string[] = [];
+    let fail: (error: Error) => void = () => undefined;
+    const slow: FeedSpec<number> = { key: "slow-failing", everyMs: 5_000, read: () => new Promise<number>((_, reject) => { reads.push("slow-failing"); fail = reject; }) };
+    store.houseStats.setOpen(true);
+    store.houseStats.follow(slow);
+    await vi.advanceTimersByTimeAsync(0);
+    store.houseStats.refresh("slow-failing");
+    fail(new EngineError(500, "failed"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads).toHaveLength(2);
   });
 });

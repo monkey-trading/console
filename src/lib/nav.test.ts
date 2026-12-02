@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { currentMark, isCurrentPage, isCurrentTab, PAGES, readsFor, SECTIONS } from "./nav";
 
 describe("isCurrentPage", () => {
-  it("lists MONKEY after House, Staking after MONKEY, Dashboard after Staking, then Funding, and Settings last", () => {
+  it("lists MONKEY after House, Staking after MONKEY, Notes after Staking, Dashboard after Notes, then Funding, and Settings last", () => {
     expect(PAGES.map((p) => p.label)).toEqual(["Trade", "House", "MONKEY", "Staking", "Notes", "Dashboard", "Funding", "Settings"]);
   });
 

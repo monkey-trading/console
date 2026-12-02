@@ -8,15 +8,15 @@
 import type { ActionResult, NotesRoutes } from "../engine/client";
 import type { HoldingWire, NotesRequest, NotesView, RedemptionWire } from "../engine/notes-types";
 import type { EngineEvent, Reject } from "../engine/types";
-import { divFixedDown, fixedFromInt, fixedToWire, maxFixed, minFixed, mulFixedDown, parseFixed, SCALE, type Fixed } from "../fixed";
+import { divFixedDown, fixedToWire, maxFixed, minFixed, mulFixedDown, parseFixed, SCALE, type Fixed } from "../fixed";
 import { houseNav, tierOfAccount } from "./accounts";
 import { withdrawable } from "./funds";
 import { checkAccess, identifySigner } from "./orders";
 import { EPOCH_MS, FLOOR_USD } from "./monkey-state";
+import { MINIMUM_AMOUNT } from "../notes-view";
 import type { MockHolding } from "./notes-state";
 import type { MockState } from "./state";
 
-const MINIMUM_AMOUNT: Fixed = fixedFromInt(10);
 const YEAR_MS = 365 * 86_400_000;
 /** The most queued redemptions the read lists. */
 const QUEUE_SHOWN = 100;

@@ -22,6 +22,8 @@ export function RedeemForm({ holding }: { holding: HoldingModel }) {
   const { busy } = useConsole();
   const { store } = useSession();
   const [draft, setDraft] = useState<RedeemDraft>(EMPTY_REDEEM);
+  // From the press until the request is settled, which outlasts the wallet's busy state: a second press would sign a second request.
+  const [pending, setPending] = useState(false);
   const gate = useSignGate(`${useId()}-gate`);
   const value = parseAmount(draft.text);
   const problem = redeemDraftProblem(draft, value, holding.claim);
@@ -30,10 +32,14 @@ export function RedeemForm({ holding }: { holding: HoldingModel }) {
   return (
     <AmountField
       title="Redeem" label="Amount of your claim (USDC)" fill={`All ${formatUsd(holding.claim)}`} submit="Request redemption" notice={<Notice surface="notesRedeem" />}
-      text={draft.text} problem={problem} blocked={blocked} gate={gate} busy={busy}
+      text={draft.text} problem={problem} blocked={blocked} gate={gate} busy={busy || pending}
       onText={(text) => setDraft({ text, whole: false })} onFill={() => setDraft(wholeDraft(holding.claim))}
       // A request clears only the field it was made from: an amount typed while it waited for the wallet stays.
-      onSubmit={() => { if (request !== null) void redeemNotes(store, request.amount, request.whole).then((taken) => taken && setDraft((now) => (now.text === draft.text && now.whole === draft.whole ? EMPTY_REDEEM : now))); }}
+      onSubmit={() => {
+        if (request === null) return;
+        setPending(true);
+        void redeemNotes(store, request.amount, request.whole).then((taken) => taken && setDraft((now) => (now.text === draft.text && now.whole === draft.whole ? EMPTY_REDEEM : now))).finally(() => setPending(false));
+      }}
     >
       <p className="mt-2 text-label leading-relaxed text-fg-3">{REDEEM_NOTE}</p>
     </AmountField>

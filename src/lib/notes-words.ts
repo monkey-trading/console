@@ -12,6 +12,11 @@ function capacityIn(reason: string): string | null {
   return named === undefined ? null : formatUsd(fixedFromWire(named));
 }
 
+/** What a refusal of a subscription for want of cash says: the amount the account may use, which is the cash it could withdraw. */
+export function describeSubscriptionFunds(available: string): string {
+  return `Insufficient funds. You can subscribe at most ${formatUsd(fixedFromWire(available))} at the moment, which is the cash you could withdraw.`;
+}
+
 /**
  * One refusal of a subscription or a redemption as a few sentences, from the reason the engine gives: what happened, why,
  * and what to do. A reason this does not know is shown as the engine words it, as a sentence of its own.
