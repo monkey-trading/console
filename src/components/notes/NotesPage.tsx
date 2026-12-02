@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 
 import { readBlock } from "@/lib/engine/attestation";
 import { standingOf } from "@/lib/notes-view";
+import { actingAddress } from "@/lib/sub-accounts";
 import { feedProblem } from "@/lib/store/house-feed-text";
 import { notesFeed } from "@/lib/store/notes-feed";
 import type { ConsoleState } from "@/lib/store/state";
@@ -29,7 +30,7 @@ const INTRO = "Senior notes let you lend USDC to the house in return for a yearl
 const RISK = "Notes take losses only after the house's own equity, which belongs to MONKEY stakers, has been used up. If that happens, the notes are worth less than their claims until the house recovers, and you could lose part or all of what you lend.";
 const PAYMENT = "A redemption is paid once its notice period has run and the house has the cash to pay it, in the order the requests were made, at the value of the notes on the day it is paid. If the notes are worth nothing on that day, the redemption pays nothing and the claim ends.";
 
-const selectHolder = (s: ConsoleState) => ({ address: s.wallet?.address ?? null, account: s.account, read: s.accountRead, readFailed: s.notices.accountRead !== undefined });
+const selectHolder = (s: ConsoleState) => ({ address: actingAddress(s), account: s.account, read: s.accountRead, readFailed: s.notices.accountRead !== undefined });
 /** Whether the server is not trusted now, which hides the figures; live prices stopping does not, since nothing here reads them. */
 const selectUntrusted = (s: ConsoleState): boolean => readBlock(s.attestation, "live") !== null;
 
