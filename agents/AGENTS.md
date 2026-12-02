@@ -172,7 +172,9 @@ matches the current action.
 - **.nvmrc** — the Node.js version (24) for local runs and CI.
 - **.npmrc** — `save-exact=true`, so every dependency is pinned exactly.
 - **package.json** / **package-lock.json** — scripts and exact-pinned dependencies; the lockfile is
-  committed, and CI installs from it with `npm ci`.
+  committed, and CI installs from it with `npm ci`. `overrides` pins `ws` to its patched releases
+  (8.23.0, and 7.5.14 under `@walletconnect/jsonrpc-ws-connection`, whose range is `^7.5.1`), since
+  viem pins `ws` at 8.21.0; remove an override once the package that needs it ships a patched range.
 - **agents/** — this index, `rules/`, and `skills/`; root `AGENTS.md` / `CLAUDE.md` symlink to
   `agents/AGENTS.md`. The gitignored `agents/.processes/` holds local runs — reviews, plans, and dev
   runs — and, in the main checkout, each PR branch's fix notes.
