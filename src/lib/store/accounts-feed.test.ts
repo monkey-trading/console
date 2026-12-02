@@ -29,6 +29,15 @@ describe("the accounts read", () => {
   });
 });
 
+describe("opening in a row", () => {
+  it("asks for the next index each time, since the account read that lists the last is waited for", async () => {
+    const { node, store } = await rig(0);
+    for (let i = 0; i < 3; i += 1) expect(await openSubAccount(store)).toBe(true);
+    expect(store.getSnapshot().subAccounts.owned.map((a) => a.index)).toEqual([0, 1, 2]);
+    expect(node.client.state.subAccounts.of(store.getSnapshot().wallet?.address ?? "")).toHaveLength(3);
+  });
+});
+
 describe("keeping the page current", () => {
   it("reads the accounts again at once when the stream names an event of any of the wallet's accounts", async () => {
     const { node, store } = await rig(2, 20_000);

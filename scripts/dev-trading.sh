@@ -59,6 +59,11 @@
 # the second sub-account trades another market after a signature of its own, the main account trades with its own key, and a close-out of the
 # first sub-account is noticed while the main account is in use, naming it, the second and the main account keeping their cash and positions.
 #
+# TRADING_SCENARIO=accounts runs the Accounts page scenario instead (scripts/live/dev-accounts.live.test.ts), on the same node: the wallet opens
+# Sub-account 1 and 2 through the page's own action, moves cash to the first, is stopped before signing for a transfer under 1 USDC and one past
+# the cash that may leave, reads the node's wording of each refusal, a transfer to another owner's account and an eleventh sub-account after ten,
+# sees the transfer in both accounts' reads and History, and chooses Sub-account 1 so that the terminal acts for it.
+#
 # Needs Node, curl, python3 (3.11 or later), and either ENGINE_BIN (a built `engine` binary with
 # the access_source example built beside it) with ENGINE_DIR (the engine checkout holding
 # config/dev.toml), or just ENGINE_DIR to build and run them with Cargo; set CARGO_CMD to prefix
@@ -90,7 +95,8 @@ case "$scenario" in
   notes) test_file=scripts/live/dev-notes.live.test.ts ;;
   oco) test_file=scripts/live/dev-oco.live.test.ts ;;
   subaccounts) test_file=scripts/live/dev-subaccounts.live.test.ts ;;
-  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio, notes, oco or subaccounts, not $scenario" >&2; exit 1 ;;
+  accounts) test_file=scripts/live/dev-accounts.live.test.ts ;;
+  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio, notes, oco, subaccounts or accounts, not $scenario" >&2; exit 1 ;;
 esac
 api_port="${TRADING_API_PORT:-18080}"
 access_port="${TRADING_ACCESS_PORT:-28846}"
@@ -161,7 +167,7 @@ if scenario == "portfolio":
 if scenario == "notes":
     # The engine's labelled fixture (config/anvil.toml's [genesis.notes]) with a boost for tiers 1 and 2; the dev genesis names no staking, so the house's capital counts in full toward the capacity.
     cfg["genesis"]["notes"] = {"coupon_bps": 500, "tier_boosts_bps": [0, 500, 1000], "coverage_bps": 30000, "redemption_notice_ms": 2419200000, "cut_notice_ms": 3024000000}
-if scenario == "subaccounts":
+if scenario in ("subaccounts", "accounts"):
     # Mock custody reads no factory from a chain, so the config names one (a dev build only; a production build refuses the section).
     cfg["custody"]["sub_accounts"] = {"factory": "0x00000000000000000000000000000000000000f1", "init_code_hash": "0x" + "5a" * 32,
                                # Read from the chain by a node with EVM custody; mock custody reads none, but the section names them.
@@ -242,6 +248,10 @@ if ! ENGINE_NODE_URL="$api" ENGINE_BIN="$engine_bin" NODE_CONFIG="$node_config" 
 fi
 if [[ "$scenario" == oco ]]; then
   echo "PASS: a pair with a leg on the wrong side of the price stopped at the ticket, a breakout pair placed on one nonce with each leg linked to the other, the buy stop filled and the sell stop cancelled with it, a pair of exits stopped for a size above the position, one leg's cancel taking the other, a take profit filled with its stop loss cancelled, and a pair stopped at the ticket and refused by the server with one working order place left"
+  exit 0
+fi
+if [[ "$scenario" == accounts ]]; then
+  echo "PASS: two sub-accounts opened from the page's action, cash moved to the first and shown in both accounts' reads and History, a transfer under 1 USDC and one past the cash stopped before signing and worded when the node refuses them, a transfer to another owner's account and an eleventh sub-account refused, and the terminal acting for the account chosen"
   exit 0
 fi
 if [[ "$scenario" == subaccounts ]]; then
