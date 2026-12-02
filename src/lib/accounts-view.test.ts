@@ -40,16 +40,16 @@ describe("nextIndex", () => {
 });
 
 describe("nearCloseout", () => {
-  it("warns an account holding positions whose equity is within a quarter above the close-out level, or below it", () => {
+  it("warns an account holding positions whose equity is under twice its close-out level, and below it", () => {
     const base = { positions: [held] };
-    expect(nearCloseout(account(124, base))).toBe(true);
-    expect(nearCloseout(account(125, base))).toBe(false); // exactly a quarter above is not within it
+    expect(nearCloseout(account(199, base))).toBe(true);
+    expect(nearCloseout(account(200, base))).toBe(false); // twice the level is not under it
     expect(nearCloseout(account(60, base))).toBe(true);
     expect(nearCloseout(account(500, base))).toBe(false);
   });
 
   it("does not warn an account with no position, no requirement read, or no account", () => {
-    expect(nearCloseout(account(50))).toBe(false);
+    expect(nearCloseout(account(50))).toBe(false); // equity below the level, but no position to close out
     expect(nearCloseout(account(50, { positions: [held], requirements: undefined }))).toBe(false);
     expect(nearCloseout(null)).toBe(false);
   });

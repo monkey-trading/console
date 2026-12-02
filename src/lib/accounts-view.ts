@@ -27,14 +27,13 @@ export function accountRows(owner: string, owned: readonly OwnedAccount[], read:
 /** The index the next sub-account opens at, or null once the wallet has the most it may. */
 export const nextIndex = (owned: readonly OwnedAccount[]): number | null => (owned.length >= MAX_SUB_ACCOUNTS ? null : owned.length);
 
-/** How far above its close-out level an account's equity may stand before the page warns: a quarter of the level. */
-const WARN_NUM = 5n;
-const WARN_DEN = 4n;
+/** The page warns an account whose equity stands under this many times its close-out level, which is where a fall of less than half of its equity closes it out. */
+const WARN_TIMES = 2n;
 
-/** Whether an account that holds positions has equity within a quarter of its close-out level (the node's maintenance requirement) or below it. */
+/** Whether an account that holds positions has equity under twice its close-out level (the node's maintenance requirement). */
 export function nearCloseout(account: AccountModel | null): boolean {
   const level = account?.requirements?.maintenanceMargin;
-  return account !== null && level !== undefined && account.positions.length > 0 && account.equity * WARN_DEN < level * WARN_NUM;
+  return account !== null && level !== undefined && account.positions.length > 0 && account.equity < level * WARN_TIMES;
 }
 
 /** The least a transfer moves, as the engine holds it: 1 USDC. */
