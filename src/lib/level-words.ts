@@ -5,7 +5,7 @@ import type { MarketId } from "./engine/types";
 import { spokenRate } from "./fee-words";
 import { fixedFromWire, formatFixedPlaces, type Fixed } from "./fixed";
 import { roundToPlaces } from "./fixed-rounding";
-import { formatLevel, levelAbove, MAX_TRAIL_BPS, type LevelRefusal, type Levels } from "./levels";
+import { formatLevel, levelAbove, MAX_TRAIL_BPS, NO_LEVELS, type LevelRefusal, type Levels } from "./levels";
 import { formatMark } from "./price-format";
 import type { TicketLimits } from "./tier-view";
 
@@ -196,14 +196,18 @@ export function describeNamedLevels(levels: Levels, places: number): string | nu
 }
 
 /** What a screen reader hears once a position's levels are saved: what the position now holds. */
-export function levelsSavedWords(symbol: string, levels: Levels, places: number): string {
+export function levelsSavedWords(symbol: string, levels: Levels, places: number, held: Levels = NO_LEVELS): string {
   const take = levels.takeProfit === null ? null : formatLevel(levels.takeProfit, places);
   const stop = levels.stopLoss === null ? null : formatLevel(levels.stopLoss, places);
   if (levels.trailBps !== null) {
     const distance = spokenRate(levels.trailBps);
     return take === null ? `The trailing stop on your ${symbol} position is now set at a distance of ${distance}, and it has no take profit.` : `The take profit on your ${symbol} position is now ${take}, and the trailing stop is set at a distance of ${distance}.`;
   }
-  if (take === null && stop === null) return `The take profit and stop loss on your ${symbol} position have been removed.`;
+  if (take === null && stop === null) {
+    // Names the stop a trailing stop's removal took away, as the levels it replaces were.
+    const was = held.trailBps !== null ? "trailing stop" : "stop loss";
+    return `The take profit and ${was} on your ${symbol} position have been removed.`;
+  }
   if (stop === null) return `The take profit on your ${symbol} position is now ${take}, and it has no stop loss.`;
   if (take === null) return `The stop loss on your ${symbol} position is now ${stop}, and it has no take profit.`;
   return `The take profit on your ${symbol} position is now ${take}, and the stop loss is ${stop}.`;

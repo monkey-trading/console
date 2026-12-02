@@ -42,6 +42,8 @@ describe("accountNotice", () => {
     const removed = (market: number, reason: "stop_loss" | "take_profit" = "stop_loss"): EngineEvent => ({ type: "position_levels_removed", account: ME, market, trail_bps: 100, reason });
     expect(say([triggered(ME, 1, "stop_loss", 7), fill(ME, 7, "94980.5"), removed(1)])).toBe("Your trailing stop of 1% at 95,000 on BTC-USD was reached, so the entire position was closed at 94,980.5. The details are shown in History.");
     expect(say([triggered(ME, 1, "stop_loss", 7), removed(2)])).toMatch(/^Your stop loss at 95,000 on BTC-USD/);
+    // A trail discarded earlier in the message does not name the stop that closed the position.
+    expect(say([{ ...removed(1, "stop_loss"), reason: "not_opened" } as EngineEvent, triggered(ME, 1, "stop_loss", 7)])).toMatch(/^Your stop loss at 95,000/);
     // A take profit is never named a trailing stop.
     expect(say([triggered(ME, 1, "take_profit", 7), removed(1, "take_profit")])).toMatch(/^Your take profit at/);
   });

@@ -18,7 +18,7 @@ interface InDialog {
 }
 
 const INPUT = "mt-1 min-h-11 w-full rounded border border-edge bg-ink px-2 py-2 text-base text-fg lg:min-h-0 lg:text-data focus-visible:outline-2 focus-visible:outline-glow aria-invalid:border-ember";
-const FIELD: Record<LevelKind, keyof LevelFields> = { take_profit: "takeProfit", stop_loss: "stopLoss" };
+const FIELD: Record<LevelKind, "takeProfit" | "stopLoss"> = { take_profit: "takeProfit", stop_loss: "stopLoss" };
 const KINDS: readonly LevelKind[] = ["take_profit", "stop_loss"];
 const STOP_MODES: readonly (readonly [StopMode, string])[] = [["price", "Stop loss price"], ["trail", "Trailing stop"]];
 

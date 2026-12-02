@@ -23,7 +23,7 @@ export function accountNotice(message: StreamMessage, viewer: string | undefined
     if (event.type !== "position_level_triggered" || !isMine(event, viewer)) return [];
     const fill = message.events.find((e) => e.type === "fill" && e.order_id === event.order_id);
     // The trigger names a stop loss for a trailing stop too; the removal in the same message names its distance.
-    const removed = message.events.find((e) => e.type === "position_levels_removed" && e.market === event.market && isMine(e, viewer));
+    const removed = message.events.find((e) => e.type === "position_levels_removed" && e.market === event.market && e.reason === event.level && isMine(e, viewer));
     const trail = removed?.type === "position_levels_removed" ? removed.trail_bps : undefined;
     return [levelClosedSentence(event.level, symbolOf(event.market), event.price, fill?.type === "fill" ? fill.price : null, trail)];
   });

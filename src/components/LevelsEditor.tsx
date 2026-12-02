@@ -108,7 +108,7 @@ export function LevelsEditor({ market, position, fields, onChange, closing, noCl
   const save = () => {
     if (!canSave) return;
     const sent = fields;
-    const words = levelsSavedWords(market.symbol, check.named, market.places);
+    const words = levelsSavedWords(market.symbol, check.named, market.places, position.levels ?? NO_LEVELS);
     onSend(check.named);
     void setPositionLevels(store, market.id, check.named).then((saved) => {
       onSettled();

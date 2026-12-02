@@ -273,9 +273,15 @@ describe("a trailing stop", () => {
     expect(types(rested.events)).toEqual(["order_accepted"]);
     expect(Object.values((await node.client.account(ME)).orders)[0]).toMatchObject({ trail_bps: 100 });
     runtimeOf(node).mid = trigger - trigger / 100n;
+    const seen: EngineEvent[] = [];
+    node.client.subscribe((m) => seen.push(...m.events));
     node.client.tick(node.client.state.now + 1_000);
-    expect(await read(node)).toMatchObject({ trail_bps: 100 });
-    expect(best(node)).toBeDefined();
+    // It attaches at the index the order filled at, which is not the order's own price.
+    const fill = seen.find((e) => e.type === "fill");
+    const index = fill?.type === "fill" ? fixedFromWire(fill.index) : 0n;
+    expect(index).not.toBe(trigger);
+    expect(best(node)).toBe(index);
+    expect(await read(node)).toEqual({ trail_bps: 100, trailing_stop: fixedToWire(trailStopAt(true, index, 100)) });
   });
 
   it("checks a working order's trailing distance against the market's limits when the order is placed", async () => {
