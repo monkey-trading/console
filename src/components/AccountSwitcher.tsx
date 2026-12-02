@@ -1,0 +1,23 @@
+"use client";
+
+/** The top bar's account switcher: which of the wallet's accounts the whole terminal acts for. It appears once the wallet has a sub-account. */
+
+import { chooseAccount } from "@/lib/store/acting";
+import { MAIN_NAME, offersSubAccounts, subAccountName } from "@/lib/sub-accounts";
+
+import { useConsole, useSession } from "./ConsoleProvider";
+import { Select } from "./Select";
+
+const MAIN = "main";
+
+export function AccountSwitcher() {
+  const { wallet, subAccounts, protocolVersion } = useConsole();
+  const { store } = useSession();
+  if (wallet === null || wallet.readOnly === true || !offersSubAccounts(protocolVersion) || subAccounts.owned.length === 0) return null;
+  const options = [{ value: MAIN, label: MAIN_NAME }, ...subAccounts.owned.map((a) => ({ value: a.account, label: subAccountName(a.index) }))];
+  return (
+    <div className="w-44">
+      <Select label="Account in use" hideLabel align="end" value={subAccounts.acting ?? MAIN} options={options} onChange={(value) => chooseAccount(store, value === MAIN ? null : value)} />
+    </div>
+  );
+}

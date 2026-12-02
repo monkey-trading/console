@@ -15,6 +15,7 @@ import type { HouseParams, QueueTotals } from "../house";
 import { WatchConnector } from "../engine/watch-wallet";
 import type { StoreDeps } from "./store-deps";
 import { ConsoleStore } from "./store";
+import type { SubAccountRoutes } from "../engine/sub-account-types";
 
 export const BTC: MarketView = {
   id: 1, symbol: "BTC-USD", open: true, reduce_only: false, mark: "100000", fx_mark: null, stress_level: 0,
@@ -68,6 +69,7 @@ export class FakeClient implements EngineClient {
     subscribe: () => { throw new EngineError(501, "no"); },
     redeem: () => { throw new EngineError(501, "no"); },
   };
+  readonly subAccounts: SubAccountRoutes = { open: () => { throw new EngineError(501, "no"); }, transfer: () => { throw new EngineError(501, "no"); } };
   readonly stats: StatsReads = {
     positions: async (market: MarketId) => this.canned(`positions:${market}`, this.positionsView),
     series: async (query: SeriesQuery) => {

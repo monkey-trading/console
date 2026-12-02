@@ -33,6 +33,7 @@ import { useReadOnlyNote } from "./SignGate";
 import { Term } from "./house/Panel";
 import { useConfirmWindow } from "./use-confirm-window";
 import { levelsControlIds, useLevelsEditor } from "./use-levels-editor";
+import { actingAddress } from "../lib/sub-accounts";
 import { useOrderPreviews } from "./use-order-previews";
 import { usePrefs } from "./use-prefs";
 
@@ -85,7 +86,7 @@ export function PositionsView() {
   // The one levels dialog, for the position it is open for, and its draft, which the account's position in that market owns.
   const heldOf = (p: PositionModel) => ({ market: p.market, levels: p.levels ?? NO_LEVELS });
   const held = positions.map(heldOf);
-  const levelsEditor = useLevelsEditor(store, id, snapshot.wallet?.address.toLowerCase() ?? null, held);
+  const levelsEditor = useLevelsEditor(store, id, actingAddress(snapshot)?.toLowerCase() ?? null, held);
   // A simulated build has no close quotes: the in-browser node previews each hedged position's close instead (V84, D7).
   const closes = closeRequests(snapshot);
   const verdicts = useOrderPreviews(store, closes, account, snapshot.now);

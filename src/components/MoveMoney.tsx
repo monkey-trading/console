@@ -5,6 +5,7 @@
 import { useId, useState } from "react";
 
 import { setupGate } from "@/lib/setup-steps";
+import { SUB_ACCOUNT_DEPOSIT_NOTE, SUB_ACCOUNT_WITHDRAW_NOTE } from "@/lib/sub-accounts";
 import { openSetup } from "@/lib/store/setup";
 import { tabAfterKey } from "@/lib/tabs";
 
@@ -28,6 +29,8 @@ export function MoveMoney() {
   const [tab, setTab] = useState<Tab>("deposit");
   const id = useId();
   const gate = useSignGate(`${id}-gate`);
+  // Deposits and withdrawals go through the main account only.
+  const sub = state.subAccounts.acting !== null;
   const onKeyDown = (event: React.KeyboardEvent) => {
     const next = tabAfterKey(event, TABS.findIndex((t) => t.id === tab), TABS.length);
     const target = next === null ? undefined : TABS[next];
@@ -48,20 +51,21 @@ export function MoveMoney() {
         ))}
       </div>
       <div role="tabpanel" id={`${id}-deposit-panel`} aria-labelledby={`${id}-deposit`} hidden={tab !== "deposit"} className="divide-y divide-line">
-        {setup === null && <DepositForm />}
+        {sub && <p className="p-4 text-caption leading-relaxed text-fg-2">{SUB_ACCOUNT_DEPOSIT_NOTE}</p>}
+        {!sub && setup === null && <DepositForm />}
         {/* A node the console does not trust may never answer that read, so why it cannot sign comes first. */}
-        {setup === "reading" && <div className="p-4 text-caption text-fg-2">{gate.blocked ? gate.note : "Reading your account…"}</div>}
-        {setup === "needed" && (
+        {!sub && setup === "reading" && <div className="p-4 text-caption text-fg-2">{gate.blocked ? gate.note : "Reading your account…"}</div>}
+        {!sub && setup === "needed" && (
           <section aria-labelledby={`${id}-setup`} className="p-4">
             <h4 id={`${id}-setup`} className="text-label tracking-caps text-fg-3 uppercase">Deposit USDC</h4>
             <p className="mt-3 text-caption leading-relaxed text-fg-2">Before you can deposit, complete the earlier setup steps: sign the eligibility declaration and authorize this browser to trade.</p>
             <button type="button" onClick={() => openSetup(store)} className="mt-4 min-h-11 rounded border border-glow bg-glow/10 px-4 py-2.5 text-caption text-glow hover:bg-glow/20 focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0">Continue setup</button>
           </section>
         )}
-        <FaucetCard />
+        {!sub && <FaucetCard />}
       </div>
       <div role="tabpanel" id={`${id}-withdraw-panel`} aria-labelledby={`${id}-withdraw`} hidden={tab !== "withdraw"}>
-        <WithdrawForm />
+        {sub ? <p className="p-4 text-caption leading-relaxed text-fg-2">{SUB_ACCOUNT_WITHDRAW_NOTE}</p> : <WithdrawForm />}
       </div>
     </section>
   );

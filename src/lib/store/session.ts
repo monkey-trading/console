@@ -17,12 +17,13 @@ import { sessionKeySigner } from "../engine/session-key-class";
 import type { Wallet } from "../engine/wallet";
 import { formatStamp } from "../time";
 import { describeReject } from "../messages";
+import { actingAddress, accountNameOf, MAIN_NAME } from "../sub-accounts";
 import { DISCONNECTED, domainOf, errorText, notBusy, prompting, REQUEST_TTL_MS } from "./signing";
 import type { NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
 
 /** What the login asks the wallet to sign, shown in the prompt and passed to the wallet. */
-const authorizeSummary = (expiresAt: number) => `authorize this browser to trade on your account until ${formatStamp(expiresAt)} UTC`;
+const authorizeSummary = (expiresAt: number, name: string | null) => `authorize this browser to trade on ${name === null ? "your account" : name} until ${formatStamp(expiresAt)} UTC`;
 
 /** The live session key, or null when none is registered or the node's clock has passed its registration. */
 export function liveSessionKey(store: ConsoleStore): SessionKeySigner | null {
@@ -31,8 +32,14 @@ export function liveSessionKey(store: ConsoleStore): SessionKeySigner | null {
   return key !== null && sessionExpiresAt > now ? key : null;
 }
 
-/** What a stored key for this wallet is scoped to. */
-export const keyScope = (store: ConsoleStore, wallet: Wallet): KeyScope => ({ account: wallet.address, chainId: store.deps.client.deployment.chainId, vault: store.deps.client.deployment.vault });
+/** The live key of the account the terminal acts for: the connection's own for the main account, otherwise the sub-account's. */
+export function actingKey(store: ConsoleStore): SessionKeySigner | null {
+  const { subAccounts, now } = store.getSnapshot();
+  return subAccounts.acting === null ? liveSessionKey(store) : store.subKeys.live(subAccounts.acting, now);
+}
+
+/** What a stored key for `account` (the wallet's own unless a sub-account is named) is scoped to. */
+export const keyScope = (store: ConsoleStore, wallet: Wallet, account: string = wallet.address): KeyScope => ({ account, chainId: store.deps.client.deployment.chainId, vault: store.deps.client.deployment.vault });
 
 /** Makes `key` this connection's session key until `expiresAt`. */
 export function installKey(store: ConsoleStore, key: SessionKeySigner, expiresAt: number): void {
@@ -54,21 +61,25 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
   const blocked = signBlock(store.getSnapshot().attestation, store.getSnapshot().stream, false);
   if (blocked !== null) return false;
   store.patch({ sessionRefusal: null });
-  const key = (store.sessionKey ??= sessionKeySigner().generate());
+  // The account the key is for: a sub-account trades with a key of its own, registered by the owner's wallet.
+  const account = actingAddress(store.getSnapshot()) ?? wallet.address;
+  const sub = account.toLowerCase() !== wallet.address.toLowerCase();
+  const key = sub ? store.subKeys.candidate(account) : (store.sessionKey ??= sessionKeySigner().generate());
   try {
-    const { next_nonce, time_ms } = await store.deps.client.nonce(wallet.address);
+    const { next_nonce, time_ms } = await store.deps.client.nonce(account);
     const now = time_ms ?? store.getSnapshot().now;
     const sessionExpiresAt = sessionKeyExpiry(now);
     const terms: Terms = { nonce: next_nonce, expiresAt: now + REQUEST_TTL_MS };
-    const summary = authorizeSummary(sessionExpiresAt);
+    const name = sub ? (accountNameOf(store.getSnapshot(), account) ?? MAIN_NAME) : null;
+    const summary = authorizeSummary(sessionExpiresAt, name);
     const attempt = async (nonce: number) => {
       // The connection may have ended while the nonce read waited: its wallet is not asked.
       if (store.liveWallet !== wallet) throw DISCONNECTED;
-      const typed = registerSessionKeyTypedData(domainOf(store), wallet.address, key.address, sessionExpiresAt, { ...terms, nonce });
-      const signature = await prompting(store, wallet, surface, `Confirm the request in your wallet to ${summary}. The authorization covers trading only, so your wallet will still ask you to approve each deposit and withdrawal.`, () => wallet.sign({ summary, typed }));
+      const typed = registerSessionKeyTypedData(domainOf(store), account, key.address, sessionExpiresAt, { ...terms, nonce });
+      const signature = await prompting(store, wallet, surface, name === null ? `Confirm the request in your wallet to ${summary}. The authorization covers trading only, so your wallet will still ask you to approve each deposit and withdrawal.` : `${name} trades with an authorization of its own, so your wallet asks for one signature the first time. Confirm the request in your wallet to ${summary}. It covers trading in this sub-account only.`, () => wallet.sign({ summary, typed }));
       // Or while the wallet asked: nothing registers for a connection that ended.
       if (store.liveWallet !== wallet) throw DISCONNECTED;
-      return store.deps.client.registerSessionKey({ account: wallet.address, session_key: key.address, expires_at: sessionExpiresAt, auth: { nonce, expires_at: terms.expiresAt, signature } });
+      return store.deps.client.registerSessionKey({ account, session_key: key.address, expires_at: sessionExpiresAt, auth: { nonce, expires_at: terms.expiresAt, signature } });
     };
     let result: ActionResult;
     try {
@@ -88,8 +99,11 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
       return false;
     }
     if (!result.events.some((e) => e.type === "session_key_registered")) throw new Error("The server did not authorize this browser to trade.");
-    installKey(store, key, sessionExpiresAt);
-    if (store.deps.persistence !== undefined) saveSessionKey(store.deps.persistence, keyScope(store, wallet), key, sessionExpiresAt);
+    if (sub) {
+      store.subKeys.install(account, key, sessionExpiresAt);
+      store.patch({ sessionRefusal: null });
+    } else installKey(store, key, sessionExpiresAt);
+    if (store.deps.persistence !== undefined) saveSessionKey(store.deps.persistence, keyScope(store, wallet, account), key, sessionExpiresAt);
     return true;
   } catch (error) {
     if (store.liveWallet !== wallet) return false; // disconnected mid-login: nothing to report
@@ -100,7 +114,7 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
 
 /** The login a caller may kick freely: concurrent calls share one attempt, so two presses never open two wallet prompts. */
 export function ensureLogin(store: ConsoleStore, surface: NoticeSurface): Promise<boolean> {
-  if (liveSessionKey(store) !== null) return Promise.resolve(true);
+  if (actingKey(store) !== null) return Promise.resolve(true);
   if (store.sessionLogin === null) {
     const attempt = loginSession(store, surface);
     store.sessionLogin = attempt;

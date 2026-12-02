@@ -12,6 +12,7 @@ import type { HouseParams, QueueTotals } from "../house";
 import type { MarkProvenance } from "../engine/mark-types";
 import { fixedToNumber, type Fixed } from "../fixed";
 import { decodeHouse, decodeMarket, type AccountModel, type Eligibility, type HouseModel, type MarketModel } from "../models";
+import { NO_SUB_ACCOUNTS, type SubAccountsState } from "../sub-accounts";
 import { NO_EXIT, type ExitState } from "./exit-state";
 import type { HousePanelInit } from "./store-deps";
 import { emptyLedgerState, type LedgerState } from "./ledger";
@@ -138,7 +139,10 @@ export interface ConsoleState {
   /** The chain the connected wallet says it moved to, when that is not the deployment's; null on the deployment's chain. Its requests wait until it is back (monkey-trading/console#289). */
   walletChain: number | null;
   eligibility: Eligibility;
+  /** The account the terminal acts for, the selected sub-account's or the wallet's own. */
   account: AccountModel | null;
+  /** The wallet's accounts and which one the terminal acts for. */
+  subAccounts: SubAccountsState;
   queue: QueuedWithdrawal[];
   /** Whether the connected account's eligibility, queue and state have been read since it connected; each is empty before it, and after a read that failed. */
   accountRead: boolean;
@@ -254,6 +258,7 @@ export function initialState(markets: MarketView[], house: HouseView, startMs: n
     walletChain: null,
     eligibility: null,
     account: null,
+    subAccounts: NO_SUB_ACCOUNTS,
     queue: [],
     accountRead: false,
     accountHistory: "waiting",

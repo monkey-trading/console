@@ -5,9 +5,21 @@ import { EngineError } from "../engine/client";
 import { UntrustedError } from "../engine/trust-errors";
 import { asSentence } from "../format";
 import { decodeAccount } from "../models";
+import { actingAddress } from "../sub-accounts";
+import { ownedFrom, settleActing } from "./acting";
 import { emptyHistoryKey, NOT_CREDITED_MS, uncreditedKey, UNTIL_EVENT } from "./quiet-reads";
 import { decideSetup } from "./setup";
 import type { ConsoleStore } from "./store";
+
+/** What `read` answers, or null for a 404: an account the node does not hold yet is an empty one. */
+async function readOrNull<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof EngineError && error.status === 404) return null;
+    throw error;
+  }
+}
 
 /**
  * Reads the connected account's state into the store; a never-credited account is an empty one.
@@ -28,32 +40,35 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
   const quiet = client.signatures === "none" ? null : store.quiet; // the mock runs in this page: nothing to spare
   const mark = store.quiet.mark();
   const keyAtRead = store.sessionKey;
-  const key = uncreditedKey(wallet.address);
-  const emptyHistory = emptyHistoryKey(wallet.address);
+  const acting = actingAddress(store.getSnapshot()) ?? wallet.address;
+  const key = uncreditedKey(acting);
+  const emptyHistory = emptyHistoryKey(acting);
   try {
     // A read asked for with history follows an event, an action or a return of the feed: it reads everything. Otherwise what is held is the last read's, and nothing in it changes without an event.
     if (!withHistory && quiet?.resting(key) === true) return;
     const [eligibility, queue, entitlement] = await Promise.all([
       client.eligibility(wallet.address), client.withdrawalQueue(wallet.address), client.emissions(wallet.address),
     ]);
-    let account = null;
-    try {
-      account = decodeAccount(await client.account(wallet.address));
-    } catch (error) {
-      if (!(error instanceof EngineError && error.status === 404)) throw error;
-      quiet?.rest(key, NOT_CREDITED_MS, mark);
-    }
-    if (store.getSnapshot().wallet?.address !== wallet.address) return;
-    store.patch({ eligibility: eligibility.class, queue: queue.queue, accountRead: true, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
+    // The wallet's own account lists its sub-accounts, so it is read whichever account the terminal acts for; the reads of the others are those of the sub-account.
+    const main = await readOrNull(() => client.account(wallet.address));
+    const owned = ownedFrom(main?.sub_accounts);
+    const settled = settleActing(store, wallet.address, owned);
+    const view = settled === null ? main : await readOrNull(() => client.account(settled));
+    const account = view === null ? null : decodeAccount(view);
+    const readFor = settled ?? wallet.address;
+    if (account === null) quiet?.rest(uncreditedKey(readFor), NOT_CREDITED_MS, mark);
+    // The wallet or the selection may have changed while the reads ran: an answer for another account is dropped.
+    if (store.getSnapshot().wallet?.address !== wallet.address || actingAddress(store.getSnapshot()) !== acting) return;
+    store.patch({ subAccounts: { acting: settled, owned, read: true }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
     decideSetup(store, keyAtRead);
     if (withHistory || (store.getSnapshot().history.length === 0 && quiet?.resting(emptyHistory) !== true)) {
-      const read = await client.history(wallet.address, { limit: 100 }).catch((error: unknown) => {
-        if (store.getSnapshot().wallet?.address === wallet.address && store.getSnapshot().accountHistory !== "read") store.patch({ accountHistory: "failed" });
+      const read = await client.history(readFor, { limit: 100 }).catch((error: unknown) => {
+        if (store.getSnapshot().wallet?.address === wallet.address && actingAddress(store.getSnapshot()) === readFor && store.getSnapshot().accountHistory !== "read") store.patch({ accountHistory: "failed" });
         throw error;
       });
-      if (store.getSnapshot().wallet?.address === wallet.address) {
+      if (store.getSnapshot().wallet?.address === wallet.address && actingAddress(store.getSnapshot()) === readFor) {
         store.patch({ history: read.events, historyBegins: read.retained_from_ms, accountHistory: "read" });
-        if (read.events.length === 0) quiet?.rest(emptyHistory, UNTIL_EVENT, mark);
+        if (read.events.length === 0) quiet?.rest(emptyHistoryKey(readFor), UNTIL_EVENT, mark);
       }
     }
     store.clearNotice("accountRead");

@@ -90,6 +90,9 @@ export class MockControls {
   resetAccount(address: string): void {
     const { state } = this.client;
     const key = address.toLowerCase();
+    // A reset account takes its sub-accounts with it.
+    for (const owned of state.subAccounts.of(key)) this.resetAccount(owned.account);
+    state.subAccounts.forget(key);
     const keys = state.sessionKeys.get(key);
     if (keys) for (const sessionKey of keys.keys()) state.sessionKeyNonces.delete(sessionKey);
     state.accounts.delete(key);

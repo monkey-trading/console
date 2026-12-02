@@ -16,10 +16,12 @@ export function eventAccount(event: EngineEvent): string | undefined {
   return undefined;
 }
 
-/** Whether an event belongs in this user's activity: market events, and events of their own account. */
-export function isMine(event: EngineEvent, mine: string | undefined): boolean {
+/** Whether an event belongs in this user's activity: market events, and events of their own account, or of any of the accounts named. */
+export function isMine(event: EngineEvent, mine: string | readonly string[] | undefined): boolean {
   if (!("account" in event)) return true;
-  return mine !== undefined && event.account !== null && event.account.toLowerCase() === mine.toLowerCase();
+  if (mine === undefined || event.account === null) return false;
+  const account = event.account.toLowerCase();
+  return (typeof mine === "string" ? [mine] : mine).some((m) => m.toLowerCase() === account);
 }
 
 /** Activity lines for a batch of messages, newest first, as the stream handler adds them; `nextId` numbers each line. */

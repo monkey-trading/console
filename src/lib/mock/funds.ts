@@ -58,6 +58,7 @@ export function withdrawable(state: MockState, address: string): Fixed {
  */
 export function withdraw(state: MockState, req: WithdrawalRequest): ActionResult {
   checkAccess(state);
+  state.subAccounts.refuseWithdrawal(req.account);
   const account = state.account(req.account);
   const signer = identifySigner(state, req.account, account, req.auth);
   // The engine spends the key's nonce, then refuses a session key's funds request in the log:

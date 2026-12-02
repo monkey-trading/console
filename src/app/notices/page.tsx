@@ -43,6 +43,14 @@ export default function Page() {
           key has expired. The app never stores your wallet&apos;s own keys.
         </p>
         <p className={P}>
+          If your account has sub-accounts, the app saves which one you last used in your browser&apos;s storage, so
+          that a later page load opens the same account: the address of that sub-account, with no keys or secrets. It
+          is removed when you go back to your main account, and ignored when that sub-account no longer exists. Each
+          sub-account you trade in also has a session key of its own, which is saved and removed as the session key
+          above is, except that the server refusing it ends only that sub-account&apos;s authorization and leaves your
+          wallet connected. It can place and cancel orders in that sub-account alone.
+        </p>
+        <p className={P}>
           The app also saves your trading preferences in your browser&apos;s storage: your default order type,
           maximum slippage and order size setting, whether Cancel all and Close all require confirmation, whether
           the chart displays entry and order lines, and the last size you placed in each market, which is saved

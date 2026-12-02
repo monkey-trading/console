@@ -5,6 +5,7 @@
  * as the rows need. Pages are kept for the session, bounded.
  */
 
+import { actingAddress } from "../sub-accounts";
 import type { EmissionSchedule } from "../engine/emission-schedule";
 import type { HistoryPage, StreamMessage } from "../engine/types";
 import {
@@ -60,7 +61,7 @@ export class LedgerReads {
 
   /** Whether a read begun for `account` at `epoch` still answers the question: the same account, not reset since. */
   private live(account: string, epoch: number): boolean {
-    return this.epoch === epoch && this.store.getSnapshot().wallet?.address === account;
+    return this.epoch === epoch && actingAddress(this.store.getSnapshot()) === account;
   }
 
   /** The tab opened for `account`: reads what is not held yet. Returns what closes the tab. */
@@ -102,9 +103,9 @@ export class LedgerReads {
 
   /** Folds a stream message into what is held, once the tab has read at all. */
   ingest(message: StreamMessage): void {
-    const wallet = this.store.getSnapshot().wallet;
-    if (this.state.status === "idle" || !wallet) return;
-    const data = addMessage(this.state.data, message, wallet.address);
+    const acting = actingAddress(this.store.getSnapshot());
+    if (this.state.status === "idle" || acting === null) return;
+    const data = addMessage(this.state.data, message, acting);
     if (data !== this.state.data) this.set({ data });
   }
 

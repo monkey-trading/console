@@ -32,11 +32,11 @@ const read = async (node: MockNode) => node.client.account(ME);
 const premiumAt = (level: string): Fixed => (fixedFromWire(level) + 19_999n) / 20_000n;
 
 describe("a market's guaranteed-stop terms", () => {
-  it("are on its listing, and the mock states V97", async () => {
+  it("are on its listing, and the mock states V98", async () => {
     const node = await funded(100_000);
     const btc = (await node.client.markets()).find((m) => m.id === 1);
     expect(btc?.guaranteed_stop).toEqual({ premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 });
-    expect(await node.client.protocolVersion()).toBe(97);
+    expect(await node.client.protocolVersion()).toBe(98);
   });
 });
 

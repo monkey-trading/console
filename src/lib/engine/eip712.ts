@@ -49,6 +49,9 @@ const TRAIL_FIELD = { name: "trailBps", type: "int64" } as const;
 /** Whether the stop loss is guaranteed, after the level fields, from V97. */
 const GUARANTEED_FIELD = { name: "guaranteedStop", type: "bool" } as const;
 
+/** The fields every request starts with. */
+const HEAD = [{ name: "account", type: "address" }, { name: "nonce", type: "uint64" }, { name: "expiresAt", type: "int64" }] as const;
+
 const TYPES = {
   OrderRequest: ORDER_FIELDS,
   OrderWithLevels: [...ORDER_FIELDS, ...LEVEL_FIELDS],
@@ -106,6 +109,9 @@ const TYPES = {
     { name: "expiresAt", type: "int64" },
     { name: "amount", type: "int128" },
   ],
+  // From V94: opening the owner's next sub-account, and moving cash between the owner's accounts.
+  OpenSubAccount: [...HEAD, { name: "index", type: "uint8" }],
+  TransferFunds: [...HEAD, { name: "to", type: "address" }, { name: "amount", type: "int128" }],
   SubscribeNotes: [
     { name: "account", type: "address" },
     { name: "nonce", type: "uint64" },
@@ -180,13 +186,13 @@ export function requestDomain(chainId: number, vault: string): RequestDomain {
   return { name: DOMAIN_NAME, version: DOMAIN_VERSION, chainId, verifyingContract: hexAddress(vault) };
 }
 
-function hexAddress(value: string): `0x${string}` {
+export function hexAddress(value: string): `0x${string}` {
   if (!/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error(`not a 20-byte 0x address: ${value}`);
   // The pattern above holds, so the text is `0x` hex.
   return value.toLowerCase() as `0x${string}`;
 }
 
-function typed(domain: RequestDomain, primaryType: RequestType, message: TypedRequest["message"]): TypedRequest {
+export function typed(domain: RequestDomain, primaryType: RequestType, message: TypedRequest["message"]): TypedRequest {
   // A struct that nests another lists it beside the primary type, as the engine's fixtures do.
   const types: TypedRequest["types"] = primaryType === "CloseAllRequest" ? { [primaryType]: TYPES[primaryType], CloseEntry: TYPES.CloseEntry } : { [primaryType]: TYPES[primaryType] };
   return { domain, types, primaryType, message };

@@ -13,15 +13,28 @@ import { isMine } from "./feed";
  * no control the trader pressed to say why. A level that closed a position did what the trader set it to do,
  * so it is a status; the others are failures.
  */
-export function accountNotice(message: StreamMessage, viewer: string | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string): Pick<Notice, "text" | "tone"> | null {
-  const failure = (text: string) => ({ text, tone: "error" as const });
-  const closedOut = message.events.some((event) => event.type === "close_out" && isMine(event, viewer));
-  if (closedOut) return failure(`Your positions were closed out because your equity fell below the close-out level${params === null ? "" : ` of ${params.closeoutLevelBps / 100}% of your margin requirement`}. They were closed at the market price, and the details are shown in History.`);
+export function accountNotice(message: StreamMessage, viewer: string | readonly string[] | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string, nameOf: (account: string) => string | null = () => null): Pick<Notice, "text" | "tone"> | null {
+  const found = accountNoticeOf(message, viewer, params, symbolOf);
+  if (found === null) return null;
+  // A wallet with sub-accounts hears of each one's events, so the notice names the accounts it is about: "In Sub-account 2: ...".
+  const names = [...new Set(found.accounts.flatMap((a) => nameOf(a) ?? []))];
+  return { text: names.length === 0 ? found.text : `In ${names.join(" and ")}: ${found.text}`, tone: found.tone };
+}
+
+/** The notice for `message` and the accounts of the events it is about. */
+function accountNoticeOf(message: StreamMessage, viewer: string | readonly string[] | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string): (Pick<Notice, "text" | "tone"> & { accounts: string[] }) | null {
+  const of = (...events: StreamMessage["events"]) => events.flatMap((e) => ("account" in e && e.account !== null ? [e.account.toLowerCase()] : []));
+  const failure = (text: string, ...events: StreamMessage["events"]) => ({ text, tone: "error" as const, accounts: of(...events) });
+  const closedOutEvents = message.events.filter((event) => event.type === "close_out" && isMine(event, viewer));
+  if (closedOutEvents.length > 0) return failure(`Your positions were closed out because your equity fell below the close-out level${params === null ? "" : ` of ${params.closeoutLevelBps / 100}% of your margin requirement`}. They were closed at the market price, and the details are shown in History.`, ...closedOutEvents);
   // A trailing stop an order named that its fill could not attach: the order was executed without it.
-  const unattached = message.events.flatMap((event) => (event.type === "position_levels_removed" && isMine(event, viewer) && event.trail_bps !== undefined && (event.reason === "too_many_trails" || event.reason === "trail_unpriceable") ? [trailNotAttachedSentence(symbolOf(event.market), event.trail_bps, event.reason)] : []));
-  if (unattached.length > 0) return failure(unattached.join(" "));
+  const unattachedEvents = message.events.filter((event) => event.type === "position_levels_removed" && isMine(event, viewer) && event.trail_bps !== undefined && (event.reason === "too_many_trails" || event.reason === "trail_unpriceable"));
+  const unattached = unattachedEvents.flatMap((event) => (event.type === "position_levels_removed" && event.trail_bps !== undefined && (event.reason === "too_many_trails" || event.reason === "trail_unpriceable") ? [trailNotAttachedSentence(symbolOf(event.market), event.trail_bps, event.reason)] : []));
+  if (unattached.length > 0) return failure(unattached.join(" "), ...unattachedEvents);
+  const triggers: StreamMessage["events"] = [];
   const reached = message.events.flatMap((event, at) => {
     if (event.type !== "position_level_triggered" || !isMine(event, viewer)) return [];
+    triggers.push(event);
     const fill = message.events.find((e) => e.type === "fill" && e.order_id === event.order_id);
     // A guaranteed stop closed at its level, and the account paid its premium.
     const guaranteed = message.events.find((e) => e.type === "guaranteed_stop_filled" && e.order_id === event.order_id);
@@ -34,8 +47,9 @@ export function accountNotice(message: StreamMessage, viewer: string | undefined
     const trail = own?.type === "position_levels_removed" ? own.trail_bps : undefined;
     return [levelClosedSentence(event.level, symbolOf(event.market), event.price, fill?.type === "fill" ? fill.price : null, trail)];
   });
-  if (reached.length > 0) return { text: `${reached.join(" ")} The details are shown in History.`, tone: "info" };
-  const cancelled = message.events.flatMap((event) => (event.type === "order_cancelled" && event.reason !== "client" && isMine(event, viewer) ? [event.order_id] : []));
+  if (reached.length > 0) return { text: `${reached.join(" ")} The details are shown in History.`, tone: "info", accounts: of(...triggers) };
+  const cancelledEvents = message.events.filter((event) => event.type === "order_cancelled" && event.reason !== "client" && isMine(event, viewer));
+  const cancelled = cancelledEvents.flatMap((event) => (event.type === "order_cancelled" ? [event.order_id] : []));
   if (cancelled.length === 0) return null;
-  return failure(`${cancelled.length === 1 ? `Order ${cancelled[0]}` : `Orders ${cancelled.join(", ")}`} could not be filled, so ${cancelled.length === 1 ? "it has" : "they have"} been cancelled.`);
+  return failure(`${cancelled.length === 1 ? `Order ${cancelled[0]}` : `Orders ${cancelled.join(", ")}`} could not be filled, so ${cancelled.length === 1 ? "it has" : "they have"} been cancelled.`, ...cancelledEvents);
 }

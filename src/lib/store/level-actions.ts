@@ -35,10 +35,10 @@ export async function setPositionLevels(store: ConsoleStore, market: MarketId, l
   const summary = named === null ? `remove the take profit and stop loss from your ${symbol} position` : `set ${named} on your ${symbol} position`;
   // The account the request went out for: its refusal is matched against it, whichever wallet is connected when the answer lands.
   let sentFor: string | null = null;
-  const out = await sessionSigned(store, surface, summary, (t, account) => positionLevelsTypedData(domainOf(store), { account, market, ...wire }, t), async (auth, wallet) => {
-    sentFor = wallet.address.toLowerCase();
+  const out = await sessionSigned(store, surface, summary, (t, account) => positionLevelsTypedData(domainOf(store), { account, market, ...wire }, t), async (auth, _wallet, account) => {
+    sentFor = account.toLowerCase();
     try {
-      return await store.deps.client.setPositionLevels({ account: wallet.address, market, ...wire, auth });
+      return await store.deps.client.setPositionLevels({ account, market, ...wire, auth });
     } catch (error) {
       // A node that predates the route answers 404, and nothing was sequenced or spent a nonce.
       if (error instanceof EngineError && error.status === 404) throw new EngineError(404, "This server does not support take-profit and stop-loss levels yet.", null, { cause: error });

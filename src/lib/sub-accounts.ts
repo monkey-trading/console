@@ -1,0 +1,71 @@
+/** The owner's accounts: the main account and up to ten sub-accounts, named by their index (owner's decision, monkey-trading/console#561). */
+
+/** The first protocol version in which a sub-account's standing is pooled with its owner's, which the console needs to show one. */
+export const SUB_ACCOUNTS_PROTOCOL = 98;
+
+/** The most sub-accounts one owner opens. */
+export const MAX_SUB_ACCOUNTS = 10;
+
+/** A sub-account the owner has opened: its index, from 0, and its address. */
+export interface OwnedAccount {
+  index: number;
+  account: string;
+}
+
+export const MAIN_NAME = "Main account";
+
+/** The fixed name of the sub-account at `index`: "Sub-account 1" to "Sub-account 10". */
+export const subAccountName = (index: number): string => `Sub-account ${index + 1}`;
+
+/** What the owner's accounts are on the page: the selection, the sub-accounts the node lists, and whether the node takes them at all. */
+export interface SubAccountsState {
+  /** The sub-account the terminal acts for, by lower-case address, or null for the main account. */
+  acting: string | null;
+  /** The owner's sub-accounts, in index order; empty until the owner's account is read. */
+  owned: OwnedAccount[];
+  /** Whether the owner's account has been read since the wallet connected. */
+  read: boolean;
+}
+
+export const NO_SUB_ACCOUNTS: SubAccountsState = { acting: null, owned: [], read: false };
+
+/** Whether a node on `protocolVersion` takes sub-accounts. */
+export const offersSubAccounts = (protocolVersion: number | null): boolean => protocolVersion !== null && protocolVersion >= SUB_ACCOUNTS_PROTOCOL;
+
+/** The account the terminal acts for: the selected sub-account, or the wallet's own address; null with no wallet. */
+export function actingAddress(state: { wallet: { address: string } | null; subAccounts: SubAccountsState }): string | null {
+  if (state.wallet === null) return null;
+  return state.subAccounts.acting ?? state.wallet.address;
+}
+
+/** The name of `address` among the owner's accounts, or null when it is not one of them. */
+export function accountNameOf(state: { wallet: { address: string } | null; subAccounts: SubAccountsState }, address: string): string | null {
+  if (state.wallet === null) return null;
+  const lower = address.toLowerCase();
+  if (lower === state.wallet.address.toLowerCase()) return MAIN_NAME;
+  const found = state.subAccounts.owned.find((a) => a.account.toLowerCase() === lower);
+  return found === undefined ? null : subAccountName(found.index);
+}
+
+/** The name of the account the terminal acts for. */
+export const actingName = (state: { wallet: { address: string } | null; subAccounts: SubAccountsState }): string => {
+  const acting = actingAddress(state);
+  return (acting === null ? null : accountNameOf(state, acting)) ?? MAIN_NAME;
+};
+
+/** Whether the terminal acts for a sub-account. */
+export const actsForSubAccount = (state: { subAccounts: SubAccountsState }): boolean => state.subAccounts.acting !== null;
+
+/** What replaces the Withdraw control for a sub-account (owner's wording, 2026-12-02). */
+export const SUB_ACCOUNT_WITHDRAW_NOTE = "A sub-account cannot withdraw. Transfer its cash to your main account and withdraw from there.";
+
+/** What replaces the Deposit form for a sub-account, which takes no deposit of its own. */
+export const SUB_ACCOUNT_DEPOSIT_NOTE = "A sub-account cannot receive a deposit directly. Deposit to your main account, then transfer the cash to this sub-account.";
+
+/** The sentence for a node that answered 501 to a sub-account request. */
+export const SUB_ACCOUNTS_UNAVAILABLE = "Sub-accounts are not available on this server yet.";
+
+/** Every account of the wallet, the main account first, by lower-case address; empty with no wallet. */
+export function ownedAddresses(state: { wallet: { address: string } | null; subAccounts: SubAccountsState }): string[] {
+  return state.wallet === null ? [] : [state.wallet.address.toLowerCase(), ...state.subAccounts.owned.map((a) => a.account.toLowerCase())];
+}

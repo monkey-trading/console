@@ -20,6 +20,7 @@ import { MARKETS, type ListedMarket } from "./markets";
 import { MockMonkey } from "./monkey-state";
 import { MockGovernance } from "./governance";
 import { MockNotes } from "./notes-state";
+import { MockSubAccounts } from "./sub-accounts-state";
 import { newBook, type VolumeBook } from "./volume";
 import { MockOperators } from "./operators";
 import { isOpen } from "../schedule";
@@ -107,8 +108,8 @@ export const FINALITY_MS = 6_000;
  * too; the engine's own is its config's.
  */
 export const CHECKPOINT_EVERY = 50;
-/** The protocol version the mock states: V97, the newest whose rules it models. */
-export const MOCK_PROTOCOL = 97;
+/** The protocol version the mock states: V98, the newest whose rules it models. */
+export const MOCK_PROTOCOL = 98;
 const LOG_LIMIT = 1_000;
 
 /** The volume tiers the mock mirrors from the engine's production genesis (`config/production-genesis.toml`): the counted volume that reaches each, the best-price share, the margin floor, and the resting-order limit and request rate, and from V68 the fee and financing discounts and the emissions boost. */
@@ -193,6 +194,8 @@ export class MockState {
   governance: MockGovernance;
   /** The senior notes: their terms, holdings and redemption queue. */
   readonly notes: MockNotes;
+  /** The owners' sub-accounts, from V94. */
+  readonly subAccounts = new MockSubAccounts();
 
   /** Where the rotation's set times are counted from: the node's clock start, which a demo's backstory begins before. */
   rotationFromMs: number;

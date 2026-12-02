@@ -84,27 +84,30 @@ export async function signed(
   surface: NoticeSurface,
   summary: string,
   build: (terms: Terms, account: string) => TypedRequest,
-  send: (auth: RequestAuth, wallet: Wallet) => Promise<ActionResult>,
+  send: (auth: RequestAuth, wallet: Wallet, account: string) => Promise<ActionResult>,
   onNonceTaken: OnNonceTaken,
+  forAccount?: string,
 ): Promise<Outcome> {
   store.clearNotice(surface);
   const wallet = usableWallet(store, "sign", surface);
   if (!wallet) return { ok: false };
+  // The account the request is for: the wallet's own, or a sub-account the wallet signs for as its owner.
+  const account = forAccount ?? wallet.address;
   store.patch({ busy: true });
   /** Whether the request was handed to `send`: from then on it may have run, unless the last gate stopped it (`wentOut`). */
   let sent = false;
   try {
-    const { next_nonce, time_ms } = await store.deps.client.nonce(wallet.address);
+    const { next_nonce, time_ms } = await store.deps.client.nonce(account);
     const expiresAt = (time_ms ?? store.getSnapshot().now) + REQUEST_TTL_MS;
     const attempt = async (nonce: number) => {
       // The connection may have ended while the nonce read waited: its wallet is not asked.
       if (store.liveWallet !== wallet) throw DISCONNECTED;
-      const typed = build({ nonce, expiresAt }, wallet.address);
+      const typed = build({ nonce, expiresAt }, account);
       const signature = await prompting(store, wallet, surface, `Confirm the request in your wallet to ${summary}.`, () => wallet.sign({ summary, typed }));
       // Or while the wallet asked: nothing goes out for a connection that ended.
       if (store.liveWallet !== wallet) throw DISCONNECTED;
       sent = true;
-      return send({ nonce, expires_at: expiresAt, signature }, wallet);
+      return send({ nonce, expires_at: expiresAt, signature }, wallet, account);
     };
     try {
       return { ok: true, result: await attempt(next_nonce) };

@@ -12,6 +12,7 @@ import { formatClock } from "@/lib/time";
 
 import { useConsole, useSession } from "./ConsoleProvider";
 import { LogoMark } from "./Logo";
+import { AccountSwitcher } from "./AccountSwitcher";
 import { MockControls } from "./MockControls";
 import { Notice } from "./Notice";
 import { WalletButton } from "./WalletButton";
@@ -65,6 +66,7 @@ export function TopBar() {
             </div>
           ))}
         </dl>
+        <AccountSwitcher />
         <WalletButton />
       </div>
       {/* How a connection ended, and what the wallet is asked while one closes, sit beside the Connect button; the row takes room only while there is something to say. */}

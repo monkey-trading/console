@@ -19,12 +19,13 @@ import { saveChoice } from "../engine/wallet-persist";
 import { authorizeBrowser, connectWallet } from "./actions";
 import { loginSession } from "./session";
 import { ConsoleStore } from "./store";
+import type { OpenSubAccountRequest, SubAccountRoutes, TransferRequest } from "../engine/sub-account-types";
 
 export const VAULT = vectors.vault;
 export const BTC = { id: 1, symbol: "BTC-USD", open: true, reduce_only: false, mark: "100000", stress_level: 0, max_slippage_bps: 25, min_order_notional: "10", margin_tiers: [], spread_tiers: [], house_cap_bps: 0, schedule: { kind: "always_open" }, asset_class: "crypto" } as unknown as MarketView;
 export const NODE_TIME = 1_792_540_800_000;
 
-export type Posted = { route: string; body: OrderRequest | CancelRequest | CancelAllRequest | CloseAllRequest | PositionLevelsRequest | WithdrawalRequest | NotesRequest | EligibilityRequest | SessionKeyRequest | SessionKeyRevocationRequest | { replaces_expires_at: number; signature: string } };
+export type Posted = { route: string; body: OrderRequest | CancelRequest | CancelAllRequest | CloseAllRequest | PositionLevelsRequest | WithdrawalRequest | NotesRequest | EligibilityRequest | SessionKeyRequest | SessionKeyRevocationRequest | OpenSubAccountRequest | TransferRequest | { replaces_expires_at: number; signature: string } };
 
 /** A live client whose actions record what they were sent and answer as the test says. */
 export class ActionClient implements EngineClient {
@@ -104,6 +105,7 @@ export class ActionClient implements EngineClient {
     subscribe: (body) => this.act("notes_subscribe", body),
     redeem: (body) => this.act("notes_redeem", body),
   };
+  readonly subAccounts: SubAccountRoutes = { open: (body) => this.act("sub_account_open", body), transfer: (body) => this.act("transfer", body) };
   registerSessionKey(body: SessionKeyRequest) { return this.act("session_key", body); }
   revokeSessionKey(body: SessionKeyRevocationRequest) { return this.act("session_key_revoke", body); }
   async reissue(_account: string, nonce: number, body: { replaces_expires_at: number; signature: string }) { await this.act(`reissue ${nonce}`, body); }

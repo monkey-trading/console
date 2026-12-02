@@ -11,7 +11,9 @@ import type { Terms, TypedRequest } from "../engine/eip712";
 import type { RequestAuth } from "../engine/types";
 import type { Wallet } from "../engine/wallet";
 import { describeTierRate } from "../messages";
-import { authorizeBrowser, liveSessionKey } from "./session";
+import { actingAddress, accountNameOf } from "../sub-accounts";
+import { actingKey, authorizeBrowser } from "./session";
+import { subKeyEnded } from "./acting";
 import { openSetup } from "./setup";
 import { DISCONNECTED, errorText, MAY_HAVE_RUN, mayHaveRun, notBusy, REQUEST_TTL_MS, signed, type OnNonceTaken, type Outcome, usableWallet, wentOut } from "./signing";
 import type { NoticeSurface } from "./state";
@@ -39,19 +41,24 @@ export async function sessionSigned(
   surface: NoticeSurface,
   summary: string,
   build: (terms: Terms, account: string) => TypedRequest,
-  send: (auth: RequestAuth, wallet: Wallet) => Promise<ActionResult>,
+  send: (auth: RequestAuth, wallet: Wallet, account: string) => Promise<ActionResult>,
   onNonceTaken: OnNonceTaken,
 ): Promise<Outcome> {
   store.clearNotice(surface);
   const wallet = usableWallet(store, "sign", surface);
   if (!wallet) return { ok: false };
-  const key = liveSessionKey(store);
+  // The account the terminal acts for: the wallet's own, or a sub-account the wallet owns.
+  const account = actingAddress(store.getSnapshot()) ?? wallet.address;
+  const key = actingKey(store);
   if (key === null) {
     // The ticket's note already says why a refused registration sends each request through the wallet.
-    if (store.getSnapshot().sessionRefusal !== null) return signed(store, surface, summary, build, send, onNonceTaken);
+    if (store.getSnapshot().sessionRefusal !== null) return signed(store, surface, summary, build, send, onNonceTaken, account);
     // An undeclared wallet starts with the popup. A declared one is asked for the signature itself, and presses again.
     if (store.getSnapshot().eligibility === null) openSetup(store);
-    else if (await authorizeBrowser(store, surface)) store.notify(surface, "This browser is now authorized to trade. Please submit your request again.", "info");
+    else if (await authorizeBrowser(store, surface)) {
+      const name = store.getSnapshot().subAccounts.acting === null ? null : accountNameOf(store.getSnapshot(), account);
+      store.notify(surface, `This browser is now authorized to trade${name === null ? "" : ` on ${name}`}. Please submit your request again.`, "info");
+    }
     return { ok: false };
   }
   store.patch({ busy: true });
@@ -63,11 +70,11 @@ export async function sessionSigned(
     /** Signs and sends once, abandoning silently when the connection ended or changed while the nonce read waited. */
     const attempt = async (nonce: number) => {
       if (store.liveWallet !== wallet) throw DISCONNECTED;
-      const typed = build({ nonce, expiresAt }, wallet.address);
+      const typed = build({ nonce, expiresAt }, account);
       const signature = await key.sign(typed);
       if (store.liveWallet !== wallet) throw DISCONNECTED;
       sent = true;
-      return send({ nonce, expires_at: expiresAt, signature }, wallet);
+      return send({ nonce, expires_at: expiresAt, signature }, wallet, account);
     };
     try {
       const result = await attempt(next_nonce);
@@ -85,7 +92,8 @@ export async function sessionSigned(
     if (error === DISCONNECTED || (!left && store.liveWallet !== wallet)) return { ok: false }; // the connection ended mid-action: nothing to report
     if (keyDied(error)) {
       // Only the key that signed has died. The connection may have ended, or another tab's newer key been adopted, while the answer came.
-      if (store.liveWallet === wallet && store.sessionKey?.address === key.address) sessionEnded(store, KEY_REFUSED);
+      if (store.liveWallet === wallet && store.getSnapshot().subAccounts.acting !== null && store.subKeys.addressOf(account) === key.address.toLowerCase()) subKeyEnded(store, account, surface);
+      else if (store.liveWallet === wallet && store.getSnapshot().subAccounts.acting === null && store.sessionKey?.address === key.address) sessionEnded(store, KEY_REFUSED);
       else if (store.liveWallet === wallet) store.notify(surface, "This browser's trading session changed while your request was being sent, so the request was not accepted. Please try again.");
       return { ok: false };
     }

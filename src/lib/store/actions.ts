@@ -24,6 +24,7 @@ import { noteSentDeposit, readPendingDeposits } from "./deposits";
 import { noteDeposit } from "./setup";
 import { readWalletUsdc } from "./wallet-usdc";
 import { followWallet } from "./wallet-follow";
+import { SUB_ACCOUNT_WITHDRAW_NOTE } from "../sub-accounts";
 import { adoptStoredKey, KEY_EXPIRED, NO_ACCOUNT, NO_SESSION, release, sessionEnded } from "./wallet-session";
 
 export { REQUEST_TTL_MS, STATEMENTS };
@@ -71,6 +72,7 @@ export async function connectWallet(store: ConsoleStore, optionId: string, quiet
       // account a wallet switched to, stays where the wallet said it was.
       store.sessionKey = null;
       store.sessionLogin = null;
+      store.subKeys.clear();
       store.patch({ ...NO_SESSION, ...(connected === undefined ? { walletChain: null } : {}) });
     }
     store.liveWallet = wallet;
@@ -227,8 +229,8 @@ export async function placeOrder(store: ConsoleStore, params: OrderParams, surfa
   const at = params.kind.kind === "market" ? `at ${formatFixedPlaces(params.kind.quoted, market.places)} with a maximum slippage of ${params.kind.slippageBps} bps` : `with a ${params.kind.kind} order at ${formatFixedPlaces(params.kind.price, market.places)}`;
   const named = params.levels === undefined ? null : describeNamedLevels(params.levels, market.places);
   const summary = `${params.side} ${qty} ${market.symbol} ${at}${params.reduceOnly ? " (reduce only)" : ""}${named === null ? "" : `, and set ${named}`}`;
-  const out = await sessionSigned(store, surface, summary, (t, account) => orderTypedData(domainOf(store), { ...order, account }, t), (auth, wallet) =>
-    store.deps.client.placeOrder({ ...order, account: wallet.address, auth }), "report",
+  const out = await sessionSigned(store, surface, summary, (t, account) => orderTypedData(domainOf(store), { ...order, account }, t), (auth, _wallet, account) =>
+    store.deps.client.placeOrder({ ...order, account, auth }), "report",
   );
   if (!out.ok) return false;
   const rejected = out.result.events.find((e) => e.type === "order_rejected");
@@ -247,8 +249,8 @@ export async function placeOrder(store: ConsoleStore, params: OrderParams, surfa
 }
 
 export async function cancelOrder(store: ConsoleStore, orderId: number): Promise<void> {
-  const out = await sessionSigned(store, "orders", `cancel order ${orderId}`, (t, account) => cancelTypedData(domainOf(store), { account, order_id: orderId }, t), (auth, wallet) =>
-    store.deps.client.cancelOrder({ account: wallet.address, order_id: orderId, auth }), "sign-again",
+  const out = await sessionSigned(store, "orders", `cancel order ${orderId}`, (t, account) => cancelTypedData(domainOf(store), { account, order_id: orderId }, t), (auth, _wallet, account) =>
+    store.deps.client.cancelOrder({ account, order_id: orderId, auth }), "sign-again",
   );
   if (!out.ok) return;
   const refused = out.result.events.find((e) => e.type === "order_rejected");
@@ -258,6 +260,11 @@ export async function cancelOrder(store: ConsoleStore, orderId: number): Promise
 
 /** Asks to withdraw `amount`; true when the node took the request, false when it refused it. */
 export async function withdraw(store: ConsoleStore, amount: Fixed): Promise<boolean> {
+  // A sub-account's cash leaves through the main account, which the node enforces; the console never asks it.
+  if (store.getSnapshot().subAccounts.acting !== null) {
+    store.notify("withdraw", SUB_ACCOUNT_WITHDRAW_NOTE);
+    return false;
+  }
   const wire = fixedToWire(amount);
   const out = await signed(store, "withdraw", `withdraw ${wire} USDC`, (t, account) => withdrawalTypedData(domainOf(store), account, wire, t), (auth, wallet) =>
     store.deps.client.withdraw({ account: wallet.address, amount: wire, auth }), "report",

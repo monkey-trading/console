@@ -1,0 +1,93 @@
+/**
+ * Sub-accounts as the engine's V94 and V98 rules hold them (monkey-trading/console#561): the owner's wallet opens
+ * up to ten, each at the next index, and moves cash between its accounts, never with a session key. A sub-account
+ * trades under its owner's declaration and volume, and cannot withdraw. Like the engine's, a sub-account holds no
+ * account until cash reaches it. The mock checks no signature, so a request's signer is the one its nonce names.
+ */
+
+import { EngineError, type ActionResult } from "../engine/client";
+import type { OpenSubAccountRequest, SubAccountRoutes, TransferRequest } from "../engine/sub-account-types";
+import type { AccountView, EngineEvent, Reject } from "../engine/types";
+import { fixedToWire, parseFixed } from "../fixed";
+import { keccak256, stringToBytes } from "viem";
+import { MAX_SUB_ACCOUNTS } from "../sub-accounts";
+import { withdrawable } from "./funds";
+import { checkAccess, identifySigner } from "./orders";
+import type { MockState } from "./state";
+
+/** One USDC, the least a transfer moves. */
+const MIN_TRANSFER = 1_000_000_000n;
+
+/** The address of `owner`'s sub-account `index`: a stand-in for the factory's CREATE2 address. */
+export const subAccountAddress = (owner: string, index: number): string => `0x${keccak256(stringToBytes(`sub-account:${owner.toLowerCase()}:${index}`)).slice(26)}`;
+
+/** The fields the account read gives an owner and a sub-account: the links, and nothing for an account with none. */
+export function subAccountFields(state: MockState, address: string): Pick<AccountView, "sub_account_of" | "sub_accounts"> {
+  const link = state.subAccounts.links.get(address.toLowerCase());
+  if (link !== undefined) return { sub_account_of: link };
+  const owned = state.subAccounts.of(address);
+  return owned.length === 0 ? {} : { sub_accounts: owned.map((a) => ({ index: a.index, account: a.account })) };
+}
+
+/** Refuses a request signed with a session key, as the engine's scope check does, naming it in the log. */
+function logged(state: MockState, cmd: "access_open_sub_account" | "access_transfer_funds", event: EngineEvent): ActionResult {
+  return { seq: state.emit({ type: cmd }, [event]).seq, events: [event] };
+}
+
+/**
+ * Opens the owner's sub-account at the next index.
+ * Error cases (as HTTP errors): the region is refused (403), the signature fields are wrong (see `identifySigner`), or a sub-account asks (403), which the node answers before the log.
+ * Refusals in the log: a session key signed it, ten opened, another index than the next.
+ */
+export function openSubAccount(state: MockState, req: OpenSubAccountRequest): ActionResult {
+  checkAccess(state);
+  const owner = state.account(req.account);
+  const signer = identifySigner(state, req.account, owner, req.auth);
+  if (state.subAccounts.links.has(req.account.toLowerCase())) throw new EngineError(403, "a sub-account cannot open sub-accounts");
+  const refuse = (reason: Reject) => logged(state, "access_open_sub_account", { type: "sub_account_rejected", account: req.account, index: req.index, reason });
+  if (signer.kind === "session") return refuse({ kind: "session_key_scope" });
+  const opened = state.subAccounts.of(req.account).length;
+  if (opened >= MAX_SUB_ACCOUNTS) return refuse({ kind: "too_many_sub_accounts" });
+  if (req.index !== opened) return refuse({ kind: "sub_account_index", expected: opened });
+  const address = subAccountAddress(req.account, req.index);
+  const sub = state.account(address);
+  // Its screening and volume are its owner's: the declaration stands, and one book counts every account.
+  sub.eligibility = owner.eligibility;
+  sub.volume = owner.volume;
+  state.subAccounts.add(req.account, req.index, address);
+  const event: EngineEvent = { type: "sub_account_opened", account: req.account, sub_account: address, index: req.index };
+  return logged(state, "access_open_sub_account", event);
+}
+
+/**
+ * Moves cash between two accounts of one owner, signed by the owner's wallet on the source's nonce.
+ * Error cases (as HTTP errors): as `openSubAccount`, and a destination that is the source or another owner's account (400), which the node answers before the log.
+ * Refusals in the log: a session key signed it, an amount that is not a valid amount, under 1 USDC, or over what the source may withdraw.
+ */
+export function transferFunds(state: MockState, req: TransferRequest): ActionResult {
+  checkAccess(state);
+  const source = state.account(req.account);
+  const signer = identifySigner(state, req.account, source, req.auth);
+  if (req.to.toLowerCase() === req.account.toLowerCase() || state.subAccounts.standing(req.to) !== state.subAccounts.standing(req.account)) throw new EngineError(400, "a transfer moves cash between two accounts of one owner");
+  const refuse = (reason: Reject) => logged(state, "access_transfer_funds", { type: "transfer_rejected", account: req.account, to: req.to, amount: req.amount, reason });
+  if (signer.kind === "session") return refuse({ kind: "session_key_scope" });
+  const amount = parseFixed(req.amount);
+  if (amount === null || amount <= 0n) return refuse({ kind: "invalid_amount" });
+  if (amount < MIN_TRANSFER) return refuse({ kind: "below_minimum_transfer" });
+  const available = withdrawable(state, req.account);
+  if (amount > available) return refuse({ kind: "insufficient_funds", available: fixedToWire(available) });
+  source.balance -= amount;
+  state.account(req.to).balance += amount;
+  state.credited.add(req.to.toLowerCase());
+  const events: EngineEvent[] = [
+    { type: "funds_transferred", account: req.account, to: req.to, amount: req.amount },
+    { type: "funds_received", account: req.to, from: req.account, amount: req.amount },
+  ];
+  return { seq: state.emit({ type: "access_transfer_funds" }, events).seq, events };
+}
+
+/** The routes as the mock client serves them. */
+export const mockSubAccounts = (state: MockState): SubAccountRoutes => ({
+  open: async (request) => openSubAccount(state, request),
+  transfer: async (request) => transferFunds(state, request),
+});

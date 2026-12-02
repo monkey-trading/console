@@ -74,5 +74,12 @@ export type EngineEvent =
   | { type: "notes_accrued"; epoch: number; until: number; accrued: string; claims: string }
   /** From V95, the terms in force from a vote, or with `applies_at` a change that waits until then. */
   | { type: "note_terms_set"; terms: NoteTermsWire; applies_at?: number }
+  /** From V94, the owner `account` opened its sub-account `index` at `sub_account`; the owner's history alone holds it. */
+  | { type: "sub_account_opened"; account: Address; sub_account: Address; index: number }
+  | { type: "sub_account_rejected"; account: Address; index: number; reason: Reject }
+  /** From V94, cash left `account` for `to`, another of its owner's accounts, and reached it as the paired `funds_received`. */
+  | { type: "funds_transferred"; account: Address; to: Address; amount: string }
+  | { type: "funds_received"; account: Address; from: Address; amount: string }
+  | { type: "transfer_rejected"; account: Address; to: Address; amount: string; reason: Reject }
   | { type: "admin_applied" }
   | { type: "admin_rejected"; reason: string };

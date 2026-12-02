@@ -1,0 +1,128 @@
+/**
+ * The account the terminal acts for (monkey-trading/console#561): the wallet's main account, or one of
+ * its sub-accounts. The selection is remembered per wallet in the browser, the only thing of the
+ * sub-accounts that is, and is believed only once a read of the wallet's own account lists the
+ * sub-account; a sub-account that is gone, or a browser that denies storage, leaves the main account.
+ */
+
+import { loadSessionKey, removeSessionKey } from "../engine/session-key-store";
+import type { StreamMessage } from "../engine/types";
+import type { Wallet } from "../engine/wallet";
+import { accountNameOf, MAIN_NAME, type OwnedAccount } from "../sub-accounts";
+import { creditDeposits } from "./deposits";
+import { keyScope } from "./session";
+import { noteSessionRevoked } from "./wallet-session";
+import { KEPT_ON_WALLET_CHANGE, type NoticeSurface } from "./state";
+import type { ConsoleStore } from "./store";
+
+const choiceName = (store: ConsoleStore, owner: string): string => `monkeytrading.account.${store.deps.client.deployment.chainId}.${store.deps.client.deployment.vault.toLowerCase()}.${owner.toLowerCase()}`;
+
+/** The sub-account this browser remembers for `owner`, by lower-case address, or null: none, or storage that cannot be read. */
+export function rememberedAccount(store: ConsoleStore, owner: string): string | null {
+  try {
+    const raw = store.deps.persistence?.getItem(choiceName(store, owner)) ?? null;
+    return raw !== null && /^0x[0-9a-f]{40}$/.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the selection, or forgets it for the main account; best effort, as every stored convenience is. */
+function remember(store: ConsoleStore, owner: string, acting: string | null): void {
+  try {
+    if (acting === null) store.deps.persistence?.removeItem(choiceName(store, owner));
+    else store.deps.persistence?.setItem(choiceName(store, owner), acting);
+  } catch {
+    // storage denied or full: the selection is simply not remembered
+  }
+}
+
+/** The sub-accounts a read of the wallet's own account lists, in index order, ignoring any entry that is not an address and an index. */
+export function ownedFrom(listed: readonly { index: number; account: string }[] | undefined): OwnedAccount[] {
+  return (listed ?? []).filter((a) => Number.isInteger(a.index) && a.index >= 0 && typeof a.account === "string" && /^0x[0-9a-fA-F]{40}$/.test(a.account)).map((a) => ({ index: a.index, account: a.account.toLowerCase() })).sort((a, b) => a.index - b.index);
+}
+
+/** The account to act for once `owned` is listed: the selection, or on a wallet's first read what its browser remembers, when `owned` still holds it; otherwise the main account (null). */
+export function settleActing(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): string | null {
+  const { acting, read } = store.getSnapshot().subAccounts;
+  const wanted = acting ?? (read ? null : rememberedAccount(store, owner));
+  const found = wanted !== null && owned.some((o) => o.account === wanted);
+  if (wanted !== null && !found) remember(store, owner, null);
+  // A selection restored by a page load takes up the key this browser stored for it, with no signature.
+  if (found && store.liveWallet !== null) adoptSubKey(store, store.liveWallet, wanted);
+  return found ? wanted : null;
+}
+
+/** Takes up the stored key of the sub-account `acting` for this browser, if it holds a live one, with no signature. */
+function adoptSubKey(store: ConsoleStore, wallet: Wallet, acting: string | null): void {
+  const storage = store.deps.persistence;
+  const { now } = store.getSnapshot();
+  if (acting === null || storage === undefined || store.subKeys.live(acting, now) !== null) return;
+  const found = loadSessionKey(storage, keyScope(store, wallet, acting), now);
+  if (found.kind === "live") store.subKeys.install(acting, found.signer, found.expiresAt);
+}
+
+/** Makes `acting` (a sub-account's address, or null for the main account) the account the terminal acts for, and reads it. A sub-account the wallet does not own is ignored. */
+export function chooseAccount(store: ConsoleStore, target: string | null): void {
+  const state = store.getSnapshot();
+  const wallet = store.liveWallet;
+  if (state.wallet === null || wallet === null) return;
+  const next = target === null || target.toLowerCase() === state.wallet.address.toLowerCase() ? null : target.toLowerCase();
+  if (next === state.subAccounts.acting) return;
+  if (next !== null && !state.subAccounts.owned.some((o) => o.account === next)) return;
+  remember(store, state.wallet.address, next);
+  store.sessionLogin = null; // a login in flight finishes for the account it began for
+  adoptSubKey(store, wallet, next);
+  applyActing(store, next);
+  void store.refresh(true);
+}
+
+/** Switches the held state of the account to `acting`: what was read or streamed for the other is dropped, as for another wallet. */
+export function applyActing(store: ConsoleStore, acting: string | null): void {
+  const state = store.getSnapshot();
+  if (state.wallet === null) return;
+  const address = (acting ?? state.wallet.address).toLowerCase();
+  store.ledger.walletChanged(address);
+  store.quiet.accountEvent(); // its reads start fresh: no rest of the other account's holds
+  store.patch({
+    subAccounts: { ...state.subAccounts, acting },
+    account: null, history: [], historyBegins: null, accountHistory: "waiting", quotes: {}, quoteError: null, quoted: [], sessionRefusal: null,
+    notices: Object.fromEntries(Object.entries(state.notices).filter(([surface]) => KEPT_ON_WALLET_CHANGE.includes(surface as NoticeSurface))),
+    feed: state.feed.filter((line) => line.account === undefined || line.account === address),
+  });
+}
+
+/** A sub-account's key was refused as dead while it signed: it is forgotten and the request, which did not run, is asked for again. */
+export function subKeyEnded(store: ConsoleStore, account: string, surface: NoticeSurface): void {
+  const wallet = store.liveWallet;
+  store.subKeys.drop(account);
+  if (wallet !== null && store.deps.persistence !== undefined) removeSessionKey(store.deps.persistence, keyScope(store, wallet, account));
+  const name = accountNameOf(store.getSnapshot(), account) ?? MAIN_NAME;
+  store.notify(surface, `The trading session of this browser for ${name} has ended, so your request was not accepted. Submit it again to authorize this browser once more.`);
+}
+
+/** A stream message revoked the key a sub-account of this browser holds: it is forgotten, and its next request authorizes again. */
+export function noteSubKeysRevoked(store: ConsoleStore, events: StreamMessage["events"]): void {
+  const wallet = store.liveWallet;
+  for (const e of events) {
+    if (e.type !== "session_key_revoked" || store.subKeys.addressOf(e.account) !== e.session_key.toLowerCase()) continue;
+    store.subKeys.drop(e.account);
+    if (wallet !== null && store.deps.persistence !== undefined) removeSessionKey(store.deps.persistence, keyScope(store, wallet, e.account), e.session_key);
+  }
+}
+
+/** The keys of every sub-account this connection holds are forgotten with the wallet, their stored entries too: a user's Disconnect leaves nothing of the connection behind. */
+export function forgetSubKeys(store: ConsoleStore, wallet: Wallet | null, storedToo: boolean): void {
+  if (wallet !== null && storedToo && store.deps.persistence !== undefined) for (const account of store.subKeys.accounts()) removeSessionKey(store.deps.persistence, keyScope(store, wallet, account));
+  store.subKeys.clear();
+}
+
+/** Events of one of the wallet's accounts: a revoked key is dropped, a deposit to the main account is counted, and the accounts are read at once, not at the next rest's end. */
+export function ownEvents(store: ConsoleStore, events: StreamMessage["events"]): void {
+  noteSessionRevoked(store, events);
+  noteSubKeysRevoked(store, events);
+  const mine = store.getSnapshot().wallet?.address.toLowerCase();
+  if (mine !== undefined) creditDeposits(store, events, mine);
+  store.quiet.accountEvent();
+  void store.refresh(true);
+}

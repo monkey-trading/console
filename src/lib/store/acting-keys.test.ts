@@ -1,0 +1,111 @@
+/** Tests for a sub-account's session key: one per sub-account, found again by the next page load, ended alone when it dies, and forgotten with the connection. */
+
+import { describe, expect, it, vi } from "vitest";
+
+import { sessionKeyName } from "../engine/session-key-store";
+import { settle } from "../engine/test-kit";
+import { buy, open, rig, sub, walletOf } from "./acting-kit";
+import { chooseAccount } from "./acting";
+import { disconnectWallet } from "./actions";
+import { keyScope } from "./session";
+
+/** The rig acting for the first sub-account with its key registered, so the next request signs with it. */
+async function authorized() {
+  const made = await rig();
+  chooseAccount(made.store, sub(0));
+  await settle();
+  await buy(made.store);
+  return made;
+}
+
+describe("a sub-account's key", () => {
+  it("is stored under the sub-account's own name, apart from the main account's", async () => {
+    const { store, storage } = await authorized();
+    const wallet = walletOf(store);
+    expect(storage.held.has(sessionKeyName(keyScope(store, wallet, sub(0))))).toBe(true);
+    expect(sessionKeyName(keyScope(store, wallet, sub(0)))).not.toBe(sessionKeyName(keyScope(store, wallet)));
+  });
+
+  it("is found again by the next page load with no signature", async () => {
+    const first = await authorized();
+    const again = await open(first.node, first.storage);
+    // The remembered account is the acting one as the page loads.
+    expect(again.store.getSnapshot().subAccounts.acting).toBe(sub(0));
+    const signed = vi.spyOn(walletOf(again.store), "sign");
+    expect(await buy(again.store)).toBe(true);
+    expect(signed).not.toHaveBeenCalled();
+  });
+
+  it("ends alone when the node refuses it: the wallet stays connected and the request is asked for again", async () => {
+    const { node, store } = await authorized();
+    for (const key of node.client.state.sessionKeys.get(sub(0))?.values() ?? []) key.revoked = true;
+    expect(await buy(store)).toBe(false);
+    expect(store.getSnapshot().wallet).not.toBeNull();
+    expect(store.getSnapshot().notices.ticket?.text).toBe("The trading session of this browser for Sub-account 1 has ended, so your request was not accepted. Submit it again to authorize this browser once more.");
+    expect(store.subKeys.accounts()).toEqual([]);
+    expect(store.sessionKey).not.toBeNull(); // the main account's key is untouched
+    const signed = vi.spyOn(walletOf(store), "sign");
+    expect(await buy(store)).toBe(false); // authorizes again
+    expect(signed).toHaveBeenCalledTimes(1);
+    expect(await buy(store)).toBe(true);
+  });
+
+  it("is registered for the account the login began for, and a switch mid-login starts no shared attempt for the other", async () => {
+    const { node, store } = await rig();
+    const wallet = walletOf(store);
+    const real = wallet.sign.bind(wallet);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let calls = 0;
+    vi.spyOn(wallet, "sign").mockImplementation(async (request) => {
+      calls += 1;
+      if (calls === 1) await held; // the first account's signature waits in the wallet
+      return real(request);
+    });
+    chooseAccount(store, sub(0));
+    await settle();
+    const first = buy(store);
+    await settle();
+    chooseAccount(store, sub(1));
+    await settle();
+    expect(await buy(store)).toBe(false); // asks for its own signature, not the first's
+    expect(calls).toBe(2);
+    release();
+    await first;
+    expect(node.client.state.sessionKeys.get(sub(1))?.size).toBe(1);
+    expect(node.client.state.sessionKeys.get(sub(0))?.size).toBe(1);
+  });
+
+  it("is forgotten when a stream message revokes it", async () => {
+    const { node, store } = await authorized();
+    const key = [...(node.client.state.sessionKeys.get(sub(0))?.keys() ?? [])][0] ?? "";
+    node.client.state.emit({ type: "revoke_session_key" }, [{ type: "session_key_revoked", account: sub(0), session_key: key }]);
+    await settle();
+    expect(store.subKeys.accounts()).toEqual([]);
+  });
+
+  it("is forgotten with the connection, in memory and in storage", async () => {
+    const { store, storage } = await authorized();
+    const name = sessionKeyName(keyScope(store, walletOf(store), sub(0)));
+    disconnectWallet(store);
+    await settle();
+    expect(store.subKeys.accounts()).toEqual([]);
+    expect(storage.held.has(name)).toBe(false);
+  });
+});
+
+describe("notices from the wallet's other accounts", () => {
+  it("name a sub-account the terminal is not acting for", async () => {
+    const { node, store } = await rig();
+    node.client.state.emit({ type: "tick" }, [{ type: "order_cancelled", account: sub(1), order_id: 7, reason: "unfillable" }]);
+    await settle();
+    expect(store.getSnapshot().notices.account?.text).toBe("In Sub-account 2: Order 7 could not be filled, so it has been cancelled.");
+  });
+
+  it("say nothing of an account another wallet owns", async () => {
+    const { node, store } = await rig();
+    node.client.state.emit({ type: "tick" }, [{ type: "order_cancelled", account: `0x${"34".repeat(20)}`, order_id: 7, reason: "unfillable" }]);
+    await settle();
+    expect(store.getSnapshot().notices.account).toBeUndefined();
+  });
+});

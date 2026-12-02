@@ -17,6 +17,7 @@ import { liveQuote } from "./execute";
 import { setPositionLevels } from "./level-request";
 import { attestEligibility, placeOrder } from "./orders";
 import { registerSessionKey } from "./session-keys";
+import { openSubAccount, subAccountAddress, transferFunds } from "./sub-accounts";
 import type { MockState } from "./state";
 
 /** The address the "Browser wallet" option connects, so the demo account is the one a user sees first. */
@@ -110,6 +111,14 @@ class Script {
     }
   }
 
+  /** Opens the first sub-account and moves `dollars` to it from the main account's own deposit, so the main account's figures stay as they were. */
+  subAccount(dollars: number): void {
+    this.deposit(dollars);
+    openSubAccount(this.state, { account: DEMO_ADDRESS, index: 0, auth: this.auth() });
+    // The deposit's finality passed while the script waited, so the cash may leave.
+    transferFunds(this.state, { account: DEMO_ADDRESS, to: subAccountAddress(DEMO_ADDRESS, 0), amount: String(dollars), auth: this.auth() });
+  }
+
   withdraw(dollars: Fixed): void {
     withdraw(this.state, { account: DEMO_ADDRESS, amount: fixedToWire(dollars), auth: this.auth() });
   }
@@ -175,6 +184,8 @@ export function seedDemoAccount(state: MockState, endMs: number): void {
   s.rest(ETH, "sell", "stop", 15_000, -7);
   s.rest(XAU, "sell", "limit", 10_000, 4);
   s.at(t0 + 69 * HOUR);
+  // The first sub-account, funded from a deposit of its own while the main account has room.
+  s.subAccount(5_000);
   const out = s.withdrawable() - fixedFromInt(1_000);
   if (out > 0n) s.withdraw((out / SCALE) * SCALE);
   // Bring the account close to its close-out threshold without crossing it.

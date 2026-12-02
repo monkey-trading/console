@@ -9,7 +9,6 @@ import type { Wallet } from "../engine/wallet";
 import { MonkeySession } from "../monkey/wallet-queue";
 import { decodeAccount, decodeHouse, decodeMarket } from "../models";
 import { loadAccount } from "./account";
-import { creditDeposits } from "./deposits";
 import { tickBars } from "./bars-tick";
 import { BarsSeed } from "./bars-seed";
 import { ExitWatch } from "./exit";
@@ -23,7 +22,10 @@ import { PacedReads } from "./paced-reads";
 import { QuietReads } from "./quiet-reads";
 import { noteAccess } from "./signing";
 import type { StoreDeps } from "./store-deps";
-import { followSessionKey, noteSessionRevoked } from "./wallet-session";
+import { accountNameOf, actingAddress, ownedAddresses } from "../sub-accounts";
+import { ownEvents } from "./acting";
+import { SubKeys } from "./sub-keys";
+import { followSessionKey } from "./wallet-session";
 
 export class ConsoleStore {
   readonly deps: StoreDeps;
@@ -50,14 +52,14 @@ export class ConsoleStore {
   private inflight: Promise<void> | null = null;
   /** A refresh asked for while one ran: its answer may predate the change, so it reads again. */
   private rerun: { accountChanged: boolean } | null = null;
-  private unsubscribe: (() => void) | null = null;
-  private unwatch: (() => void) | null = null;
+  private unsubscribe: (() => void) | null = null; private unwatch: (() => void) | null = null;
   /** Paces the reads and shows the stream's marks for a node across the network; null for the mock, which runs in this page and is read on every tick. */
   private readonly pacing: PacedReads | null;
   /** Seeds the chart's bars from the marks endpoint once per market and timeframe. */
   readonly barsSeed = new BarsSeed(this);
   /** The P&L tab's reads, and the House page's dashboard feeds: each runs only while its page is open. */
   readonly ledger = new LedgerReads(this); readonly houseStats = new HouseStats(this);
+  /** The keys of the wallet's sub-accounts, one each; never in the snapshot. */ readonly subKeys = new SubKeys();
   /** The reads a 404 holds back (a node without the House state route, an account not yet credited); not part of the snapshot. */ readonly quiet = new QuietReads();
   /** When each market's bar bucket was last ticked from the node's mark; a merge tells a stale candle from a fresh one. Not part of the snapshot. */
   readonly barTicks: Record<number, Partial<Record<TimeframeId, Map<number, number>>>> = {};
@@ -232,8 +234,10 @@ export class ConsoleStore {
   }
 
   private onMessage(message: StreamMessage): void {
-    const viewer = this.snapshot.wallet?.address ?? this.viewer;
-    const said = accountNotice(message, viewer, this.snapshot.houseParams, (id) => this.snapshot.markets.find((m) => m.id === id)?.symbol ?? `market ${id}`);
+    const state = this.snapshot;
+    // The activity and the ledger follow the account the terminal acts for; notices come from every account the wallet owns, naming it once it owns more than one.
+    const viewer = actingAddress(state) ?? this.viewer;
+    const said = accountNotice(message, state.wallet === null ? this.viewer : ownedAddresses(state), state.houseParams, (id) => state.markets.find((m) => m.id === id)?.symbol ?? `market ${id}`, (account) => (state.subAccounts.owned.length === 0 ? null : accountNameOf(state, account)));
     if (said !== null) this.notify("account", said.text, said.tone);
     this.pacing?.observe(message);
     if (message.events.some((event) => event.type === "admin_applied")) stalePricing(this); // parameters, listings or notices may have changed
@@ -243,14 +247,10 @@ export class ConsoleStore {
     if (message.cmd.type === "prices" && lines.length === 0) return;
     this.patch({ now: message.ts, feed: [...lines, ...this.snapshot.feed].slice(0, FEED_LIMIT) });
     // An event for the connected account, from any command, may have changed its history too.
-    const mine = this.snapshot.wallet?.address.toLowerCase();
-    const own = mine !== undefined && message.events.some((e) => eventAccount(e) === mine);
-    if (own) {
-      noteSessionRevoked(this, message.events);
-      if (mine !== undefined) creditDeposits(this, message.events, mine);
-      this.quiet.accountEvent(); // the credit this event may carry is read at once, not at the next rest's end
-      void this.refresh(true);
-    } else if (message.cmd.type === "tick") {
+    const owned = ownedAddresses(this.snapshot);
+    const own = message.events.some((e) => owned.includes(eventAccount(e) ?? ""));
+    if (own) ownEvents(this, message.events);
+    else if (message.cmd.type === "tick") {
       const accountChanged = message.events.some((e) => "account" in e && e.account !== null);
       if (this.pacing) this.pacing.readOnTick(accountChanged);
       else void this.refresh(accountChanged);

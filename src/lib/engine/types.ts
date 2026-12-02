@@ -212,6 +212,10 @@ export type Reject =
   | { kind: "too_many_session_keys"; max: number }
   /** A cancel-all or close-all sequenced before the node's protocol reached V44; it used no nonce. */
   | { kind: "batch_unsupported" }
+  /** From V94, an opening whose index is not the owner's next, which is `expected`. */
+  | { kind: "sub_account_index"; expected: number }
+  | { kind: "too_many_sub_accounts" } | { kind: "not_credited" } | { kind: "sub_account_refused" } | { kind: "sub_accounts_unavailable" }
+  | { kind: "below_minimum_transfer" } | { kind: "transfer_target" }
   | LevelReject
   | NotesReject;
 
@@ -241,7 +245,7 @@ export type EngineCommand =
   | { type: "tick" }
   | ({ type: "admin"; action?: string } & UpsertMarket)
   | { type: "signed_admin"; command?: { action?: string } & UpsertMarket }
-  | { type: "place_order" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" };
+  | { type: "place_order" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" | "access_open_sub_account" | "access_transfer_funds" };
 
 /** The `set_params` fields of an `AdminCommand::SetParams` as the log serializes them, flat beside `action`. */
 export interface SetParams {

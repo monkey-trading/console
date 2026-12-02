@@ -1,0 +1,67 @@
+/** Tests for the top bar's account switcher and the funding panel for a sub-account. */
+
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import type { ConsoleState } from "@/lib/store/state";
+import { SUB_ACCOUNT_DEPOSIT_NOTE, SUB_ACCOUNT_WITHDRAW_NOTE } from "@/lib/sub-accounts";
+
+import { AccountSwitcher } from "./AccountSwitcher";
+import { ConsoleProvider, useSession } from "./ConsoleProvider";
+import { MoveMoney } from "./MoveMoney";
+
+vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+
+const WALLET = { address: "0xabc0000000000000000000000000000000000001", label: "Browser wallet" };
+const SUB = "0x0000000000000000000000000000000000000011";
+const OWNED = [{ index: 0, account: SUB }, { index: 2, account: "0x0000000000000000000000000000000000000033" }];
+
+function Seed({ patch }: { patch: Partial<ConsoleState> }) {
+  const { store } = useSession();
+  store.patch(patch);
+  return null;
+}
+
+const render = (patch: Partial<ConsoleState>, child: () => unknown) =>
+  renderToStaticMarkup(createElement(ConsoleProvider, null, createElement(Seed, { patch }), createElement(child as () => null)));
+const subAccounts = (acting: string | null, owned = OWNED) => ({ acting, owned, read: true });
+
+describe("the account switcher", () => {
+  it("shows the account in use by its fixed name, with the wallet's sub-accounts to choose from", () => {
+    const html = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(null) }, AccountSwitcher);
+    expect(html).toContain("Account in use");
+    expect(html).toContain("Main account");
+  });
+
+  it("names a sub-account by its index plus one", () => {
+    const html = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(OWNED[1]?.account ?? null) }, AccountSwitcher);
+    expect(html).toContain("Sub-account 3");
+    expect(html).not.toContain("Main account");
+  });
+
+  it("is absent for a wallet with no sub-account, for a node before V98 and with no wallet", () => {
+    expect(render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(null, []) }, AccountSwitcher)).toBe("");
+    expect(render({ wallet: WALLET, protocolVersion: 97, subAccounts: subAccounts(null) }, AccountSwitcher)).toBe("");
+    expect(render({ wallet: null, protocolVersion: 98, subAccounts: subAccounts(null) }, AccountSwitcher)).toBe("");
+  });
+
+  it("is absent for a read-only account", () => {
+    expect(render({ wallet: { ...WALLET, readOnly: true }, protocolVersion: 98, subAccounts: subAccounts(null) }, AccountSwitcher)).toBe("");
+  });
+});
+
+describe("funding while a sub-account is in use", () => {
+  it("replaces the Withdraw control with the owner's sentence and the Deposit form with its own", () => {
+    const html = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(SUB) }, MoveMoney);
+    expect(html).toContain(SUB_ACCOUNT_WITHDRAW_NOTE);
+    expect(html).toContain(SUB_ACCOUNT_DEPOSIT_NOTE);
+    expect(html).not.toContain("Request withdrawal");
+  });
+
+  it("keeps both forms for the main account", () => {
+    const html = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(null) }, MoveMoney);
+    expect(html).toContain("Request withdrawal");
+    expect(html).not.toContain(SUB_ACCOUNT_WITHDRAW_NOTE);
+  });
+});

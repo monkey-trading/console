@@ -1,5 +1,6 @@
 /** Plain-language text for what the engine refused or did. */
 
+import { describeSubAccountReject } from "./sub-account-words";
 import type { TierRateLimit } from "./engine/client";
 import { MAX_SESSION_KEYS_PER_ACCOUNT } from "./engine/session-key-limits";
 import type { AccessReject } from "./engine/access-types";
@@ -80,6 +81,13 @@ export function describeReject(reject: Reject): string {
     case "too_many_session_keys": return reject.max === MAX_SESSION_KEYS_PER_ACCOUNT ? "This account already has the maximum number of session keys." : "This account has added too many session keys in a short time. One more can be added each hour.";
     case "batch_unsupported": return "This server does not yet support cancelling or closing everything in a single request.";
     case "notes_refused": return describeNotesRefusal(reject.reason);
+    case "sub_account_index":
+    case "too_many_sub_accounts":
+    case "not_credited":
+    case "sub_account_refused":
+    case "sub_accounts_unavailable":
+    case "below_minimum_transfer":
+    case "transfer_target": return describeSubAccountReject(reject);
     case "level_too_close":
     case "levels_unsupported":
     case "trails_unsupported":
@@ -183,6 +191,11 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "session_key_registered": return null;
     case "session_key_revoked": return null;
     case "session_key_rejected": return null;
+    case "sub_account_opened": return `Sub-account ${event.index + 1} opened`;
+    case "sub_account_rejected": return null; // refused where it was asked for
+    case "funds_transferred": return `Cash transferred to another of your accounts: ${usd(event.amount)}`;
+    case "funds_received": return `Cash received from another of your accounts: ${usd(event.amount)}`;
+    case "transfer_rejected": return null; // refused where it was asked for
     case "notes_subscribed": return `Senior notes subscribed: ${usd(event.amount)}`;
     case "notes_redemption_queued": return `Senior notes redemption of ${usd(event.amount)} queued, due ${formatDue(event.due)}`;
     case "notes_redeemed": return `Senior notes redeemed: ${usd(event.paid)} paid for a claim of ${usd(event.amount)}`;

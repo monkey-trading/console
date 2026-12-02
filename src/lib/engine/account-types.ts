@@ -39,4 +39,8 @@ export interface AccountView extends MarginStandingWire {
   portfolio_margin?: PortfolioMarginWire;
   /** From V95, the account's senior notes; absent while it holds none. */
   notes?: HoldingWire;
+  /** From V94, for a sub-account, its owner and its index; absent otherwise. */
+  sub_account_of?: { owner: string; index: number };
+  /** From V94, the sub-accounts the account owns, in index order; absent while it owns none. */
+  sub_accounts?: { index: number; account: string }[];
 }

@@ -46,6 +46,12 @@
 # the notes at par in the account read, queues a redemption that the queue lists with its due time, and is refused a second one and a
 # subscription while it waits.
 #
+# TRADING_SCENARIO=subaccounts runs the sub-accounts scenario instead (scripts/live/dev-subaccounts.live.test.ts), on a node whose config
+# records a sub-account factory (mock custody reads none from a chain): the wallet opens two sub-accounts at the addresses the factory
+# derives, the node's refusals of a wrong index and of a bad transfer are read, cash moves to the first, and the terminal switches to it,
+# where one wallet signature authorizes this browser for it, its orders fill in it alone, a withdrawal is refused with the console's sentence,
+# the main account still trades with its own key, and a close-out of the sub-account is noticed while the main account is in use, naming it.
+#
 # Needs Node, curl, python3 (3.11 or later), and either ENGINE_BIN (a built `engine` binary with
 # the access_source example built beside it) with ENGINE_DIR (the engine checkout holding
 # config/dev.toml), or just ENGINE_DIR to build and run them with Cargo; set CARGO_CMD to prefix
@@ -75,7 +81,8 @@ case "$scenario" in
   guaranteed) test_file=scripts/live/dev-guaranteed.live.test.ts ;;
   portfolio) test_file=scripts/live/dev-portfolio.live.test.ts ;;
   notes) test_file=scripts/live/dev-notes.live.test.ts ;;
-  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio or notes, not $scenario" >&2; exit 1 ;;
+  subaccounts) test_file=scripts/live/dev-subaccounts.live.test.ts ;;
+  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio, notes or subaccounts, not $scenario" >&2; exit 1 ;;
 esac
 api_port="${TRADING_API_PORT:-18080}"
 access_port="${TRADING_ACCESS_PORT:-28846}"
@@ -142,6 +149,9 @@ if scenario == "portfolio":
 if scenario == "notes":
     # The engine's labelled fixture (config/anvil.toml's [genesis.notes]) with a boost for tiers 1 and 2; the dev genesis names no staking, so the house's capital counts in full toward the capacity.
     cfg["genesis"]["notes"] = {"coupon_bps": 500, "tier_boosts_bps": [0, 500, 1000], "coverage_bps": 30000, "redemption_notice_ms": 2419200000, "cut_notice_ms": 3024000000}
+if scenario == "subaccounts":
+    # Mock custody reads no factory from a chain, so the config names one (a dev build only; a production build refuses the section).
+    cfg["custody"]["sub_accounts"] = {"factory": "0x00000000000000000000000000000000000000f1", "init_code_hash": "0x" + "5a" * 32}
 cfg["metrics"]["listen"] = f"127.0.0.1:{metrics}"
 # Anvil account 0, the published access-source test authority the fixture signs with.
 cfg["access"] = {"source": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", "endpoint": f"http://127.0.0.1:{access}",
@@ -215,6 +225,10 @@ if ! ENGINE_NODE_URL="$api" ENGINE_BIN="$engine_bin" NODE_CONFIG="$node_config" 
   echo "--- the last lines of $work/access-source.log ---" >&2
   tail -n 20 "$work/access-source.log" >&2
   exit 1
+fi
+if [[ "$scenario" == subaccounts ]]; then
+  echo "PASS: two sub-accounts opened at the addresses the factory derives, a wrong index and bad transfers refused, cash moved to the first, the terminal acting for it after one wallet signature, its orders filled in it alone, a withdrawal refused, the main account trading with its own key, and a close-out of the sub-account noticed by name"
+  exit 0
 fi
 if [[ "$scenario" == notes ]]; then
   echo "PASS: the notes' terms read, a subscription under 10 USDC and one past the cash refused by the server and worded at the control, a subscription held at par, a redemption queued with its due time, and a second redemption and a subscription refused while it waits"

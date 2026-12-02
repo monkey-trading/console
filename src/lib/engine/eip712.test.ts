@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import vectors from "./eip712-vectors.json";
 import { cancelAllTypedData, cancelTypedData, closeAllTypedData, eligibilityTypedData, orderTypedData, positionLevelsTypedData, redeemNotesTypedData, registerSessionKeyTypedData, requestDomain, reissueTypedData, revokeSessionKeyTypedData, subscribeNotesTypedData, withdrawalTypedData, type TypedRequest } from "./eip712";
+import { openSubAccountTypedData, transferTypedData } from "./eip712-sub-accounts";
 import type { CloseAllRequest, EligibilityClass, OrderRequest, PositionLevelsRequest } from "./types";
 
 // The vectors are the engine's own fixtures: typed data a wallet signs, and the signature
@@ -36,6 +37,8 @@ function fromVector(request: (typeof vectors.requests)[number]): TypedRequest {
     case "notes_subscription": return subscribeNotesTypedData(domain, String(body.account), String(body.amount), terms);
     case "notes_redemption": return redeemNotesTypedData(domain, String(body.account), String(body.amount), body.whole === true, terms);
     case "position_levels": return positionLevelsTypedData(domain, body as unknown as PositionLevelsRequest, terms);
+    case "open_sub_account": return openSubAccountTypedData(domain, String(body.account), Number(body.index), terms);
+    case "transfer": return transferTypedData(domain, String(body.account), String(body.to), String(body.amount), terms);
     default: throw new Error(`unknown vector kind ${request.kind}`);
   }
 }

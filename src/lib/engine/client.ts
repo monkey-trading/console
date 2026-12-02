@@ -11,6 +11,7 @@ import type { QuoteRequest } from "./live-stream";
 import type { DeploymentReads, VaultFacts } from "./registry";
 import type { StatusNotice } from "./notice-types";
 import type { NotesRequest, NotesView } from "./notes-types";
+import type { SubAccountRoutes } from "./sub-account-types";
 import type { OrderPreviewRequest, OrderPreviewWire } from "./portfolio-types";
 import type { ServerRead } from "./status-types";
 import type { SignerFloor } from "./signer-naming";
@@ -147,6 +148,8 @@ export interface EngineClient {
   readonly stats: StatsReads;
   /** The senior notes' reads and requests. */
   readonly notes: NotesRoutes;
+  /** The owner's sub-account requests, from V94. */
+  readonly subAccounts: SubAccountRoutes;
   /**
    * The house's latest `set_params` and checkpoint from `GET /v1/house/state`, kept at least as new
    * as the stream's; null from a node that predates the route.
