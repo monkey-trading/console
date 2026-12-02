@@ -57,3 +57,12 @@ export function describeGuaranteedFilled(event: { level: string; closing_price: 
 export function guaranteedClosedSentence(symbol: string, level: string, closing: string, premium: string): string {
   return `Your guaranteed stop loss at ${decimal(level)} on ${symbol} was reached, so the entire position was closed at that level, where an ordinary stop loss would have closed it at ${decimal(closing, 5)}, and a premium of ${formatUsd(fixedFromWire(premium))} was charged.`;
 }
+
+/** The margin refusal of a request or an order that holds a guaranteed stop's premium back: what the account then requires, and what it has. */
+export function describeGuaranteeMargin(reject: { required: string; equity: string }, order: boolean): string {
+  const required = formatUsd(fixedFromWire(reject.required));
+  const equity = formatUsd(fixedFromWire(reject.equity));
+  return order
+    ? `Insufficient margin. This order requires ${required} of margin, including the premium held back for its guaranteed stop, and your equity is ${equity}.`
+    : `Insufficient margin. With the premium of this guaranteed stop held back, your account requires ${required} of margin, and your equity is ${equity}.`;
+}

@@ -183,7 +183,9 @@ export function triggerResting(state: MockState, only?: string, orderId?: number
     const hit = limit !== null ? limitHit : buy ? runtime.mid >= level : runtime.mid <= level;
     if (!hit) continue;
     account.orders.delete(order.order_id);
-    const outcome = fillOrder(state, { address, market: order.market, side: order.side, qty, reduceOnly: order.reduce_only, orderId: order.order_id });
+    // A stop the order names replaces the guarantee the position holds, which the fill's reserve and caps leave out (`named_stop`).
+    const namesStop = order.stop_loss !== undefined || order.trail_bps !== undefined;
+    const outcome = fillOrder(state, { address, market: order.market, side: order.side, qty, reduceOnly: order.reduce_only, orderId: order.order_id, ...(namesStop ? { namedStop: { guaranteed: null } } : {}) });
     if (outcome.ok) events.push(...fillEvents(outcome), ...attachOrderLevels(state, address, account, order));
     else if (outcome.reject.kind === "close_spread_ceiling") events.push(...fillClosingSlice(state, address, order, qty, limit));
     else events.push({ type: "order_cancelled", account: address, order_id: order.order_id, reason: "unfillable" });

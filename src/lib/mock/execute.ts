@@ -248,11 +248,11 @@ function riskRefusal(state: MockState, plan: FillPlan): Reject | null {
     const required = initial(after, false);
     return equity < required ? { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) } : null;
   }
-  const required = initial(after, false);
-  if (equity < required) return { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) };
-  // Every fill that grows a guaranteed position, named by the order or kept from before, meets the house's caps (V97).
+  // Every fill that grows a guaranteed position, named by the order or kept from before, meets the house's caps (V97), before its margin.
   const capped = guaranteedCapAfter(state, account, req.market, heldAfter, kept, req.namedStop, houseNav(state));
   if (capped !== null) return capped;
+  const required = initial(after, false);
+  if (equity < required) return { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) };
   const spec = state.markets.get(req.market)?.listed.spec;
   const net = houseNetNotional(state, req.market);
   const netAfter = net - mulFixed(delta, plan.mid);

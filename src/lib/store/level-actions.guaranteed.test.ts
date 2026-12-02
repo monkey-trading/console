@@ -51,6 +51,7 @@ describe("setting a guaranteed stop on a position", () => {
       return store.getSnapshot().notices.levels;
     };
     expect(await refusal({ kind: "guaranteed_stop_too_close", level: "98000", min_distance_bps: 100, reference: "99980" })).toMatchObject({ tone: "error", field: "stop_loss", text: expect.stringContaining("The guaranteed stop at 98,000 was not accepted.") });
+    expect(await refusal({ kind: "insufficient_margin", required: "10372.38", equity: "2429.11" })).toMatchObject({ text: "Insufficient margin. With the premium of this guaranteed stop held back, your account requires $10,372.38 of margin, and your equity is $2,429.11." });
     expect(await refusal({ kind: "guaranteed_stop_cap", scope: "market" })).toMatchObject({ tone: "error", text: expect.stringContaining("limit it sets on guaranteed stops in this market") });
     expect(await refusal({ kind: "guaranteed_stop_unavailable", reason: "the market offers no guaranteed stops" })).toMatchObject({ text: "This market does not offer guaranteed stops." });
   });
@@ -67,6 +68,12 @@ describe("an order naming a guaranteed stop", () => {
     const typed = orderTypedData(DOMAIN, order, { nonce: auth.nonce, expiresAt: auth.expires_at });
     expect(typed.primaryType).toBe("OrderWithGuaranteedStop");
     expect(await signerOf(typed, auth.signature)).toBe(store.sessionKey?.address.toLowerCase());
+  });
+
+  it("words a margin refusal of an order holding the premium back as including it", async () => {
+    const { store } = await setup([{ type: "order_rejected", account: ME, client_id: 1, reason: { kind: "insufficient_margin", required: "10372.38", equity: "2429.11" } }]);
+    expect(await placeOrder(store, { market: 1, side: "buy", qty: fixedFromInt(1), kind: { kind: "market", quoted: fixedFromInt(100_000), slippageBps: 25 }, reduceOnly: false, levels: STOP })).toBe(false);
+    expect(store.getSnapshot().notices.ticket?.text).toBe("Insufficient margin. This order requires $10,372.38 of margin, including the premium held back for its guaranteed stop, and your equity is $2,429.11.");
   });
 
   it("shows a refusal for a stop too close at the ticket, in plain words", async () => {

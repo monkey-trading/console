@@ -13,7 +13,7 @@ const KIND: Partial<Record<EngineEvent["type"], string>> = {
   fill: "Trade", close_out: "Close-out", deposited: "Deposit", withdrawal_approved: "Withdrawal", withdrawal_queued: "Withdrawal",
   withdrawal_queue_updated: "Withdrawal", withdrawal_rejected: "Withdrawal", order_rejected: "Order", order_cancelled: "Order",
   eligibility_attested: "Eligibility", eligibility_rejected: "Eligibility", financing: "Financing", bad_debt: "Close-out",
-  position_levels_set: "Position", position_level_triggered: "Position", position_levels_removed: "Position",
+  position_levels_set: "Position", position_level_triggered: "Position", position_levels_removed: "Position", guaranteed_stop_filled: "Position",
   notes_subscribed: "Senior notes", notes_redemption_queued: "Senior notes", notes_redeemed: "Senior notes", notes_rejected: "Senior notes",
 };
 

@@ -76,6 +76,13 @@ describe("the ticket's guaranteed stop", () => {
     expect(checkTicketLevels(ticket({ held: fixedFromInt(-1), heldLevels: held, fields: EMPTY_FIELDS }))?.guaranteeNote).toBeNull();
   });
 
+  it("says the premium on the larger position for an add that names only a take profit", () => {
+    const held = { takeProfit: null, stopLoss: q("99500"), trailBps: null, guaranteed: true };
+    expect(checkTicketLevels(ticket({ held: fixedFromInt(1), heldLevels: held, fields: { ...EMPTY_FIELDS, takeProfit: "101000" } }))?.guaranteeNote).toContain("$99.50");
+    // Trailing mode with no distance typed names no stop either.
+    expect(checkTicketLevels(ticket({ held: fixedFromInt(1), heldLevels: held, fields: { ...EMPTY_FIELDS, stopMode: "trail" } }))?.guaranteeNote).toContain("$99.50");
+  });
+
   it("holds a guaranteed stop's distance unchecked while the market's stress terms are not current", () => {
     const check = checkTicketLevels(ticket({ guarantee: { ...TERMS, multiplierBps: null }, fields: guaranteed("98000") }));
     expect(check).toMatchObject({ blocked: true, problems: { stop_loss: expect.stringContaining("cannot be checked at the moment") } });
@@ -130,6 +137,12 @@ describe("the position editor's guaranteed stop", () => {
       expect(checkEditorLevels(estimated({ guarantee: stressed, fields: guaranteed("97000") })).blocked).toBe(false);
       expect(checkEditorLevels(estimated({ fields: guaranteed("98500") })).problems.stop_loss).toContain("While this market is closed or has no price");
       expect(checkEditorLevels(estimated({ held: { ...HELD, guaranteed: false }, fields: guaranteed("98000") })).problems.stop_loss).toContain("While this market is closed or has no price");
+    });
+
+    it("gives the shut-market reason before the ordinary distance, which the console's estimate of the close would otherwise give", () => {
+      const check = checkEditorLevels(editor({ shut: true, fields: guaranteed("99800") }));
+      expect(check.problems.stop_loss).toContain("While this market is closed or has no price");
+      expect(check.problems.stop_loss).not.toContain("Set a stop loss of");
     });
 
     it("says nothing of a shut market for an open one whose close the console cannot yet estimate", () => {

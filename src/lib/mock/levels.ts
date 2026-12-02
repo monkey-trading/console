@@ -193,9 +193,9 @@ export function triggerLevels(state: MockState): EngineEvent[] {
   return everyAccount(state, (address, account, market) => checkAttachedLevels(state, address, account, market));
 }
 
-/** Fires the guaranteed stops a price reaches, before any working order fills, so that units a gap buys cannot inherit a guarantee already reached (V97). */
+/** Fires the guaranteed stop losses a price reaches, never a take profit, before any working order fills, so that units a gap buys cannot inherit a guarantee already reached (V97). */
 export function triggerGuaranteedStops(state: MockState): EngineEvent[] {
-  return everyAccount(state, (address, account, market) => (account.levels.get(market)?.guaranteed === true ? checkAttachedLevels(state, address, account, market) : []));
+  return everyAccount(state, (address, account, market) => (account.levels.get(market)?.guaranteed === true && reachedLevel(state, address, account, market) === "stop_loss" ? fireLevel(state, address, account, market, "stop_loss") : []));
 }
 
 function everyAccount(state: MockState, each: (address: string, account: AccountState, market: MarketId) => EngineEvent[]): EngineEvent[] {

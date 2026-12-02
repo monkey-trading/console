@@ -154,6 +154,8 @@ function checked(draft: Draft): LevelCheck {
     const level = levelOf(named, kind);
     if (level !== null && draft.entry !== null && draft.toUsdDown !== null && draft.size > 0n) estimates[kind] = resultAtLevel(draft.long, draft.entry, draft.size, level, draft.toUsdDown);
   }
+  // While the market cannot trade, the engine refuses a guarantee for that before it measures any distance.
+  if (draft.shut && guarantee.problem !== null) problems.stop_loss = guarantee.problem;
   const blocked = draft.general !== null || KINDS.some((kind) => problems[kind] !== null);
   return { problems, general: draft.general, estimates, estimatedOn: draft.estimatedOn, trailNote: trail.start === null ? (draft.atExecution && named.trailBps !== null && trail.problem === null ? TRAIL_RESTING_NOTE : null) : trailStartWords(formatMark(trail.start, draft.market.places)), guarantee: draft.guarantee !== null, guaranteeNote: guarantee.note, named, blocked, note: draft.note };
 }
@@ -216,8 +218,8 @@ export function checkTicketLevels(input: TicketLevelsInput): LevelCheck | null {
   const measured = movedLevels(named, added ? input.heldLevels : NO_LEVELS);
   // A position holding no levels in this market needs a working order slot for its first pair.
   const general = (noLevels(measured) ? null : input.unmeasured) ?? (none ? null : levelSlotProblem(input.limits, noLevels(input.heldLevels)));
-  // An add that names no stop keeps the position's guaranteed stop over the larger position, whose premium is said though the stop is not measured again.
-  const inherited = added && none && input.heldLevels.guaranteed ? input.heldLevels.stopLoss : null;
+  // An add that names no stop, with or without a take profit, keeps the position's guaranteed stop over the larger position, whose premium is said though the stop is not measured again.
+  const inherited = added && named.stopLoss === null && named.trailBps === null && input.heldLevels.guaranteed ? input.heldLevels.stopLoss : null;
   return checked({ ...base, positionQty: absFixed(left), inherited, long: left > 0n, measured, reference: input.closing, capped: input.capped, basis: "closing", general, note, size: minFixed(input.qty, absFixed(left)) });
 }
 

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MarketModel } from "./models";
-import { guaranteeTermsOf } from "./guarantee-terms";
+import { cannotTrade, guaranteeTermsOf } from "./guarantee-terms";
 import { fixedFromInt, parseFixed } from "./fixed";
 import { btcAt, quotedIn } from "./ticket-fixtures";
 
@@ -30,5 +30,20 @@ describe("guaranteeTermsOf", () => {
     expect(usd?.(parseFixed("0.000000001") ?? 0n)).toBe(2n);
     expect(guaranteeTermsOf(listed(await quotedIn("eur", 1, null, 3)), 97, LEVELS, 0)?.toUsdUp).toBeNull();
     expect(guaranteeTermsOf(listed(await btcAt(100_000)), 97, LEVELS, 0)?.toUsdUp?.(5n)).toBe(5n);
+  });
+});
+
+describe("cannotTrade", () => {
+  it("is true for a market that is shut or has no price, and for one whose exchange-rate market has none", async () => {
+    const btc = await btcAt(100_000);
+    expect(cannotTrade(btc, [btc])).toBe(false);
+    expect(cannotTrade({ ...btc, open: false }, [btc])).toBe(true);
+    expect(cannotTrade({ ...btc, mark: null, view: { ...btc.view, pricing: { priced: false } as never } }, [btc])).toBe(true);
+    const eur = await quotedIn("eur", 1, "1.08", 3);
+    const rate = await btcAt(1);
+    const fx = { ...rate, id: 3 };
+    expect(cannotTrade(eur, [eur, fx])).toBe(false);
+    expect(cannotTrade(eur, [eur])).toBe(true);
+    expect(cannotTrade(eur, [eur, { ...fx, mark: null, view: { ...fx.view, pricing: { priced: false } as never } }])).toBe(true);
   });
 });

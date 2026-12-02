@@ -59,6 +59,9 @@ function levelEvents(state: MockState, req: PositionLevelsRequest, account: Acco
     const refused = distanceRefusal(state, req.market, measured, long, reference);
     if (refused !== null) return reject(refused);
   }
+  // A first level needs a working order place free, which the engine checks before a guaranteed stop's caps and margin.
+  const slot = noLevels(held) && !noLevels(levels) ? slotRefusal(state, account) : null;
+  if (slot !== null) return reject(slot);
   if (moved.guaranteed && levels.stopLoss !== null) {
     // A move further away leaves the house's exposure where it was, so no cap is checked (`check_guaranteed_levels`).
     const outward = movedFurther(long, held, levels.stopLoss);
@@ -72,6 +75,5 @@ function levelEvents(state: MockState, req: PositionLevelsRequest, account: Acco
     // Only a premium that grows is checked against the margin, as the engine does.
     if (premium > heldPremium && equity < required) return reject({ kind: "insufficient_margin", required: fixedToWire(required), equity: fixedToWire(equity) });
   }
-  const slot = noLevels(held) && !noLevels(levels) ? slotRefusal(state, account) : null;
-  return slot !== null ? reject(slot) : [writeLevels(state, account, req.account, req.market, levels)];
+  return [writeLevels(state, account, req.account, req.market, levels)];
 }
