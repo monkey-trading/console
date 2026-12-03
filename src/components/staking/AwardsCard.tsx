@@ -9,7 +9,7 @@
 import { useMemo } from "react";
 
 import { awardsModel, type AwardRow } from "@/lib/staking/awards";
-import { AWARDS_UNAVAILABLE, AWARDS_UNREADABLE, NO_AWARDS, SEVERITY_LABEL, awardsNote, usdcText } from "@/lib/staking/award-words";
+import { AWARDS_UNAVAILABLE, AWARDS_UNREADABLE, LAUNCH_NOTE, NO_AWARDS, SEVERITY_LABEL, awardsNote, usdcText } from "@/lib/staking/award-words";
 import { awardsFeed } from "@/lib/store/awards-feed";
 import { feedProblem } from "@/lib/store/house-feed-text";
 import { formatStampWithYear } from "@/lib/time";
@@ -28,7 +28,7 @@ const LINE = "text-data text-fg-2";
 /** One table of awards: those still owed with what is left, or those paid in full with when each was approved. */
 function AwardTable({ caption, rows, owed, labelOf }: { caption: string; rows: AwardRow[]; owed: boolean; labelOf: (address: string) => string }) {
   return (
-    <div className="overflow-x-auto">
+    <div role="region" aria-label={caption} tabIndex={0} className="overflow-x-auto outline-none focus-visible:outline-2 focus-visible:outline-glow">
       <table className="w-full text-data tabular-nums">
         <caption className="pb-1 text-left text-caption text-fg-2">{caption}</caption>
         <thead>
@@ -80,6 +80,9 @@ export function AwardsCard({ labelOf }: { labelOf: (address: string) => string }
   const problem = feedProblem(feed, "the bug bounty awards");
   return (
     <Card id={TITLE_ID} title="Bug bounty awards">
+      {/* Every state holds the explanation's place and a common height, so the cards below do not move when the answer lands. */}
+      <div className="min-h-32 space-y-2">
+      {model === null && <p aria-hidden="true" className="invisible text-caption leading-relaxed">{LAUNCH_NOTE}</p>}
       {feed.data === null && feed.status === "unavailable" && <p className={LINE}>{AWARDS_UNAVAILABLE}</p>}
       {feed.data === null && feed.status !== "unavailable" && feed.status !== "failed" && <p className={LINE}>Loading the bug bounty awards…</p>}
       {feed.data !== null && model === null && <p className={LINE}>{AWARDS_UNREADABLE}</p>}
@@ -98,6 +101,7 @@ export function AwardsCard({ labelOf }: { labelOf: (address: string) => string }
         </>
       )}
       {problem !== null && <p className="text-label text-fg-3">{problem}</p>}
+      </div>
     </Card>
   );
 }

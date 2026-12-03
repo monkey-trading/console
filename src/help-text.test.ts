@@ -15,6 +15,7 @@ import { overLimit, type HelpKind } from "@/lib/copy-length";
 import { describeSchedule } from "@/lib/fee-words";
 import { LAUNCH_CURVE } from "@/lib/holding-fee";
 import { describeDetails } from "@/lib/pnl-words";
+import { awardsNote } from "@/lib/staking/award-words";
 import { formatStamp } from "@/lib/time";
 import { guaranteePremiumWords } from "@/lib/guaranteed-words";
 
@@ -37,6 +38,7 @@ const DYNAMIC: Record<string, (() => string[]) | null> = {
   "src/components/PositionsView.tsx: describeSchedule(feeTerms)": () => [describeSchedule({ profitFeeBps: 1_000, profitFeeCurve: LAUNCH_CURVE }), describeSchedule({ profitFeeBps: 1_000, profitFeeCurve: [] })],
   "src/components/house/Stats.tsx: formatStamp(scan.volumeSinceMs)": () => [formatStamp(Date.UTC(2026, 10, 19, 8))],
   "src/components/market/MarketFigures.tsx: formatStamp(volumeSinceMs)": () => [formatStamp(Date.UTC(2026, 10, 19, 8))],
+  "src/lib/staking/award-words.ts: awardsNote({ capBps: 500, capMax: 50_000_000_000n })": () => [awardsNote({ capBps: 500, capMax: 50_000_000_000n }), awardsNote({ capBps: 2_000, capMax: 250_000_000_000n })],
   "src/components/DashboardPage.tsx: overviewProblem(overview, \"the reserve\")": null,
   "src/components/house/Charts.tsx: feedProblem(monkey, \"the reserve\")": null,
   "src/components/SignGate.tsx: signBlock(attestation, stream, wallet?.readOnly === true)": null,

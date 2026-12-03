@@ -31,17 +31,20 @@ function percent(bps: number): string {
 }
 
 /** How awards are paid and the cap on each staking period's payment, in at most two sentences. */
-export function awardsNote(model: AwardsModel): string {
+export function awardsNote(model: Pick<AwardsModel, "capBps" | "capMax">): string {
   return `Approved bug bounty awards are paid from each staking period's surplus before stakers receive their share. Each staking period pays at most ${percent(model.capBps)} of its surplus, and no more than ${usdcText(model.capMax)}, towards awards.`;
 }
 
-/** The activity line of an award approved for the account. */
+/** The explanation at the launch cap, which holds the explanation's place while the first answer is read. */
+export const LAUNCH_NOTE = awardsNote({ capBps: 500, capMax: 50_000_000_000n });
+
+/** The activity sentence of an award approved for the account. */
 export function describeAwardApproved(event: AwardApproved): string {
-  return `Bug bounty award approved: ${usdcText(event.amount)} for advisory ${event.advisory} (${SEVERITY_LABEL[event.severity] ?? event.severity} severity)`;
+  return `A bug bounty award of ${usdcText(event.amount)} was approved for advisory ${event.advisory}, graded ${(SEVERITY_LABEL[event.severity] ?? event.severity).toLowerCase()} severity.`;
 }
 
-/** The activity line of a payment of an award to the account, which adds it to the USDC distribution the account claims. */
+/** The activity sentence of a payment of an award to the account, which adds it to the USDC distribution the account claims. */
 export function describeAwardPaid(event: AwardPaid): string {
-  const owed = event.owed === "0" ? "" : `, with ${usdcText(event.owed)} still to be paid`;
-  return `Bug bounty award paid: ${usdcText(event.amount)} added to your USDC distribution in staking period ${event.epoch}${owed}`;
+  const owed = event.owed === "0" ? "The award has now been paid in full." : `A further ${usdcText(event.owed)} of the award is still to be paid.`;
+  return `A bug bounty award payment of ${usdcText(event.amount)} was added to your USDC distribution in staking period ${event.epoch}. ${owed}`;
 }

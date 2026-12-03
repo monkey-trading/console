@@ -42,6 +42,14 @@ describe("awardsModel", () => {
     expect(awardsModel(view([award(1, 0n, { amount: "1.5" })], []))).toBeNull();
     expect(awardsModel(view([award(1, 0n, { severity: "severe" as AwardWire["severity"] })], []))).toBeNull();
     expect(awardsModel(view([award(1, 0n, { recipient: "0x01" })], []))).toBeNull();
+    expect(awardsModel(view([award(1, 0n, { advisory: 7 as unknown as string })], []))).toBeNull();
+    expect(awardsModel(view([award(1.5, 0n)], []))).toBeNull();
+    expect(awardsModel(view([award(1, 0n, { approved_at: Number.MAX_SAFE_INTEGER + 2 })], []))).toBeNull();
+  });
+
+  it("shows nothing of an answer whose lists are missing", () => {
+    expect(awardsModel({ ...view([], []), queue: undefined as unknown as AwardWire[] })).toBeNull();
+    expect(awardsModel({ ...view([], []), paid: null as unknown as AwardWire[] })).toBeNull();
   });
 
   it("shows nothing of a queued award owed nothing, or a paid one still owed something", () => {
@@ -51,6 +59,7 @@ describe("awardsModel", () => {
 
   it("shows nothing of a malformed cap or total", () => {
     expect(awardsModel({ ...view([], []), cap: { excess_bps: 500, max: "-1" } })).toBeNull();
+    expect(awardsModel({ ...view([], []), cap: { excess_bps: 2.5, max: "50000000000" } })).toBeNull();
     expect(awardsModel(view([], [], "x"))).toBeNull();
   });
 });
@@ -74,15 +83,15 @@ describe("the award events in the account's activity", () => {
 
   it("describes an approval with its amount, advisory and severity", () => {
     const event = { type: "award_approved" as const, award: 1, proposal: 901, account: RECIPIENT, severity: "critical" as const, advisory: "GHSA-aaaa-bbbb-0001", amount: "250000000000" };
-    expect(describeAwardApproved(event)).toBe("Bug bounty award approved: 250,000 USDC for advisory GHSA-aaaa-bbbb-0001 (Critical severity)");
+    expect(describeAwardApproved(event)).toBe("A bug bounty award of 250,000 USDC was approved for advisory GHSA-aaaa-bbbb-0001, graded critical severity.");
     expect(describeEvent(event, symbolOf)).toBe(describeAwardApproved(event));
   });
 
   it("describes a partial payment with what is still owed, and a final one without", () => {
     const partial = { type: "award_paid" as const, award: 1, account: RECIPIENT, epoch: 7, amount: "12500000000", owed: "37500000000" };
-    expect(describeAwardPaid(partial)).toBe("Bug bounty award paid: 12,500 USDC added to your USDC distribution in staking period 7, with 37,500 USDC still to be paid");
+    expect(describeAwardPaid(partial)).toBe("A bug bounty award payment of 12,500 USDC was added to your USDC distribution in staking period 7. A further 37,500 USDC of the award is still to be paid.");
     const last = { ...partial, epoch: 8, amount: "37500000000", owed: "0" };
-    expect(describeAwardPaid(last)).toBe("Bug bounty award paid: 37,500 USDC added to your USDC distribution in staking period 8");
+    expect(describeAwardPaid(last)).toBe("A bug bounty award payment of 37,500 USDC was added to your USDC distribution in staking period 8. The award has now been paid in full.");
     expect(describeEvent(last, symbolOf)).toBe(describeAwardPaid(last));
   });
 });
