@@ -219,6 +219,17 @@ describe("the exit of a sub-account", () => {
       expect(subExitView(fresh.store.getSnapshot().exit).map((entry) => entry.account)).toEqual([OTHER, SUB]);
     });
 
+    it("keeps a derived account with a saved proof visible when the vault's record of it cannot be read", async () => {
+      const { fresh } = await reload([{ index: 1, account: SUB }]);
+      sub.claimsError = new Error("the vault could not be read");
+      fresh.exit.vault = factsAt(100, { chainNow: OPEN, exitStartedAt: DUE });
+      await fresh.store.exit.refresh();
+      await fresh.store.subExits.readFresh();
+      const entry = subExitView(fresh.store.getSnapshot().exit)[0];
+      expect(entry?.account).toBe(SUB);
+      expect(entry?.lines.join(" ")).toContain("the vault could not be read");
+    });
+
     it("says it cannot find sub-accounts when the build names no factory", async () => {
       const { fresh } = await reload(null);
       expect(fresh.store.getSnapshot().exit.subUnfound).toBe(true);

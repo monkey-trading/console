@@ -21,6 +21,13 @@ const BLOCK_TIMESTAMP: Hex = "0x4260005260206000f3";
 /** A work bound on one scan of the deposits past the exit's cursor. The vault refuses deposits once checkpoints are stale, so the span is what came in before that. */
 const DEPOSIT_SCAN = 1_024;
 
+/** The span of deposits from the exit's cursor on, fixed once the exit has started, as the vault takes no deposit after it, and each deposit's payer and amount read so far. */
+export interface DepositScan {
+  span: { cursor: number; end: number; complete: boolean } | null;
+  records: Map<number, { payer: string; amount: bigint }>;
+}
+export const newDepositScan = (): DepositScan => ({ span: null, records: new Map() });
+
 type SendVault = (data: Hex, action: string, progress: Progress) => Promise<string>;
 
 export class ProviderExit implements ExitWallet {
@@ -29,12 +36,8 @@ export class ProviderExit implements ExitWallet {
   private schedule: { exitPeriod: number; claimWindow: number } | null = null;
   /** The approvals a finalized block shows paid, which no reorganisation can undo, so they are not asked about again. */
   private readonly finallyPaid = new Set<number>();
-  /** The span of deposits from the exit's cursor on, fixed once the exit has started, as the vault takes no deposit after it. */
-  private span: { cursor: number; end: number; complete: boolean } | null = null;
-  /** Each deposit's payer and amount read so far. */
-  private readonly depositRecords = new Map<number, { payer: string; amount: bigint }>();
-
-  constructor(private readonly address: Address, private readonly chain: WalletChain, private readonly provider: Eip1193Provider, private readonly sendVault: SendVault) {}
+  /** The vault-wide scan of deposits every account's exit reads the same, kept so an owner's accounts share one. */
+  constructor(private readonly address: Address, private readonly chain: WalletChain, private readonly provider: Eip1193Provider, private readonly sendVault: SendVault, readonly scan: DepositScan = newDepositScan()) {}
 
   /** A background read: the wallet is not asked to switch chains, and the read is refused on another one. */
   private async onChain(): Promise<void> {
@@ -189,11 +192,11 @@ export class ProviderExit implements ExitWallet {
 
   /** Deposit `id`'s payer and amount on the vault. Only an exit's reads ask, and it takes no deposit after it starts, so one read of each serves. */
   private async depositRecord(id: number): Promise<{ payer: string; amount: bigint }> {
-    let record = this.depositRecords.get(id);
+    let record = this.scan.records.get(id);
     if (record === undefined) {
       const [payer, amount] = decodeAbiParameters([{ type: "address" }, { type: "uint96" }], await this.call(this.chain.vault, encodeFunctionData({ abi: EXIT_VAULT, functionName: "depositRecords", args: [BigInt(id)] })));
       record = { payer: payer.toLowerCase(), amount };
-      this.depositRecords.set(id, record);
+      this.scan.records.set(id, record);
     }
     return record;
   }
@@ -208,12 +211,12 @@ export class ProviderExit implements ExitWallet {
   /** The account's deposits the exit root does not hold, which `refundDeposit` takes by id alone: from the exit's cursor on, and the gaps below it that `proof` names. */
   private async scanUnheld(proof: ExitProof | null): Promise<{ deposits: { id: number; amount: bigint }[]; complete: boolean }> {
     const { vault } = this.chain;
-    if (this.span === null) {
+    if (this.scan.span === null) {
       const cursor = Number(await this.uint(vault, encodeFunctionData({ abi: EXIT_VAULT, functionName: "exitDepositCursor" })));
       const count = Number(await this.uint(vault, encodeFunctionData({ abi: EXIT_VAULT, functionName: "depositCount" })));
-      this.span = { cursor, end: Math.min(count, cursor + DEPOSIT_SCAN), complete: count <= cursor + DEPOSIT_SCAN };
+      this.scan.span = { cursor, end: Math.min(count, cursor + DEPOSIT_SCAN), complete: count <= cursor + DEPOSIT_SCAN };
     }
-    const { cursor, end, complete } = this.span;
+    const { cursor, end, complete } = this.scan.span;
     const ids = [...(proof?.terms.terms.gaps ?? []).filter((id) => id < cursor), ...Array.from({ length: Math.max(end - cursor, 0) }, (_, index) => cursor + index)];
     const deposits: { id: number; amount: bigint }[] = [];
     for (const id of ids) {

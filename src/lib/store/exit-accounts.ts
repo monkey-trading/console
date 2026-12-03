@@ -181,7 +181,7 @@ export class SubAccountExits {
       return kept;
     } catch (error) {
       this.asked.delete(row.account); // a read that failed is made again
-      row.problem = errorText(error);
+      if (row.listed) row.problem = errorText(error); // a derived address the node cannot answer for says nothing
       return null;
     }
   }

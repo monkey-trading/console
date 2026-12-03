@@ -37,8 +37,7 @@ function entryOf(row: SubExitRow, phase: ReturnType<typeof exitPhase> | null): S
     entry.actions.push({ kind: "sweep", label: "Move to your wallet" });
   }
   if (row.listed && record === null && registered === 0n && balance === 0n && phase !== null && phase !== "none") entry.lines.push("No proof of funds is saved for this sub-account.");
-  // A derived address that holds nothing says nothing, though the node's answer for it failed.
-  if (row.problem !== null && (row.listed || entry.lines.length > 0)) entry.lines.push(row.problem);
+  if (row.problem !== null) entry.lines.push(row.problem);
   return entry.lines.length === 0 ? null : entry;
 }
 
