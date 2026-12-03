@@ -80,6 +80,17 @@ describe("the live client's dashboard reads", () => {
     await expect(live.stats.distributions("0x00b2")).rejects.toBeInstanceOf(EngineError);
   });
 
+  it("reads an account's financing at a command, a command whose charges the server does not hold as none, and any other refusal as an error", async () => {
+    const { live, reply } = client();
+    const view = { seq: 42, rollovers: [{ event: "42:7", at: 1_000, root: `0x${"ab".repeat(32)}`, proof: null }] };
+    reply("/v1/accounts/0x00a1/financing/42", 200, view);
+    reply("/v1/accounts/0x00a1/financing/43", 404, { error: "not found" });
+    reply("/v1/accounts/0x00a1/financing/44", 503, { error: "busy" });
+    await expect(live.stats.financing("0x00a1", 42)).resolves.toEqual(view);
+    await expect(live.stats.financing("0x00a1", 43)).resolves.toBeNull();
+    await expect(live.stats.financing("0x00a1", 44)).rejects.toBeInstanceOf(EngineError);
+  });
+
   it("asks for the operator list and the closed epochs, older pages by the epoch before which they end", async () => {
     const { node, live, reply } = client();
     reply("/v1/operators", 200, { block: { number: 7, hash: "0x", time_ms: 1 }, candidates: [] });

@@ -14,12 +14,14 @@ function stateWith(seq: number): MockState {
 }
 
 describe("financingView", () => {
-  it("builds the rollover's root as the engine does, and a proof of each account that verifies against it", () => {
-    const view = financingView(stateWith(9), vectors.accounts[1]?.account ?? "", 9);
-    const rollover = view?.rollovers[0];
-    expect(rollover?.root).toBe(vectors.root);
-    const proof = rollover?.proof ? readProof(rollover.proof) : null;
-    expect(proof !== null && rollover !== undefined && verifyProof(proof, rollover.root)).toBe(true);
+  it("builds the rollover's root as the engine does, and a proof of each account, first, middle and odd last, that verifies against it", () => {
+    for (const [index, vector] of vectors.accounts.entries()) {
+      const rollover = financingView(stateWith(9), vector.account, 9)?.rollovers[0];
+      expect(rollover?.root).toBe(vectors.root);
+      expect(rollover?.proof).toMatchObject({ account: vector.account, charges: vector.charges, index, count: 3 });
+      const proof = rollover?.proof ? readProof(rollover.proof) : null;
+      expect(proof !== null && rollover !== undefined && verifyProof(proof, rollover.root)).toBe(true);
+    }
   });
 
   it("holds no proof for an account the rollover did not charge, and nothing for a command it does not hold", () => {
