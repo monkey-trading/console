@@ -76,6 +76,22 @@ export const TYPES = {
     { name: "legs", type: "OcoLeg[2]" },
   ],
   OcoLeg: OCO_LEG_FIELDS,
+  // From V101: a multi-leg order signs its legs in list order, each market with its side, size and the price the client was shown.
+  MultiOrderRequest: [
+    { name: "account", type: "address" },
+    { name: "nonce", type: "uint64" },
+    { name: "expiresAt", type: "int64" },
+    { name: "legs", type: "MultiLeg[]" },
+    { name: "reduceOnly", type: "bool" },
+    { name: "hasMaxSlippage", type: "bool" },
+    { name: "maxSlippageBps", type: "int64" },
+  ],
+  MultiLeg: [
+    { name: "market", type: "uint32" },
+    { name: "side", type: "string" },
+    { name: "qty", type: "int128" },
+    { name: "quoted", type: "int128" },
+  ],
   CancelRequest: [
     { name: "account", type: "address" },
     { name: "nonce", type: "uint64" },
@@ -147,5 +163,5 @@ export const TYPES = {
   ],
 } as const;
 
-/** A request's primary type; `CloseEntry` and `OcoLeg` are only ever nested in `CloseAllRequest` and `OcoRequest`. */
-export type RequestType = Exclude<keyof typeof TYPES, "CloseEntry" | "OcoLeg">;
+/** A request's primary type; `CloseEntry`, `OcoLeg` and `MultiLeg` are only ever nested in `CloseAllRequest`, `OcoRequest` and `MultiOrderRequest`. */
+export type RequestType = Exclude<keyof typeof TYPES, "CloseEntry" | "OcoLeg" | "MultiLeg">;

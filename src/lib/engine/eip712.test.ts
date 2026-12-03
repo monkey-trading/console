@@ -3,7 +3,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 
 import vectors from "./eip712-vectors.json";
-import { cancelAllTypedData, cancelTypedData, closeAllTypedData, eligibilityTypedData, ocoTypedData, orderTypedData, positionLevelsTypedData, redeemNotesTypedData, registerSessionKeyTypedData, requestDomain, reissueTypedData, revokeSessionKeyTypedData, subscribeNotesTypedData, withdrawalTypedData, type TypedRequest } from "./eip712";
+import { multiTypedData, cancelAllTypedData, cancelTypedData, closeAllTypedData, eligibilityTypedData, ocoTypedData, orderTypedData, positionLevelsTypedData, redeemNotesTypedData, registerSessionKeyTypedData, requestDomain, reissueTypedData, revokeSessionKeyTypedData, subscribeNotesTypedData, withdrawalTypedData, type TypedRequest } from "./eip712";
+import type { MultiOrderRequest } from "./multi-types";
 import type { CloseAllRequest, EligibilityClass, OcoRequest, OrderRequest, PositionLevelsRequest } from "./types";
 import { openSubAccountTypedData, transferTypedData } from "./eip712-sub-accounts";
 
@@ -36,6 +37,7 @@ function fromVector(request: (typeof vectors.requests)[number]): TypedRequest {
     case "revoke_session_key": return revokeSessionKeyTypedData(domain, String(body.account), String(body.session_key), terms);
     case "notes_subscription": return subscribeNotesTypedData(domain, String(body.account), String(body.amount), terms);
     case "notes_redemption": return redeemNotesTypedData(domain, String(body.account), String(body.amount), body.whole === true, terms);
+    case "multi_order": return multiTypedData(domain, body as unknown as MultiOrderRequest, terms);
     case "oco": return ocoTypedData(domain, body as unknown as OcoRequest, terms);
     case "position_levels": return positionLevelsTypedData(domain, body as unknown as PositionLevelsRequest, terms);
     case "open_sub_account": return openSubAccountTypedData(domain, String(body.account), Number(body.index), terms);

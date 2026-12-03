@@ -18,6 +18,7 @@ import { accountViewOf } from "./account-view";
 import { mockHex } from "./hex";
 import { cancelAll, closeAll } from "./batch";
 import { placeOco } from "./oco";
+import { placeMulti, previewMulti, type MultiOrderRequest, type MultiPreviewRequest, type MultiPreviewWire } from "./multi";
 import { setPositionLevels } from "./level-request";
 import { previewOrder } from "./preview";
 import { attestEligibility, cancelOrder, checkAccess, placeOrder } from "./orders";
@@ -215,19 +216,12 @@ export class MockEngineClient implements EngineClient {
 
   async exitProof(address: Address): Promise<unknown> { return this.vaultExit.proof(address); }
 
-  async attestEligibility(request: EligibilityRequest): Promise<ActionResult> {
-    return attestEligibility(this.state, request);
-  }
-
-  async placeOrder(request: OrderRequest): Promise<ActionResult> {
-    return placeOrder(this.state, request);
-  }
-
+  async attestEligibility(request: EligibilityRequest): Promise<ActionResult> { return attestEligibility(this.state, request); }
+  async placeOrder(request: OrderRequest): Promise<ActionResult> { return placeOrder(this.state, request); }
   async placeOco(request: OcoRequest): Promise<ActionResult> { return placeOco(this.state, request); }
-  async cancelOrder(request: CancelRequest): Promise<ActionResult> {
-    return cancelOrder(this.state, request);
-  }
-
+  async placeMulti(request: MultiOrderRequest): Promise<ActionResult> { return placeMulti(this.state, request); }
+  previewMulti(request: MultiPreviewRequest): Promise<MultiPreviewWire> { return previewMulti(this.state, request); }
+  async cancelOrder(request: CancelRequest): Promise<ActionResult> { return cancelOrder(this.state, request); }
   async cancelAll(request: CancelAllRequest): Promise<ActionResult> { return cancelAll(this.state, request); }
   async closeAll(request: CloseAllRequest): Promise<ActionResult> { return closeAll(this.state, request); }
   async setPositionLevels(request: PositionLevelsRequest): Promise<ActionResult> { return setPositionLevels(this.state, request); }

@@ -10,6 +10,7 @@
 
 import { fixedFromWire } from "../fixed";
 import { TYPES, type RequestType } from "./eip712-types";
+import type { MultiOrderRequest } from "./multi-types";
 import type { Address, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityClass, OcoRequest, OrderRequest, PositionLevelsRequest } from "./types";
 
 export const DOMAIN_NAME = "monkeytrading";
@@ -36,11 +37,14 @@ export interface TypedRequest {
   domain: RequestDomain;
   types: { readonly [name: string]: readonly { readonly name: string; readonly type: string }[] };
   primaryType: RequestType;
-  message: Record<string, string | number | bigint | boolean | readonly { market: number; quoted: bigint }[] | readonly TypedOcoLeg[]>;
+  message: Record<string, string | number | bigint | boolean | readonly { market: number; quoted: bigint }[] | readonly TypedOcoLeg[] | readonly TypedMultiLeg[]>;
 }
 
 /** One leg of a pair as it is signed. */
 export interface TypedOcoLeg { clientId: bigint; market: number; side: string; qty: bigint; kind: string; price: bigint; reduceOnly: boolean }
+
+/** One leg of a multi-leg order as it is signed. */
+export interface TypedMultiLeg { market: number; side: string; qty: bigint; quoted: bigint }
 
 /** A signature's nonce and expiry. */
 export interface Terms {
@@ -66,7 +70,7 @@ export function hexAddress(value: string): `0x${string}` {
 
 export function typed(domain: RequestDomain, primaryType: RequestType, message: TypedRequest["message"]): TypedRequest {
   // A struct that nests another lists it beside the primary type, as the engine's fixtures do.
-  const types: TypedRequest["types"] = primaryType === "CloseAllRequest" ? { [primaryType]: TYPES[primaryType], CloseEntry: TYPES.CloseEntry } : primaryType === "OcoRequest" ? { [primaryType]: TYPES[primaryType], OcoLeg: TYPES.OcoLeg } : { [primaryType]: TYPES[primaryType] };
+  const types: TypedRequest["types"] = primaryType === "CloseAllRequest" ? { [primaryType]: TYPES[primaryType], CloseEntry: TYPES.CloseEntry } : primaryType === "OcoRequest" ? { [primaryType]: TYPES[primaryType], OcoLeg: TYPES.OcoLeg } : primaryType === "MultiOrderRequest" ? { [primaryType]: TYPES[primaryType], MultiLeg: TYPES.MultiLeg } : { [primaryType]: TYPES[primaryType] };
   return { domain, types, primaryType, message };
 }
 
@@ -113,6 +117,16 @@ export function ocoTypedData(domain: RequestDomain, pair: Omit<OcoRequest, "auth
     clientId: BigInt(client_id), market, side, qty: fixedFromWire(qty), kind: kind.kind, price: fixedFromWire(kind.price), reduceOnly: reduce_only ?? false,
   });
   return typed(domain, "OcoRequest", { account: hexAddress(pair.account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt), legs: [leg(pair.legs[0]), leg(pair.legs[1])] });
+}
+
+/** `multi_order_hash`'s struct: the legs are signed in list order with each `quoted` as its raw `Fixed`; an omitted bound signs `hasMaxSlippage` false and 0. */
+export function multiTypedData(domain: RequestDomain, order: Omit<MultiOrderRequest, "auth">, terms: Terms): TypedRequest {
+  const bound = order.max_slippage_bps;
+  return typed(domain, "MultiOrderRequest", {
+    account: hexAddress(order.account), nonce: BigInt(terms.nonce), expiresAt: BigInt(terms.expiresAt),
+    legs: order.legs.map((leg): TypedMultiLeg => ({ market: leg.market, side: leg.side, qty: fixedFromWire(leg.qty), quoted: fixedFromWire(leg.quoted) })),
+    reduceOnly: order.reduce_only ?? false, hasMaxSlippage: bound !== undefined, maxSlippageBps: BigInt(bound ?? 0),
+  });
 }
 
 /** `cancel_hash`'s struct. */

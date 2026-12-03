@@ -16,6 +16,7 @@ import type { OrderPreviewRequest, OrderPreviewWire } from "./portfolio-types";
 import type { ServerRead } from "./status-types";
 import type { SignerFloor } from "./signer-naming";
 import type { StatsReads } from "./stats-types";
+import type { MultiOrderRequest, MultiPreviewRequest, MultiPreviewWire } from "./multi-types";
 import type { AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OcoRequest, OrderRequest, PayoutsPage, PositionLevelsRequest, PriceRules, Reject, SessionKeyRequest, SessionKeyRevocationRequest, SignedWithdrawal, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketId, MarketQuote, MarketView } from "./types";
 import type { MarkPage, MarkResolution } from "./mark-types";
 
@@ -183,6 +184,13 @@ export interface EngineClient {
    * A node that predates the route answers 404.
    */
   placeOco(request: OcoRequest): Promise<ActionResult>;
+  /**
+   * Places two to ten market orders in distinct markets on one signature and one nonce, all filled or none (from V101): `multi_order_accepted`
+   * then one `fill` a leg, or a lone `multi_order_rejected` naming the leg it concerns. A node that predates the route answers 404.
+   */
+  placeMulti(request: MultiOrderRequest): Promise<ActionResult>;
+  /** From V101, what a multi-leg order would do now: each leg's price, the account's equity and requirements after all of them, and why it would be refused. A node that predates the route answers 404. */
+  previewMulti(request: MultiPreviewRequest): Promise<MultiPreviewWire>;
   /**
    * Cancels every resting order of the account on one signature and one nonce (from V44): one
    * `order_cancelled` apiece, none when nothing rests, or a lone `order_rejected` (`client_id` 0)

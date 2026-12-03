@@ -5,7 +5,7 @@ import type { LevelKind } from "../engine/level-types";
 /** Where a message shows: beside the control the trader used, or in the one place its subject has on the page. */
 export const NOTICE_SURFACES = [
   "ticket", "orders", "positions", "levels", "accountRead", "account", "deposit", "withdraw", "faucet", "setup", "payouts", "payoutReads", "payoutVault",
-  "emissions", "distribution", "stake", "operator", "governance", "settings", "wallet", "node", "feed", "chart", "exit", "notesSubscribe", "notesRedeem", "accounts", "transfer",
+  "emissions", "distribution", "stake", "operator", "governance", "settings", "wallet", "node", "feed", "chart", "exit", "notesSubscribe", "notesRedeem", "accounts", "transfer", "basket",
 ] as const;
 export type NoticeSurface = (typeof NOTICE_SURFACES)[number];
 

@@ -6,6 +6,7 @@ import type { DeploymentReads, VaultFacts } from "./registry";
 import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type SignatureChecks, type Unsubscribe } from "./client";
 import type { EntitlementProof } from "./emissions";
 import { setParamsOf, type QueueTotals } from "../house";
+import type { MultiOrderRequest, MultiPreviewRequest, MultiPreviewWire } from "./multi-types";
 import { HouseFold, readHouseState, readProtocolVersion, type HouseState } from "./house-state";
 import { QueueTotalsWalk } from "./live-queue";
 import { historyPageOf, historyPath, readEmissionSchedule } from "./live-ledger";
@@ -211,7 +212,8 @@ export class LiveEngineClient implements EngineClient {
   placeOrder(request: OrderRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders", request); }
 
   placeOco(request: OcoRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders/oco", request); }
-
+  placeMulti(request: MultiOrderRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders/multi", request); }
+  async previewMulti(r: MultiPreviewRequest): Promise<MultiPreviewWire> { return (await this.transport.get(`/v1/accounts/${r.account}/preview/multi?${new URLSearchParams({ legs: r.legs.map((l) => `${l.market}:${l.side}:${l.qty}`).join(","), reduce_only: String(r.reduceOnly) })}`)) as MultiPreviewWire; }
   cancelOrder(request: CancelRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders/cancel", request); }
 
   cancelAll(request: CancelAllRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders/cancel-all", request); }
