@@ -31,6 +31,8 @@ export interface WaitingView {
   loaded: boolean;
   /** Whether the last load or reading of the routes failed in part or whole, so the rows may be out of date. */
   stale: boolean;
+  /** Whether a load is owed, after a read that failed in part or whole: only a load that succeeds in full settles it. */
+  reload: boolean;
   /** Whether the list has shown a deposit since the page opened, so its emptying is announced. */
   hadRows: boolean;
   /** Whether older deposits were left unchecked: more screening events than a load reads, or more deposits than it checks. */
@@ -40,7 +42,10 @@ export interface WaitingView {
 }
 
 /** What the list shows before anything was read. */
-export const EMPTY_VIEW: WaitingView = { rows: [], loaded: false, stale: false, hadRows: false, truncated: false, retainedFromMs: null };
+export const EMPTY_VIEW: WaitingView = { rows: [], loaded: false, stale: false, reload: false, hadRows: false, truncated: false, retainedFromMs: null };
+
+/** The list after a read that failed outright: what it showed, said to be possibly out of date, with a load owed. */
+export const failedRead = (view: WaitingView): WaitingView => ({ ...view, stale: true, reload: true });
 
 type ScreeningKind = "deposit_pending" | "deposit_held";
 
@@ -121,6 +126,7 @@ export async function loadWaiting(reads: WaitingReads, account: string, before: 
     rows: rows.sort(newestFirst),
     loaded: true,
     stale,
+    reload: stale,
     hadRows: before.hadRows || rows.length > 0,
     truncated: pending.more || held.more || candidates.length > CHECKS,
     retainedFromMs: bounds.length === 0 ? null : Math.max(...bounds),
@@ -128,13 +134,13 @@ export async function loadWaiting(reads: WaitingReads, account: string, before: 
 }
 
 /**
- * The list after a credit to the account: each row read again from its routes, or, while no load has succeeded, the list
- * loaded afresh, since reading the rows known cannot find those a failed load did not.
+ * The list after a credit to the account: each row read again from its routes, or, while a load is owed or none has
+ * succeeded, the list loaded afresh, since reading the rows known cannot find those a failed load did not.
  */
 export async function afterCredit(reads: WaitingReads, account: string, view: WaitingView): Promise<WaitingView> {
-  if (!view.loaded) return loadWaiting(reads, account, view);
+  if (!view.loaded || view.reload) return loadWaiting(reads, account, view);
   const { rows, stale } = await checkAll(reads, view.rows);
-  return { ...view, rows, stale };
+  return { ...view, rows, stale, reload: stale };
 }
 
 /** Whether `event` sets a row of `account`'s list: a deposit to it waiting or held. */

@@ -4,7 +4,7 @@ import type { AccessReject } from "./engine/access-types";
 import type { EngineEvent } from "./engine/event-types";
 import type { HistoryEvent, HistoryPage } from "./engine/types";
 import type { WaitingDeposit } from "./deposit-wait";
-import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, afterCredit, concernsWaiting, coverageNote, creditsAccount, feedReturned, loadWaiting, waitingStatus, withEvents, type WaitingReads, type WaitingView } from "./deposit-wait-reads";
+import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, afterCredit, concernsWaiting, coverageNote, creditsAccount, failedRead, feedReturned, loadWaiting, waitingStatus, withEvents, type WaitingReads, type WaitingView } from "./deposit-wait-reads";
 
 const ACCOUNT = "0x00000000000000000000000000000000000000a1";
 const OTHER = "0x00000000000000000000000000000000000000b2";
@@ -80,7 +80,7 @@ describe("loadWaiting", () => {
 
   it("keeps what the newest event says of a deposit whose route fails, and says the list may be out of date", async () => {
     const events = [screened("deposit_held", "0xb:0", "payer_missing", 9), screened("deposit_pending", "0xb:0", "payer_unknown", 3)];
-    expect(await loadWaiting(reads(events, { "0xb:0": "fail" }), ACCOUNT, EMPTY_VIEW)).toMatchObject({ rows: [row("0xb:0", 9, { held: true, reason: "payer_missing" })], stale: true });
+    expect(await loadWaiting(reads(events, { "0xb:0": "fail" }), ACCOUNT, EMPTY_VIEW)).toMatchObject({ rows: [row("0xb:0", 9, { held: true, reason: "payer_missing" })], stale: true, reload: true });
   });
 
   it("reads a waiting deposit the pending route no longer holds from the hold route, as one held since", async () => {
@@ -143,8 +143,19 @@ describe("the account's events", () => {
     expect(rechecked.hadRows).toBe(true);
   });
 
-  it("keeps a row whose route fails on a reading, and says the list may be out of date", async () => {
-    expect(await afterCredit(reads([], { "0xa:1": "fail" }), ACCOUNT, view([row("0xa:1", 5)]))).toMatchObject({ rows: [row("0xa:1", 5)], stale: true });
+  it("keeps a row whose route fails on a reading, says the list may be out of date and owes a load", async () => {
+    expect(await afterCredit(reads([], { "0xa:1": "fail" }), ACCOUNT, view([row("0xa:1", 5)]))).toMatchObject({ rows: [row("0xa:1", 5)], stale: true, reload: true });
+  });
+
+  it("loads the list after a credit while a load is owed, though an earlier load succeeded, and only a full load settles it", async () => {
+    // The load on the stream's return failed: a deposit held during the gap is not yet in the rows.
+    const owed = failedRead(view([row("0xa:1", 5)]));
+    expect(owed).toMatchObject({ loaded: true, stale: true, reload: true });
+    const events = [screened("deposit_held", "0xh:0", "payer_sanctioned", 9), screened("deposit_pending", "0xa:1", "payer_unknown", 5)];
+    const loaded = await afterCredit(reads(events), ACCOUNT, owed);
+    expect(loaded).toMatchObject({ rows: [row("0xh:0", 9, { held: true, reason: "payer_sanctioned" }), row("0xa:1", 5)], stale: false, reload: false });
+    // A load that fails in part still owes one.
+    expect(await afterCredit(reads(events, { "0xh:0": "fail" }), ACCOUNT, owed)).toMatchObject({ stale: true, reload: true });
   });
 
   it("loads the list after a credit while no load has succeeded, since reading the rows known cannot find the rest", async () => {

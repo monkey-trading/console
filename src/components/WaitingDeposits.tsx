@@ -5,15 +5,17 @@
  * waits and what the trader can do. The list is loaded when the page opens and when the stream comes back from a gap,
  * which it resumes past, each time again `CATCH_UP_MS` later, once the history index has taken what the stream carried
  * before it; in between it follows the wallet's own account's events: a waiting or held event sets its deposit's row, and
- * a credit reads the rows' routes again (`lib/deposit-wait-reads.ts`). A failed read keeps what the list showed, says it
- * may be out of date, and loads the list afresh after a backoff (5 s doubling to 2 minutes). A status region says what the
- * list says, so each change, a failure and the recovery after it, and a change of declaration are announced.
+ * a credit reads the rows' routes again, or loads the list while a load is owed (`lib/deposit-wait-reads.ts`). A failed
+ * read keeps what the list showed, says it may be out of date, and owes a load, retried after a backoff (5 s doubling to 2
+ * minutes) until one succeeds in full; a retry or catch-up due while the tab is hidden waits until it is visible. A status
+ * region says what the list says, so each change, a failure and the recovery after it, and a change of declaration are
+ * announced.
  */
 
 import { useEffect, useState } from "react";
 
 import { waitText } from "@/lib/deposit-wait";
-import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, afterCredit, concernsWaiting, coverageNote, creditsAccount, feedReturned, loadWaiting, waitingStatus, withEvents, type WaitingView } from "@/lib/deposit-wait-reads";
+import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, afterCredit, concernsWaiting, coverageNote, creditsAccount, failedRead, feedReturned, loadWaiting, waitingStatus, withEvents, type WaitingView } from "@/lib/deposit-wait-reads";
 import { parseFixed } from "@/lib/fixed";
 import { formatUsdc } from "@/lib/vault";
 
@@ -37,36 +39,57 @@ export function WaitingDeposits() {
     if (account === null) return;
     let live = true;
     let failures = 0;
+    // Whether a load on open or on the stream's return still owes its catch-up, which its first full success schedules.
+    let catchUpOwed = false;
+    // The one timer, a retry or a catch-up; one that fires while the tab is hidden is parked until it is visible again.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let catchUpTimer: ReturnType<typeof setTimeout> | undefined;
+    let parked: (() => void) | null = null;
+    const later = (work: () => void, ms: number) => {
+      clearTimeout(timer);
+      parked = null;
+      timer = setTimeout(() => (document.visibilityState === "hidden" ? (parked = work) : work()), ms);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "hidden" || parked === null) return;
+      const work = parked;
+      parked = null;
+      work();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     let view = EMPTY_VIEW;
     const { client } = store.deps;
     const reads = { history: client.history.bind(client), pendingDeposit: client.stats.pendingDeposit, heldDeposit: client.stats.heldDeposit };
-    // Every step runs after the one before, so a load and the events that arrive during it apply in order. A step that
-    // reads the server and fails, in part or whole, loads the list afresh after the backoff, keeping a catch-up it owed;
-    // one that only applies events reads nothing.
+    // Every step runs after the one before, so a load and the events that arrive during it apply in order. After a step
+    // that read the server, an owed load is retried after the backoff, and a load's full success schedules its catch-up;
+    // a step that only applies events reads nothing and leaves the timer as it is.
     let steps = Promise.resolve();
-    const run = (step: () => Promise<WaitingView>, readsServer: boolean, catchUp = false) => {
+    const run = (step: () => Promise<WaitingView>, readsServer: boolean) => {
       steps = steps.then(async () => {
         if (!live) return;
         try {
           view = await step();
         } catch {
-          view = { ...view, stale: true };
+          view = failedRead(view);
         }
         if (!live) return;
         setStored({ account, view });
         if (!readsServer) return;
-        failures = view.stale ? failures + 1 : 0;
-        clearTimeout(timer);
-        if (failures > 0) timer = setTimeout(() => load(catchUp), Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS));
-        else if (catchUp) {
-          clearTimeout(catchUpTimer);
-          catchUpTimer = setTimeout(() => load(false), CATCH_UP_MS);
+        if (view.reload) {
+          failures += 1;
+          later(() => load(false), Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS));
+        } else {
+          failures = 0;
+          if (catchUpOwed) {
+            catchUpOwed = false;
+            later(() => load(false), CATCH_UP_MS);
+          }
         }
       });
     };
-    const load = (catchUp: boolean) => run(() => loadWaiting(reads, account, view), true, catchUp);
+    const load = (catchUp: boolean) => {
+      catchUpOwed ||= catchUp;
+      run(() => loadWaiting(reads, account, view), true);
+    };
     load(true);
     const stopEvents = client.subscribe((message) => {
       if (!concernsWaiting(account, message.events)) return;
@@ -89,7 +112,7 @@ export function WaitingDeposits() {
       stopEvents();
       stopFeed();
       clearTimeout(timer);
-      clearTimeout(catchUpTimer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [store, account]);
   const view = stored?.account === account ? stored.view : EMPTY_VIEW;
