@@ -218,6 +218,9 @@ export function mockStats(state: MockState): StatsReads {
   return {
     positions: async (market) => positionsView(state, market),
     series: async (query) => (isMonkeyMetric(query.metric) ? monkeySeries(state, { ...query, metric: query.metric }) : seriesPage(state, query)),
+    // The demo refuses a deposit before its declaration rather than hold it pending, so it holds none waiting or held.
+    pendingDeposit: async () => null,
+    heldDeposit: async () => null,
     monkey: async () => monkeyView(state),
     activity: async (params) => activityPage(state, params),
     distributions: async (address) => {

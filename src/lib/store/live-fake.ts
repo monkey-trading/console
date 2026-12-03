@@ -1,5 +1,6 @@
 /** Tests only: a live client with canned reads, and a store over it. */
 
+import type { AccessDepositWire, HeldDepositWire } from "../engine/access-types";
 import type { AwardsView } from "../engine/award-types";
 import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type NotesRoutes, type SignatureChecks } from "../engine/client";
 import type { EmissionSchedule } from "../engine/emission-schedule";
@@ -77,6 +78,8 @@ export class FakeClient implements EngineClient {
       this.seriesQueries.push(query);
       return this.canned(`series:${query.metric}:${query.fromMs}:${query.limit}`, this.seriesPage);
     },
+    pendingDeposit: async (chainRef) => this.pendingDeposits[chainRef] ?? null,
+    heldDeposit: async (chainRef) => this.heldDeposits[chainRef] ?? null,
     monkey: async () => this.canned("monkey", this.monkeyView),
     activity: async () => this.canned("activity", this.activityPage),
     distributions: async () => { this.distributionReads++; if (this.distributionError !== null) throw this.distributionError; return this.distributionAnswer; },
@@ -88,6 +91,9 @@ export class FakeClient implements EngineClient {
   };
   /** What the awards read answers; null answers 404, as a node that predates the awards does. */
   awardsView: AwardsView | null = null;
+  /** The deposits the access routes answer, by reference; any other answers 404. */
+  pendingDeposits: Record<string, AccessDepositWire> = {};
+  heldDeposits: Record<string, HeldDepositWire> = {};
   operatorList: OperatorList | null = null;
   /** Pages of closed epochs by `before`, "" for the newest. */
   epochsPages: Record<string, DistributionEpochsPage> = {};
