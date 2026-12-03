@@ -3,6 +3,7 @@
 import { EngineError } from "./client";
 import { RefusedAnswer, SupersededAnswer, UntrustedError } from "./trust-errors";
 import type { NamedSigner, OperatorClaim } from "./signer-naming";
+import type { AccessDepositWire, HeldDepositWire } from "./access-types";
 import type { AwardsView } from "./award-types";
 import type { FinancingView } from "./financing-proof";
 import type { DistributionEpochsPage, OperatorList } from "./staking-reads";
@@ -21,6 +22,8 @@ export function liveStats(get: (path: string) => Promise<unknown>, heedOperator:
       if (query.market !== null) params.set("market", String(query.market));
       return (await get(`/v1/stats/series?${params}`)) as SeriesPage;
     },
+    pendingDeposit: (chainRef) => unlessAbsent(async () => (await get(`/v1/access/pending/${encodeURIComponent(chainRef)}`)) as AccessDepositWire),
+    heldDeposit: (chainRef) => unlessAbsent(async () => (await get(`/v1/access/holds/${encodeURIComponent(chainRef)}`)) as HeldDepositWire),
     monkey: async () => (await get("/v1/monkey")) as MonkeyView,
     activity: async (params) => {
       const query = new URLSearchParams();
@@ -84,10 +87,22 @@ export function liveStats(get: (path: string) => Promise<unknown>, heedOperator:
   };
 }
 
+/** `read`'s answer, or null when the server answers 404: it holds nothing under that reference. */
+async function unlessAbsent<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof EngineError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 /** The reads of a client whose node has no dashboard routes: each answers 404, as such a node does, and no distribution is held. */
 export const NO_STATS: StatsReads = {
   positions: () => Promise.reject(new EngineError(404, "not found")),
   series: () => Promise.reject(new EngineError(404, "not found")),
+  pendingDeposit: () => Promise.resolve(null),
+  heldDeposit: () => Promise.resolve(null),
   monkey: () => Promise.reject(new EngineError(404, "not found")),
   activity: () => Promise.reject(new EngineError(404, "not found")),
   distributions: () => Promise.resolve(null),

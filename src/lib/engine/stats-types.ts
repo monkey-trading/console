@@ -4,6 +4,7 @@
  * (the engine's nine-place `Fixed`, or whole base units for the MONKEY and USDC counts).
  */
 
+import type { AccessDepositWire, HeldDepositWire } from "./access-types";
 import type { AwardsView } from "./award-types";
 import type { FinancingView } from "./financing-proof";
 import type { ClaimStanding } from "./emissions";
@@ -257,6 +258,10 @@ export interface OperatorRoute {
 export interface StatsReads {
   positions(market: MarketId): Promise<PositionsView>;
   series(query: SeriesQuery): Promise<SeriesPage>;
+  /** `GET /v1/access/pending/{chain_ref}`: a deposit waiting for its eligibility check, or null when the server holds none under that reference. */
+  pendingDeposit(chainRef: string): Promise<AccessDepositWire | null>;
+  /** `GET /v1/access/holds/{chain_ref}`: a deposit its eligibility check holds, or null when the server holds none under that reference. */
+  heldDeposit(chainRef: string): Promise<HeldDepositWire | null>;
   monkey(): Promise<MonkeyView>;
   /** The newest MONKEY events, newest first, older than `before`. */
   activity(params: { limit?: number; before?: string }): Promise<ActivityPage>;

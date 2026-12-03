@@ -91,6 +91,19 @@ describe("the live client's dashboard reads", () => {
     await expect(live.stats.financing("0x00a1", 44)).rejects.toBeInstanceOf(EngineError);
   });
 
+  it("reads a waiting or held deposit under its reference, a reference the server holds nothing under as none, and any other refusal as an error", async () => {
+    const { live, reply } = client();
+    const deposit = { account: "0x00a1", payer: "0x00a1", amount: "250", chain_ref: "0xabc:1" };
+    reply("/v1/access/pending/0xabc%3A1", 200, deposit);
+    reply("/v1/access/holds/0xabc%3A1", 200, { deposit, reason: "payer_sanctioned" });
+    reply("/v1/access/pending/0xdef%3A0", 404, { error: "not found" });
+    reply("/v1/access/holds/0xdef%3A0", 503, { error: "busy" });
+    await expect(live.stats.pendingDeposit("0xabc:1")).resolves.toEqual(deposit);
+    await expect(live.stats.heldDeposit("0xabc:1")).resolves.toEqual({ deposit, reason: "payer_sanctioned" });
+    await expect(live.stats.pendingDeposit("0xdef:0")).resolves.toBeNull();
+    await expect(live.stats.heldDeposit("0xdef:0")).rejects.toBeInstanceOf(EngineError);
+  });
+
   it("asks for the operator list and the closed epochs, older pages by the epoch before which they end", async () => {
     const { node, live, reply } = client();
     reply("/v1/operators", 200, { block: { number: 7, hash: "0x", time_ms: 1 }, candidates: [] });
