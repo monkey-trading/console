@@ -9,6 +9,7 @@ import { absFixed, fixedFromWire, fixedToNumber, fixedToWire } from "../fixed";
 import { seedBars } from "../bars";
 import { SEED } from "../prng";
 import { houseNav } from "./accounts";
+import { financingView } from "./financing";
 import { activityPage, distributionEpochsPage, distributionProof, mockContracts, monkeySeries, overview } from "./monkey";
 import { operatorList, operatorRoute } from "./operators";
 import { AVERAGE_POSITION_USD, bookAt, cashAt, MOCK_RECORD_BEGINS_MS, navAt, noise, numberOf, queueAt, volumeIn, wire, type Book } from "./stats-model";
@@ -232,6 +233,7 @@ export function mockStats(state: MockState): StatsReads {
     distributionEpochs: async (params) => distributionEpochsPage(state, params),
     // No vote approves an award in the demo, so it holds none, under the launch cap.
     awards: async () => ({ cap: { excess_bps: 500, max: "50000000000" }, queue: [], paid: [], paid_total: "0" }),
+    financing: async (address, seq) => financingView(state, address, seq),
     contracts: mockContracts(),
   };
 }

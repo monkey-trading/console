@@ -5,6 +5,7 @@
  */
 
 import type { AwardsView } from "./award-types";
+import type { FinancingView } from "./financing-proof";
 import type { ClaimStanding } from "./emissions";
 import type { Address, MarketId } from "./types";
 import type { DistributionEpochsPage, OperatorList } from "./staking-reads";
@@ -269,6 +270,8 @@ export interface StatsReads {
   distributionEpochs(params: { before?: number; limit?: number }): Promise<DistributionEpochsPage>;
   /** `GET /v1/awards`: the bug bounty awards and their queue; a 404 from a node that predates them. */
   awards(): Promise<AwardsView>;
+  /** `GET /v1/accounts/{address}/financing/{seq}`: the account's charges at the command's rollovers with their proofs, or null when the server holds none for it. */
+  financing(address: Address, seq: number): Promise<FinancingView | null>;
   /** Contract addresses a client knows without a deployment config; only the mock names any. */
   readonly contracts?: { token: string; staking: string };
 }

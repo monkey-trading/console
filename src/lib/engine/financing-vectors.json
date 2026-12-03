@@ -1,0 +1,10 @@
+{
+  "about": "One rollover's charges over three accounts, hashed apart from the console with Foundry's `cast keccak` over the byte layout of engine_core::financing::commitment: each leaf, the node over the first two, and the root over that node and the third leaf, which carries up.",
+  "accounts": [
+    { "account": "0x00000000000000000000000000000000000000a1", "charges": [{ "market": 1, "amount": "1.5" }], "leaf": "0x89aa6f02b6f9c206904adf82b6c090a433fcc63ee9d7001dc7b4962d3fc1f2b0" },
+    { "account": "0x00000000000000000000000000000000000000b2", "charges": [{ "market": 1, "amount": "-0.25" }, { "market": 3, "amount": "2.000000001" }], "leaf": "0x1517510ecbd066b86ace4de407a8b32f6f5ea826e2b1a2b4d6c800b9835b80c4" },
+    { "account": "0x00000000000000000000000000000000000000c3", "charges": [{ "market": 2, "amount": "10" }], "leaf": "0x7348150f7cf5574e025cbcb5eda4a3e4eb83ce806e525f089704c926309b3445" }
+  ],
+  "node01": "0xcc927c68351bd66c0d688efc7cab63cce925ffaceb3cc93335187523624e432f",
+  "root": "0xf5747d02109796d282e558f4fc01dab0f8a721de938cc199b2b71dc5cb3397e3"
+}
