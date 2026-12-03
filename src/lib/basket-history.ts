@@ -2,6 +2,7 @@
 
 import type { EngineEvent, MarketId, Side } from "./engine/types";
 import { describeLegs } from "./basket-words";
+import { fixedFromWire } from "./fixed";
 import { describeEvent } from "./messages";
 
 /** A leg that closes what a basket's fill opened: the other side, the same size. */
@@ -39,4 +40,26 @@ export function historyRows<E extends EngineEvent>(history: readonly E[], symbol
     const text = describeEvent(entry, symbolOf);
     return text === null ? [] : [{ entry, text, closes: null }];
   });
+}
+
+/** The part of the account a closing order is checked against: each position's signed size by market. */
+export type HeldSizes = ReadonlyMap<MarketId, bigint>;
+
+export const LARGER_NOW = "The positions in this order's markets are larger than the order made them, as after a share split or later trades, so close them from the positions list.";
+
+/**
+ * Why the order's legs cannot be closed together from the positions held now, or null. A fill's size says what the order added, not what a
+ * share split since has made of it, and a split can leave no trace in the history (an exact ratio rounds nothing off). So the action is
+ * offered only while no position the order made is larger now than the order made it: closing the fill's size then takes all of it, or
+ * all that is left, never part.
+ */
+export function closeProblem(closes: readonly ClosingLeg[], held: HeldSizes): string | null {
+  for (const leg of closes) {
+    const size = fixedFromWire(leg.qty);
+    const now = held.get(leg.market) ?? 0n;
+    // The leg closes a long by selling and a short by buying, so the position it closes has the sign of what it sells.
+    const same = leg.side === "sell" ? now > 0n : now < 0n;
+    if (same && (now < 0n ? -now : now) > size) return LARGER_NOW;
+  }
+  return null;
 }

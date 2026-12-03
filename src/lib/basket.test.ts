@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BASKET_PROTOCOL, checkBasket, emptyRow, offeredBasket, previewKeyOf, previewOf, type BasketRow } from "./basket";
-import { historyRows } from "./basket-history";
+import { closeProblem, historyRows, LARGER_NOW } from "./basket-history";
 import { describeBasketRefusal, describeFilled, describeLegs, describePreviewRefusal } from "./basket-words";
 import type { EngineEvent } from "./engine/types";
 
@@ -92,5 +92,25 @@ describe("the history", () => {
   it("says a refused basket in one line naming its leg number", () => {
     const rows = historyRows([cursor({ type: "multi_order_rejected", account: ME, leg: 1, reason: { kind: "market_closed" } }, 1)], symbolOf);
     expect(rows[0]?.text).toBe("Multi-leg order rejected: leg 2 was refused. This market is closed.");
+  });
+});
+
+describe("closing a basket after a share split", () => {
+  const closes = [{ market: 1, side: "sell" as const, qty: "0.5" }, { market: 2, side: "buy" as const, qty: "10" }];
+  const held = (btc: bigint, eth: bigint) => new Map([[1, btc], [2, eth]]);
+
+  it("is offered while no position the order made is larger now than the order made it", () => {
+    expect(closeProblem(closes, held(500_000_000n, -10_000_000_000n))).toBeNull();
+    expect(closeProblem(closes, held(200_000_000n, -4_000_000_000n))).toBeNull();
+    expect(closeProblem(closes, held(0n, 0n))).toBeNull();
+  });
+
+  it("is withheld, with the reason, when a split has made a position larger, whether or not it left cash behind (a 4:1 split of this order's 0.5 makes 2)", () => {
+    expect(closeProblem(closes, held(2_000_000_000n, -10_000_000_000n))).toBe(LARGER_NOW);
+    expect(closeProblem(closes, held(500_000_000n, -40_000_000_000n))).toBe(LARGER_NOW);
+  });
+
+  it("leaves alone a position on the other side, which a reduce-only leg refuses on its own", () => {
+    expect(closeProblem(closes, held(-9_000_000_000n, 5_000_000_000n))).toBeNull();
   });
 });
