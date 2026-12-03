@@ -119,3 +119,23 @@ describe("previewing a multi-leg order", () => {
     await expect(node.client.previewMulti({ account: "0x1230000000000000000000000000000000000001", legs: [{ market: 1, side: "buy", qty: "1" }, { market: 2, side: "buy", qty: "1" }], reduceOnly: false })).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe("a leg that an earlier leg puts out of reach", () => {
+  it("refuses the whole order, naming that leg, and leaves the account, the book and the house as they were", async () => {
+    const node = await funded(50_000);
+    const legs = [await leg(node, 1, "buy", "0.1"), await leg(node, 2, "sell", "1")];
+    const { state } = node.client;
+    const before = { balance: state.account(ME).balance, houseCash: state.houseCash, orderId: state.nextOrderId };
+    // The planning pass sees the legs one by one against the state before them; the second is refused only once the first has filled.
+    const runtime = state.markets.get(2);
+    if (runtime === undefined) throw new Error("ETH-USD is listed");
+    let first = true;
+    const open = Object.getOwnPropertyDescriptor(runtime, "open");
+    Object.defineProperty(runtime, "open", { configurable: true, get: () => { if (first) { first = false; return true; } return state.account(ME).positions.has(1) ? false : true; }, set: () => undefined });
+    const { events } = await send(node, legs);
+    if (open !== undefined) Object.defineProperty(runtime, "open", open);
+    expect(types(events)).toEqual(["multi_order_rejected"]);
+    expect(held(node, 1)).toBe(0n);
+    expect({ balance: state.account(ME).balance, houseCash: state.houseCash, orderId: state.nextOrderId }).toEqual(before);
+  });
+});

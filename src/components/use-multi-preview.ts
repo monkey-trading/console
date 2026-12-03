@@ -18,7 +18,11 @@ export function useMultiPreview(store: ConsoleStore, request: MultiPreviewReques
   useEffect(() => {
     if (request === null || key === null) return undefined;
     let live = true;
-    const ask = () => store.deps.client.previewMulti(request).then((value) => { if (live) setAnswer({ key, value }); }, () => { if (live) setAnswer({ key, value: "failed" }); });
+    let sent = 0;
+    let shown = 0;
+    // Reads overlap, and one that answers after a newer one is dropped, so an older price never replaces a newer one.
+    const take = (n: number, value: MultiPreviewWire | "failed") => { if (live && n > shown) { shown = n; setAnswer({ key, value }); } };
+    const ask = () => { const n = ++sent; void store.deps.client.previewMulti(request).then((value) => take(n, value), () => take(n, "failed")); };
     const first = setTimeout(ask, SETTLE_MS);
     const again = setInterval(ask, REFRESH_MS);
     return () => { live = false; clearTimeout(first); clearInterval(again); };

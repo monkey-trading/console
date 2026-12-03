@@ -19,7 +19,7 @@ import { type NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
 
 /** The surfaces of the account in use, which a change of account clears. */
-const ACCOUNT_SURFACES: readonly NoticeSurface[] = ["ticket", "orders", "positions", "levels", "accountRead", "notesSubscribe", "notesRedeem"];
+const ACCOUNT_SURFACES: readonly NoticeSurface[] = ["ticket", "orders", "positions", "levels", "accountRead", "notesSubscribe", "notesRedeem", "basket"];
 
 const choiceName = (store: ConsoleStore, owner: string): string => `monkeytrading.account.${store.deps.client.deployment.chainId}.${store.deps.client.deployment.vault.toLowerCase()}.${owner.toLowerCase()}`;
 

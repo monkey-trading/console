@@ -3,7 +3,7 @@
 /** The basket screen: two to ten markets, each with a side and a size, placed as one order that fills every leg or none. */
 
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { checkBasket, emptyRow, offeredBasket, previewOf, type BasketRow } from "@/lib/basket";
 import { describePreviewRefusal } from "@/lib/basket-words";
@@ -33,6 +33,8 @@ export function BasketPage() {
   const { wallet, protocolVersion, markets, busy } = state;
   const [rows, setRows] = useState<BasketRow[]>([emptyRow(1), emptyRow(2, "sell")]);
   const [next, setNext] = useState(3);
+  const latest = useRef("");
+  useEffect(() => { latest.current = JSON.stringify(rows); }, [rows]);
   const check = checkBasket(rows);
   const account = actingAddress(state);
   const preview = useMultiPreview(store, check.ok && account !== null ? previewOf(account, check.legs) : null);
@@ -52,8 +54,10 @@ export function BasketPage() {
   const refusal = answer !== null && check.ok ? describePreviewRefusal(answer, check.legs, symbolOf) : null;
   const place = () => {
     if (!ready || !check.ok) return;
+    const sent = JSON.stringify(rows);
     void placeBasket(store, quoted.map((leg) => ({ market: leg.market, side: leg.side, qty: leg.qty, quoted: leg.quoted ?? 0n }))).then((filled) => {
-      if (!filled) return;
+      // Only the draft that was sent is cleared: edits made while it was out are the trader's next order.
+      if (!filled || latest.current !== sent) return;
       setRows([emptyRow(next), emptyRow(next + 1, "sell")]);
       setNext(next + 2);
     });

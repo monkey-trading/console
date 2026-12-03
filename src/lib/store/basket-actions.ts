@@ -10,7 +10,7 @@ import type { ClosingLeg } from "../basket-history";
 import { actingAddress } from "../sub-accounts";
 import { notifyFor } from "./acting";
 import { sessionSigned } from "./session-signed";
-import { domainOf } from "./signing";
+import { domainOf, notBusy } from "./signing";
 import type { NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
 
@@ -23,7 +23,9 @@ export interface QuotedLeg extends BasketLeg {
  * Places the legs on one request. True when every leg filled; false when the order was refused, in which case nothing traded and the
  * notice says which leg and why, or when it never reached the node. A stale nonce is reported, not signed again: a copy may have run.
  */
-export async function placeBasket(store: ConsoleStore, legs: readonly QuotedLeg[], reduceOnly = false, surface: NoticeSurface = "basket"): Promise<boolean> {
+export async function placeBasket(store: ConsoleStore, legs: readonly QuotedLeg[], reduceOnly = false, surface: NoticeSurface = "basket", forAccount?: string): Promise<boolean> {
+  // An order priced for one account is never signed for another the terminal has since moved to.
+  if (forAccount !== undefined && actingAddress(store.getSnapshot()) !== forAccount) return false;
   const listed = store.getSnapshot().markets;
   const symbolOf = (market: MarketId) => listed.find((m) => m.id === market)?.symbol ?? `market ${market}`;
   const wire: MultiLeg[] = legs.map((leg) => ({ market: leg.market, side: leg.side, qty: fixedToWire(leg.qty), quoted: fixedToWire(leg.quoted) }));
@@ -46,23 +48,31 @@ export async function placeBasket(store: ConsoleStore, legs: readonly QuotedLeg[
  * The legs are priced by the server's preview first; a leg it would refuse, such as one with nothing left to close, is named and nothing is sent.
  */
 export async function closeBasket(store: ConsoleStore, closing: readonly ClosingLeg[]): Promise<void> {
+  const wallet = store.liveWallet;
   const account = actingAddress(store.getSnapshot());
-  if (account === null) return;
+  if (wallet === null || account === null || store.getSnapshot().busy) return;
   const listed = store.getSnapshot().markets;
   const symbolOf = (market: MarketId) => listed.find((m) => m.id === market)?.symbol ?? `market ${market}`;
   const legs = closing.map((leg) => ({ market: leg.market, side: leg.side, qty: leg.qty }));
+  // Held from the first press, through pricing and sending, so a second press cannot start a second order.
+  store.patch({ busy: true });
   store.clearNotice("basket");
-  let preview;
   try {
-    preview = await store.deps.client.previewMulti({ account, legs, reduceOnly: true });
-  } catch {
-    store.notify("basket", "These positions could not be priced just now, so nothing was sent. Please try again in a moment.");
-    return;
+    let preview;
+    try {
+      preview = await store.deps.client.previewMulti({ account, legs, reduceOnly: true });
+    } catch {
+      if (store.liveWallet === wallet) store.notify("basket", "These positions could not be priced just now, so nothing was sent. Please try again in a moment.");
+      return;
+    }
+    if (store.liveWallet !== wallet || actingAddress(store.getSnapshot()) !== account) return;
+    if (preview.refused !== null) {
+      store.notify("basket", describeBasketRefusal(preview.refused, legs, symbolOf, true));
+      return;
+    }
+    const priced = preview.legs.map((leg, index) => ({ market: leg.market, side: leg.side, qty: fixedFromWire(legs[index]?.qty ?? "0"), quoted: fixedFromWire(leg.fill.price) }));
+    await placeBasket(store, priced, true, "basket", account);
+  } finally {
+    notBusy(store, wallet);
   }
-  if (preview.refused !== null) {
-    store.notify("basket", describeBasketRefusal(preview.refused, legs, symbolOf, true));
-    return;
-  }
-  const priced = preview.legs.map((leg, index) => ({ market: leg.market, side: leg.side, qty: fixedFromWire(legs[index]?.qty ?? "0"), quoted: fixedFromWire(leg.fill.price) }));
-  await placeBasket(store, priced, true);
 }

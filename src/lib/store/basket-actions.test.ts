@@ -7,6 +7,7 @@ import vectors from "../engine/eip712-vectors.json";
 import type { MultiOrderRequest, MultiPreviewWire } from "../engine/multi-types";
 import type { EngineEvent } from "../engine/types";
 import { parseFixed } from "../fixed";
+import { applyActing } from "./acting";
 import { placeBasket, closeBasket } from "./basket-actions";
 import { ActionClient, keyed, NODE_TIME, signerOf, VAULT } from "./live-kit";
 import { REQUEST_TTL_MS } from "./signing";
@@ -91,5 +92,47 @@ describe("closing a basket", () => {
     await closeBasket(store, closing);
     expect(posted(client)).toEqual([]);
     expect(store.getSnapshot().notices.basket?.tone).toBe("error");
+  });
+
+  it("sends one order for two presses, whichever answer of the preview comes last", async () => {
+    const { client, store } = await setup(FILLED);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    client.previewMulti = async () => { await gate; return answer(null); };
+    const first = closeBasket(store, closing);
+    const second = closeBasket(store, closing);
+    release();
+    await Promise.all([first, second]);
+    expect(posted(client)).toHaveLength(1);
+    expect(store.getSnapshot().busy).toBe(false);
+  });
+
+  it("signs nothing for another account when the terminal moves while the legs are priced", async () => {
+    const { client, store } = await setup(FILLED);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    client.previewMulti = async () => { await gate; return answer(null); };
+    const closed = closeBasket(store, closing);
+    store.patch({ subAccounts: { acting: "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc", owned: [{ index: 0, account: "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc" }], read: true } });
+    release();
+    await closed;
+    expect(posted(client)).toEqual([]);
+    expect(store.getSnapshot().busy).toBe(false);
+  });
+});
+
+describe("a basket's notice", () => {
+  it("goes when the terminal moves to another account", async () => {
+    const { store } = await setup(FILLED);
+    await placeBasket(store, LEGS);
+    expect(store.getSnapshot().notices.basket).toBeDefined();
+    applyActing(store, "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc");
+    expect(store.getSnapshot().notices.basket).toBeUndefined();
+  });
+
+  it("is never signed for an account other than the one the legs were priced for", async () => {
+    const { client, store } = await setup(FILLED);
+    expect(await placeBasket(store, LEGS, true, "basket", "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc")).toBe(false);
+    expect(posted(client)).toEqual([]);
   });
 });

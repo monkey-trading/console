@@ -16,12 +16,13 @@ import { applyToHolding, checkFill, fillEvents, fillOrder, type FillPlan } from 
 import { checkFilled } from "./closeout";
 import { checkAccess, identifySigner, MAX_INPUT } from "./orders";
 import { closeoutShare, requirementOf, type Book } from "./portfolio";
-import { reserveOf } from "./guaranteed";
+import { reserveAfter, reserveOf } from "./guaranteed";
+import { cloneBook } from "./volume";
 import type { Holding, MockState } from "./state";
 
 interface Draft { market: number; side: Side; qty: string; quoted?: string }
 
-type Planned = { plans: FillPlan[]; book: Book } | { refused: { leg: number | null; reason: Reject }; plans: FillPlan[] };
+type Planned = { plans: FillPlan[]; book: Book; reserve: Fixed } | { refused: { leg: number | null; reason: Reject }; plans: FillPlan[] };
 
 const reject = (leg: number | null, reason: Reject) => ({ leg, reason });
 
@@ -58,14 +59,41 @@ function plan(state: MockState, address: string, legs: readonly Draft[], reduceO
   const account = state.account(address);
   const book = bookAfterAll(state, address, plans);
   const floorBps = marginFloorOf(state, account);
-  const initial = (b: Book) => requirementOf(state, b, { kind: "initial", floorBps, shutCredited: false }).requirement + reserveOf(state, account);
+  // From V97 each guaranteed stop's premium is held back, on the positions as the legs leave them: each leg changes its own market's only.
+  const reserveBefore = reserveOf(state, account);
+  const reserve = plans.reduce((sum, p) => {
+    const heldAfter = p.held + p.delta;
+    const kept = p.held !== 0n && heldAfter !== 0n && (heldAfter > 0n) === (p.held > 0n);
+    return sum + reserveAfter(state, account, p.req.market, heldAfter, kept, undefined) - reserveBefore;
+  }, reserveBefore);
+  const initial = (b: Book) => requirementOf(state, b, { kind: "initial", floorBps, shutCredited: false }).requirement + reserve;
   const { equity } = requirementOf(state, book, { kind: "market" });
   const adds = plans.some((p) => p.priced.increases);
   const required = initial(book);
   // A pair that only reduces is checked only when it raises the requirement, judged with every group's credit kept.
   const raises = adds || requirementOf(state, book, { kind: "initial", floorBps, shutCredited: true }).requirement > requirementOf(state, account, { kind: "initial", floorBps, shutCredited: true }).requirement;
   if (raises && equity < required) return { plans, refused: reject(null, { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) }) };
-  return { plans, book };
+  return { plans, book, reserve };
+}
+
+/** What a refused order must restore: the account's cash, positions, levels and volume, the house's cash, and the emission result its losses feed. */
+function snapshot(state: MockState, address: string) {
+  const account = state.account(address);
+  const key = state.subAccounts.standing(address);
+  return { balance: account.balance, positions: structuredClone(account.positions), levels: structuredClone(account.levels), trailBest: new Map(account.trailBest), volume: cloneBook(account.volume), houseCash: state.houseCash, nextOrderId: state.nextOrderId, emission: structuredClone(state.emission.results.get(key)), key };
+}
+
+function restore(state: MockState, address: string, saved: ReturnType<typeof snapshot>): void {
+  const account = state.account(address);
+  account.balance = saved.balance;
+  account.positions = saved.positions;
+  account.levels = saved.levels;
+  account.trailBest = saved.trailBest;
+  account.volume = saved.volume;
+  state.houseCash = saved.houseCash;
+  state.nextOrderId = saved.nextOrderId;
+  if (saved.emission === undefined) state.emission.results.delete(saved.key);
+  else state.emission.results.set(saved.key, saved.emission);
 }
 
 /** Places the order: every leg fills or none does. Errors are those of a single order. */
@@ -79,16 +107,25 @@ export function placeMulti(state: MockState, req: MultiOrderRequest): ActionResu
   const events: EngineEvent[] = [];
   if ("refused" in planned) events.push({ type: "multi_order_rejected", account: req.account, ...planned.refused });
   else {
+    const saved = snapshot(state, req.account);
     const ids: [number, number][] = [];
     const fills: EngineEvent[] = [];
+    // Planning saw every leg against the state before them, so a leg an earlier one has put out of reach (a shared cap) refuses the whole order, which leaves nothing behind.
     for (const [index, leg] of planned.plans.entries()) {
       const orderId = state.nextOrderId++;
       ids.push([index, orderId]);
       const outcome = fillOrder(state, { ...leg.req, orderId, marginDeferred: true });
       if (outcome.ok) fills.push(...fillEvents(outcome));
+      else {
+        restore(state, req.account, saved);
+        events.push({ type: "multi_order_rejected", account: req.account, ...reject(index, outcome.reject) });
+        break;
+      }
     }
-    events.push({ type: "multi_order_accepted", account: req.account, group: state.seq + 1, legs: ids }, ...fills);
-    events.push(...checkFilled(state, req.account, events));
+    if (events.length === 0) {
+      events.push({ type: "multi_order_accepted", account: req.account, group: state.seq + 1, legs: ids }, ...fills);
+      events.push(...checkFilled(state, req.account, events));
+    }
   }
   return { seq: state.emit({ type: "access_place_multi" }, events).seq, events };
 }
@@ -107,7 +144,7 @@ export async function previewMulti(state: MockState, request: MultiPreviewReques
   const floorBps = marginFloorOf(state, account);
   const market = requirementOf(state, planned.book, { kind: "market" });
   const equity = planned.book.positions.size === 0 && market.equity < 0n ? 0n : market.equity;
-  return { ...base, ...figures(equity, requirementOf(state, planned.book, { kind: "initial", floorBps, shutCredited: false }).requirement, closeoutShare(state, market.requirement)), refused: null };
+  return { ...base, ...figures(equity, requirementOf(state, planned.book, { kind: "initial", floorBps, shutCredited: false }).requirement + planned.reserve, closeoutShare(state, market.requirement)), refused: null };
 }
 
 export type { MultiOrderRequest, MultiPreviewRequest, MultiPreviewWire };
