@@ -153,7 +153,9 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
       const index = fixedFromWire(event.index);
       const spread = formatTenthBps(tenthBpsOfValue(absFixed(fixedFromWire(event.price) - index), index));
       const closed = event.hold_ms === undefined || event.profit_fee_bps === undefined ? "" : `, held ${formatHold(event.hold_ms)}, profit fee ${formatRate(event.profit_fee_bps)}`;
-      return `${event.liquidation ? "Close-out: " : ""}${event.side === "buy" ? "Bought" : "Sold"} ${decimals(event.qty, 6)} ${symbolOf(event.market)} at ${decimals(event.price, 5)} (spread ${spread}${closed})`;
+      // A market quoted in another currency converts at the fill's own rate; the engine gives none for a USD market.
+      const converted = event.fx_index === undefined ? "" : `, converted to USD at an exchange rate of ${decimals(event.fx_index, 9)}`;
+      return `${event.liquidation ? "Close-out: " : ""}${event.side === "buy" ? "Bought" : "Sold"} ${decimals(event.qty, 6)} ${symbolOf(event.market)} at ${decimals(event.price, 5)} (spread ${spread}${closed}${converted})`;
     }
     case "close_out": return "Account closed out";
     case "deposited": return `Deposit credited: ${usd(event.amount)}`;

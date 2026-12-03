@@ -12,6 +12,8 @@ export interface Fill {
   index: string;
   spread_bps: number;
   realised_pnl: string;
+  /** The index of the currency pair the fill's realised profit or loss converted to USD at, as the pair quotes it (EUR-USD in USD per euro, USD-JPY in yen per dollar); absent in a market quoted in USD. */
+  fx_index?: string;
   profit_fee: string;
   /** From V55, for a fill that closes some of a position: the hold of the slice it closes and the fee rate a gain on it paid. */
   hold_ms?: number;
