@@ -281,6 +281,9 @@ signature, its withdrawal is refused, and a close-out in it is noticed by name w
 `TRADING_SCENARIO=oco` runs the one-cancels-other scenario instead, on a server that gives a fresh wallet four working
 order places: a breakout pair is placed and its buy stop fills after a restart, cancelling the sell stop, a pair of
 exits has one leg cancelled from Orders, which cancels both, and a take profit fills and cancels its stop loss.
+`TRADING_SCENARIO=accounts` runs the Accounts page scenario instead, on the same server: the wallet opens two
+sub-accounts, moves cash to the first, is stopped before signing for a transfer under 1 USDC or past its cash,
+reads the server's wording of each refusal, and chooses an account for the terminal to act for.
 `TRADING_SCENARIO=portfolio` runs the portfolio margin scenario instead, in which a BTC-USD and ETH-USD
 hedge earns a margin offset, closing one of its positions alone is refused, a stop order on that
 position is executed when it is triggered, and Close hedge closes the hedge whole.

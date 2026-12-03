@@ -1,5 +1,6 @@
 /** What the node's refusals of opening a sub-account and of moving cash between accounts say, in the console's words. */
 
+import { EngineError } from "./engine/client";
 import type { Reject } from "./engine/types";
 import { SUB_ACCOUNT_WITHDRAW_NOTE, SUB_ACCOUNTS_UNAVAILABLE, subAccountName } from "./sub-accounts";
 
@@ -10,6 +11,9 @@ export type SubAccountReject = Extract<Reject, { kind: "sub_account_index" | "to
 function never(value: never): never {
   throw new Error(`Unhandled sub-account refusal: ${JSON.stringify(value)}`);
 }
+
+/** What a sub-account that asks to open another is told. */
+export const OPEN_FROM_MAIN = "A sub-account cannot open another sub-account. Open it from your main account.";
 
 /** One sentence for a refusal of a sub-account request. */
 export function describeSubAccountReject(reject: SubAccountReject): string {
@@ -24,4 +28,18 @@ export function describeSubAccountReject(reject: SubAccountReject): string {
     case "transfer_target": return "This transfer was not made. Cash can be moved only between your own accounts, and not from an account to itself.";
     default: return never(reject);
   }
+}
+
+/**
+ * What the node's HTTP refusals of a sub-account request say, or null for an error that is not one: it answers 501 while no
+ * factory is recorded, 400 for a destination that is no account of the sender's owner, and 403 for a sub-account that opens another.
+ */
+export function describeSubAccountError(error: unknown): string | null {
+  if (!(error instanceof EngineError)) return null;
+  // The node uses 501 for other things too (a withdrawal without its checkpoint service): only this route's own answer is told as this.
+  if (error.status === 501 && error.message === "sub-accounts are not available") return SUB_ACCOUNTS_UNAVAILABLE;
+  if (error.status === 403 && error.message === "account has never been credited") return describeSubAccountReject({ kind: "not_credited" });
+  if (error.status === 400 && error.message === "a transfer moves cash between two accounts of one owner") return describeSubAccountReject({ kind: "transfer_target" });
+  if (error.status === 403 && error.message === "a sub-account cannot open sub-accounts") return OPEN_FROM_MAIN;
+  return null;
 }

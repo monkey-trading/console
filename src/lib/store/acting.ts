@@ -9,6 +9,7 @@ import { loadSessionKey, removeOwnedKeys, removeSessionKey } from "../engine/ses
 import type { StreamMessage } from "../engine/types";
 import type { Wallet } from "../engine/wallet";
 import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, type OwnedAccount } from "../sub-accounts";
+import { accountsKey } from "./accounts-feed";
 import { creditDeposits } from "./deposits";
 import { eventAccount } from "./feed";
 import { keyScope } from "./session";
@@ -169,4 +170,5 @@ export function ownEvents(store: ConsoleStore, events: StreamMessage["events"]):
   store.quiet.accountEvent();
   const acting = actingAddress(store.getSnapshot())?.toLowerCase();
   void store.refresh(events.some((e) => eventAccount(e) === acting));
+  store.houseStats.refresh(accountsKey(store.getSnapshot())); // the Accounts page's figures follow the stream
 }
