@@ -1,4 +1,4 @@
-/** What the deal ticket makes of a pair of linked orders (from V99) beyond its own checks: its hedge note, the preview it never asks for, and whether Place is open. */
+/** What the deal ticket makes of a pair of linked orders (from V99) beyond its own checks: its hedge note, the preview it never asks for, whether Place is open and what is listed under it. */
 
 import type { MarketId } from "./engine/types";
 import type { AccountModel } from "./models";
@@ -13,14 +13,19 @@ export function pairTriggerNote(account: AccountModel | null, market: MarketId, 
   return check.legs.map((leg) => triggeredNote(account, market, { side: leg.side, qty: check.qty, resting: true }, false)).find((note) => note !== null) ?? null;
 }
 
-/** The server's preview of the single order, which a pair does not send and so never asks for; `request` builds it while a single order is placed. */
-export function previewFor<T>(pairOn: boolean, request: () => T | null): T | null {
-  return pairOn ? null : request();
+/**
+ * Whether Place is open and what is listed under it. A pair is open when nothing stops it, whatever the single order's own state, which its unseen
+ * fields may hold in a problem (a trigger price not typed); a single order is open when `single` says it is. Both need the ticket ungated and idle.
+ */
+export function placeVerdict(input: { check: PairCheck | null; pairing: boolean; gate: string | null; busy: boolean; single: { ready: boolean; problems: string[] } }): { canPlace: boolean; listed: string[] } {
+  const { check, pairing, gate, busy, single } = input;
+  if (!pairing) return { canPlace: gate === null && !busy && single.ready, listed: single.problems };
+  return { canPlace: check?.ready === true && gate === null && !busy, listed: pairListed(check) };
 }
 
-/** Whether Place is open for a pair: nothing stops it, the ticket is not gated and no request is in flight, whatever the single order's own problems. */
-export function pairPlaceable(check: PairCheck | null, ticket: { gate: string | null; busy: boolean }): boolean {
-  return check?.ready === true && ticket.gate === null && !ticket.busy;
+/** The server's preview of a single market order, built by `request`; a pair sends no such order, so none is asked for while one is chosen. */
+export function singleOrderPreview<T>(pairing: boolean, request: () => T | null): T | null {
+  return pairing ? null : request();
 }
 
 /** What the ticket lists under a pair's Place button: only what stops the pair as a whole, since each field's own problem sits under that field. */

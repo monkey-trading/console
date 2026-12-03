@@ -14,7 +14,7 @@ import { formatMark } from "@/lib/price-format";
 import { describeSchedule } from "@/lib/schedule";
 import { setupGate } from "@/lib/setup-steps";
 import { checkPair, offeredPairs, pairOrders, PAIRS_PROTOCOL } from "@/lib/pair";
-import { pairListed, pairPlaceable, pairTriggerNote, previewFor } from "@/lib/pair-ticket";
+import { pairTriggerNote, placeVerdict, singleOrderPreview } from "@/lib/pair-ticket";
 import { placeOrder } from "@/lib/store/actions";
 import { placePair } from "@/lib/store/pair-actions";
 import { AMOUNT_INPUT } from "./amount-input";
@@ -77,7 +77,7 @@ export function DealTicket() {
   const pairDraft = usePairDraft(market, held);
   // A market order that concerns a hedge is previewed by the server at its exact size (#916); asked here, before any return, as a hook must be.
   const marketSize = market === undefined || kind !== "market" ? null : parseSize(sizeShown(typedSize, market, null, prefs.size === "last" ? (sizes[market.id] ?? null) : null));
-  const hedgeRequest = market === undefined || marketSize?.kind !== "qty" ? null : previewFor(pairDraft.on, () => previewRequest(state, market, { side, qty: marketSize.qty, resting: false }));
+  const hedgeRequest = market === undefined || marketSize?.kind !== "qty" ? null : singleOrderPreview(pairDraft.on, () => previewRequest(state, market, { side, qty: marketSize.qty, resting: false }));
   // The ticket is not asked about while it is off screen, as in a phone layout's other panes.
   const form = useRef<HTMLFormElement>(null);
   const previews = useOrderPreviews(store, hedgeRequest === null ? [] : [hedgeRequest], state.account, state.now, form);
@@ -139,9 +139,8 @@ export function DealTicket() {
   const folded = paused?.cause === "closed" ? MARKET_CLOSED : paused?.cause === "reduce_only" ? REDUCE_ONLY : null;
   const shownProblems = folded === null ? problems : problems.filter((p) => p !== folded);
   // An order that concerns a hedge waits for the server's preview of its size, which alone says whether it is admitted.
-  const canPlace = pairing ? pairPlaceable(pairCheck, { gate, busy: state.busy }) : (gate === null && !state.busy && shownProblems.length === 0 && sizeProblems.length === 0 && !sizeMissing && levels?.blocked !== true && offset?.awaited !== true);
+  const { canPlace, listed: listedProblems } = placeVerdict({ check: pairCheck, pairing, gate, busy: state.busy, single: { ready: shownProblems.length === 0 && sizeProblems.length === 0 && !sizeMissing && levels?.blocked !== true && offset?.awaited !== true, problems: shownProblems } });
   // A pair shows only what stops it as a whole here; each field's own refusal is under its field.
-  const listedProblems = pairing ? pairListed(pairCheck) : shownProblems;
   const places = market.places;
   const show = (value: bigint | null) => (value === null ? "—" : formatMark(value, places));
   const submitPair = () => {
