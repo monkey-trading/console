@@ -3,6 +3,7 @@
 import type { Fixed } from "../fixed";
 import type { EntitlementProof } from "./emissions";
 import type { ExitWallet } from "./exit-types";
+import type { SweepWallet } from "./sub-account-sweep";
 import type { TypedRequest } from "./eip712";
 import type { VaultDeposit } from "./provider-deposits";
 import type { DeploymentReads } from "./registry";
@@ -66,6 +67,10 @@ export interface Wallet {
   chainReads?: DeploymentReads;
   /** The vault's exit, which needs no node; absent from a wallet that reads no chain, such as a watched account's. */
   exit?: ExitWallet;
+  /** The exit's reads and transactions for another account of this wallet, which the vault pays at its own address; absent as `exit` is. */
+  exitFor?(account: string): ExitWallet;
+  /** Moves a sub-account's USDC to this wallet once the exit paid it there; absent as `exit` is. */
+  sweep?: SweepWallet;
   /** Whether the vault has paid this account's payout `nonce`; absent from a wallet that reads no chain, such as a watched account's. */
   claimed?(nonce: number): Promise<boolean>;
   /**

@@ -148,7 +148,7 @@ export class ExitWatch {
     const state = this.store.getSnapshot();
     if (wallet !== this.wallet) {
       this.wallet = wallet;
-      this.keeper.reset();
+      this.keeper.reset(); this.store.subExits.reset();
       this.stopRetry();
       this.retries = 0;
       this.refreshOwed = false;
@@ -161,6 +161,7 @@ export class ExitWatch {
     }
     if (wallet?.exit === undefined) return;
     this.paceRetry();
+    this.store.subExits.watch(state);
     if (this.refreshOwed && state.prompt === null) void this.refresh();
     const wait = nodeWait(state.attestation, state.stream);
     const ready = wait === "ready";
@@ -224,6 +225,7 @@ export class ExitWatch {
     await this.keeper.settle();
     await this.revalue(wallet, exit);
     await this.readClaims();
+    await this.store.subExits.read();
   }
 
   /** Reads what the vault holds for the account once the exit has started; the page shows why a read failed. False when it failed, so nothing is sent on what it held before. */

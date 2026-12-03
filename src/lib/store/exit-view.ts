@@ -220,7 +220,7 @@ export function exitView(exit: ExitState, wallet: { address: string; readOnly?: 
   return {
     ...base, phase, windowEnd, lines: [...lines, ...extras],
     rebuild: phase !== "none" && vault.hasCheckpoint && !current && !exit.nothing ? `engine exit-proof --log <copy of the public log> --seq ${vault.latestSeq} --account ${wallet.address}` : null,
-    canStart: phase === "due" && (!vault.hasCheckpoint || exit.terms?.root === vault.latestRoot),
+    canStart: phase === "due" && (!vault.hasCheckpoint || exit.terms?.root === vault.latestRoot || exit.subRows.some((row) => row.record?.proof.terms.root === vault.latestRoot)),
     register: left,
     refunds,
     registered, canClaim,

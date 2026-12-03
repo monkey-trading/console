@@ -12,6 +12,7 @@ import { loadAccount } from "./account";
 import { tickBars } from "./bars-tick";
 import { BarsSeed } from "./bars-seed";
 import { ExitWatch } from "./exit";
+import { SubAccountExits } from "./exit-accounts";
 import { accountNotice } from "./account-notice";
 import { eventAccount, FEED_LIMIT, feedFrom } from "./feed";
 import { LedgerReads } from "./ledger";
@@ -72,6 +73,7 @@ export class ConsoleStore {
   housePanelOpen = false; houseRead: Promise<void> | null = null; pricingAsked = 1; pricingRead = 0;
   /** The house panel's queue walk in flight, guarded apart from the log reads. Not part of the snapshot. */
   queueRead: Promise<void> | null = null;
+  readonly subExits = new SubAccountExits(this); // each sub-account's proof, claim and balance in the vault's exit
   readonly exit = new ExitWatch(this); // keeps the account's exit proof at the vault's latest root
   constructor(deps: StoreDeps) {
     this.deps = deps;

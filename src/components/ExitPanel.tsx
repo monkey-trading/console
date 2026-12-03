@@ -15,6 +15,7 @@ import { exitView, type ExitLine, type ExitTone } from "@/lib/store/exit-view";
 
 import { useConsole, useSession } from "./ConsoleProvider";
 import { ExitClaim } from "./ExitClaim";
+import { ExitSubAccounts } from "./ExitSubAccounts";
 import { Notice } from "./Notice";
 
 const BUTTON = "inline-flex min-h-11 cursor-pointer items-center rounded border border-line-2 px-3 py-2 text-caption text-fg-2 hover:border-glow hover:text-glow focus-visible:outline-2 focus-visible:outline-glow aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 lg:min-h-0";
@@ -76,6 +77,7 @@ export function ExitPanel() {
           )}
         </div>
       )}
+      <ExitSubAccounts />
       <Notice surface="exit" />
     </section>
   );
