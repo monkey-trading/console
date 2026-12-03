@@ -30,9 +30,9 @@ export class SubAccountExits {
 
   constructor(private readonly store: ConsoleStore) {}
 
-  private setRows(subRows: SubExitRow[]): void {
+  private setRows(subRows: SubExitRow[], subUnfound = false): void {
     const { exit } = this.store.getSnapshot();
-    if (exit.subRows.length > 0 || subRows.length > 0) this.store.patch({ exit: { ...exit, subRows } });
+    if (exit.subRows.length > 0 || subRows.length > 0 || exit.subUnfound !== subUnfound) this.store.patch({ exit: { ...exit, subRows, subUnfound } });
   }
 
   private scope(account: string): ExitScope {
@@ -83,20 +83,23 @@ export class SubAccountExits {
   private async readAll(): Promise<void> {
     const wallet = this.store.liveWallet;
     const { subAccounts, exit } = this.store.getSnapshot();
-    if (wallet === null || wallet.exitFor === undefined || exit.vault === null || !exit.vault.hasCheckpoint || subAccounts.owned.length === 0) {
-      this.setRows([]);
-      return;
-    }
+    if (wallet === null || wallet.exitFor === undefined || exit.vault === null || !exit.vault.hasCheckpoint) return this.setRows([]);
+    // Derived from the owner and the factory, so the list needs no node; what the node lists is added, and says which are its own.
+    const listed = new Set(subAccounts.owned.map((each) => each.account.toLowerCase()));
+    const derived = wallet.sweep?.derived() ?? null;
+    const accounts = new Map((derived ?? subAccounts.owned.map(({ index, account }) => ({ index, account }))).map(({ index, account }) => [account.toLowerCase(), index]));
+    for (const { index, account } of subAccounts.owned) accounts.set(account.toLowerCase(), index);
+    if (accounts.size === 0) return this.setRows([], derived === null && !subAccounts.read);
     const rows: SubExitRow[] = [];
-    for (const { index, account } of subAccounts.owned) {
+    for (const [account, index] of [...accounts].sort((a, b) => a[1] - b[1])) {
       if (this.store.liveWallet !== wallet) return;
-      rows.push(await this.readOne(wallet, wallet.exitFor(account), account.toLowerCase(), index));
+      rows.push(await this.readOne(wallet, wallet.exitFor(account), account, index, listed.has(account)));
     }
     if (this.store.liveWallet === wallet) this.setRows(rows);
   }
 
-  private async readOne(wallet: Wallet, exit: ExitWallet, account: string, index: number): Promise<SubExitRow> {
-    const row: SubExitRow = { account, index, record: null, claims: null, standing: null, problem: null };
+  private async readOne(wallet: Wallet, exit: ExitWallet, account: string, index: number, listed: boolean): Promise<SubExitRow> {
+    const row: SubExitRow = { account, index, listed, record: null, claims: null, standing: null, problem: null };
     const work = <T>(task: () => Promise<T>) => this.store.monkeySession.walletWork.work(wallet, task);
     try {
       const vault = this.store.getSnapshot().exit.vault;
@@ -178,7 +181,7 @@ export class SubAccountExits {
       return kept;
     } catch (error) {
       this.asked.delete(row.account); // a read that failed is made again
-      row.problem = errorText(error);
+      if (row.listed) row.problem = errorText(error); // a derived address the node cannot answer for says nothing
       return null;
     }
   }

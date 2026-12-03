@@ -36,7 +36,7 @@ function entryOf(row: SubExitRow, phase: ReturnType<typeof exitPhase> | null): S
     entry.lines.push(`${usdc(balance)} is held at this sub-account's address and can be moved to your wallet.`);
     entry.actions.push({ kind: "sweep", label: "Move to your wallet" });
   }
-  if (record === null && registered === 0n && balance === 0n && phase !== null && phase !== "none") entry.lines.push("No proof of funds is saved for this sub-account.");
+  if (row.listed && record === null && registered === 0n && balance === 0n && phase !== null && phase !== "none") entry.lines.push("No proof of funds is saved for this sub-account.");
   if (row.problem !== null) entry.lines.push(row.problem);
   return entry.lines.length === 0 ? null : entry;
 }
@@ -45,6 +45,12 @@ function entryOf(row: SubExitRow, phase: ReturnType<typeof exitPhase> | null): S
 export function subExitView(exit: Pick<ExitState, "vault" | "subRows">): SubExitEntry[] {
   const phase = exit.vault === null ? null : exitPhase(exit.vault);
   return exit.subRows.flatMap((row) => entryOf(row, phase) ?? []);
+}
+
+/** What the panel says when it cannot find the wallet's sub-accounts without the node; null when it can. */
+export function subExitUnfound(exit: Pick<ExitState, "vault" | "subUnfound">): string | null {
+  const phase = exit.vault === null ? null : exitPhase(exit.vault);
+  return exit.subUnfound && phase !== null && phase !== "none" ? "Sub-accounts cannot be found without the trading server, because this version of the app does not know where they are created." : null;
 }
 
 /** The line every page shows while a sub-account's funds need the owner in the vault's exit; null otherwise. */

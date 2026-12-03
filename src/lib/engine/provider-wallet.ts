@@ -123,7 +123,7 @@ export class ProviderWallet implements Wallet {
     this.sweep = new ProviderSweep(address, chain, this.provider, (to, data, action, progress) => this.send(to, data, action, progress));
   }
 
-  /** The exit for another account of this wallet, such as a sub-account. */ exitFor(account: Address): ProviderExit { return new ProviderExit(account, this.chain, this.provider, (data, action, progress) => this.send(this.chain.vault, data, action, progress)); }
+  /** The exit for another account of this wallet, such as a sub-account. */ exitFor(account: Address): ProviderExit { return new ProviderExit(account, this.chain, this.provider, (data, action, progress) => this.send(this.chain.vault, data, action, progress), this.exit.scan); }
 
   /**
    * Puts the wallet on the deployment's chain, offering to add a chain it does not know when the

@@ -5,7 +5,7 @@
 import { useId } from "react";
 
 import { claimSubAccountExit, registerSubAccountExit, sweepSubAccount } from "@/lib/store/exit-accounts-actions";
-import { subExitView, type SubExitActionKind } from "@/lib/store/exit-accounts-view";
+import { subExitUnfound, subExitView, type SubExitActionKind } from "@/lib/store/exit-accounts-view";
 
 import { useConsole, useSession } from "./ConsoleProvider";
 
@@ -16,6 +16,8 @@ export function ExitSubAccounts() {
   const { store } = useSession();
   const title = useId();
   const entries = subExitView(exit);
+  const unfound = subExitUnfound(exit);
+  if (unfound !== null) return <p role="status" className="border-t border-line-2 pt-3 text-caption leading-relaxed text-amber">{unfound}</p>;
   if (entries.length === 0) return null;
   const run = (kind: SubExitActionKind, account: string) => {
     if (busy) return;
