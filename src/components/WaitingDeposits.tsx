@@ -2,17 +2,18 @@
 
 /**
  * The deposits the server has not credited because of their eligibility check (monkey-trading/console#582), with why each
- * waits and what the trader can do. The list is loaded when the page opens and then follows the wallet's own account's
- * events: a waiting or held event sets its deposit's row, and a credit reads the rows' routes again (`lib/deposit-wait-reads.ts`).
- * A failed read keeps what the list showed, says it may be out of date, and loads the list afresh after a backoff (5 s
- * doubling to 2 minutes). A status region says what the list says, so each change, a failure and the recovery after it,
- * and a change of declaration that changes the words are announced.
+ * waits and what the trader can do. The list is loaded when the page opens and when the stream comes back from a gap,
+ * which it resumes past, each time again `CATCH_UP_MS` later, once the history index has taken what the stream carried
+ * before it; in between it follows the wallet's own account's events: a waiting or held event sets its deposit's row, and
+ * a credit reads the rows' routes again (`lib/deposit-wait-reads.ts`). A failed read keeps what the list showed, says it
+ * may be out of date, and loads the list afresh after a backoff (5 s doubling to 2 minutes). A status region says what the
+ * list says, so each change, a failure and the recovery after it, and a change of declaration are announced.
  */
 
 import { useEffect, useState } from "react";
 
 import { waitText } from "@/lib/deposit-wait";
-import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, concernsWaiting, coverageNote, creditsAccount, loadWaiting, recheckWaiting, waitingStatus, withEvents, type WaitingView } from "@/lib/deposit-wait-reads";
+import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, afterCredit, concernsWaiting, coverageNote, creditsAccount, feedReturned, loadWaiting, waitingStatus, withEvents, type WaitingView } from "@/lib/deposit-wait-reads";
 import { parseFixed } from "@/lib/fixed";
 import { formatUsdc } from "@/lib/vault";
 
@@ -20,6 +21,8 @@ import { useConsole, useSession } from "./ConsoleProvider";
 
 const FIRST_RETRY_MS = 5_000;
 const MAX_RETRY_MS = 120_000;
+/** How long after a load on open or on the stream's return it is made again, by when the history index has taken what the stream carried before. */
+const CATCH_UP_MS = 10_000;
 
 /** The list, under a status region that stays mounted so each change is announced; while no deposit waits, only what it cannot check. */
 export function WaitingDeposits() {
@@ -35,13 +38,15 @@ export function WaitingDeposits() {
     let live = true;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let catchUpTimer: ReturnType<typeof setTimeout> | undefined;
     let view = EMPTY_VIEW;
     const { client } = store.deps;
     const reads = { history: client.history.bind(client), pendingDeposit: client.stats.pendingDeposit, heldDeposit: client.stats.heldDeposit };
     // Every step runs after the one before, so a load and the events that arrive during it apply in order. A step that
-    // reads the server and fails, in part or whole, loads the list afresh after the backoff; one that only applies events reads nothing.
+    // reads the server and fails, in part or whole, loads the list afresh after the backoff, keeping a catch-up it owed;
+    // one that only applies events reads nothing.
     let steps = Promise.resolve();
-    const run = (step: () => Promise<WaitingView>, readsServer: boolean) => {
+    const run = (step: () => Promise<WaitingView>, readsServer: boolean, catchUp = false) => {
       steps = steps.then(async () => {
         if (!live) return;
         try {
@@ -54,23 +59,37 @@ export function WaitingDeposits() {
         if (!readsServer) return;
         failures = view.stale ? failures + 1 : 0;
         clearTimeout(timer);
-        if (failures > 0) timer = setTimeout(load, Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS));
+        if (failures > 0) timer = setTimeout(() => load(catchUp), Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS));
+        else if (catchUp) {
+          clearTimeout(catchUpTimer);
+          catchUpTimer = setTimeout(() => load(false), CATCH_UP_MS);
+        }
       });
     };
-    const load = () => run(() => loadWaiting(reads, account, view), true);
-    load();
-    const stop = client.subscribe((message) => {
+    const load = (catchUp: boolean) => run(() => loadWaiting(reads, account, view), true, catchUp);
+    load(true);
+    const stopEvents = client.subscribe((message) => {
       if (!concernsWaiting(account, message.events)) return;
       const credited = creditsAccount(account, message.events);
       run(async () => {
         const next = withEvents(view, account, message.seq, message.events);
-        return credited ? recheckWaiting(reads, next) : next;
+        return credited ? afterCredit(reads, account, next) : next;
       }, credited);
+    });
+    // What the stream did not carry, before its first connection or during a gap, is loaded.
+    let feed = store.getSnapshot().stream;
+    const stopFeed = client.watch((event) => {
+      if (event.type !== "feed") return;
+      const was = feed;
+      feed = event.status;
+      if (feedReturned(was, event.status)) load(true);
     });
     return () => {
       live = false;
-      stop();
+      stopEvents();
+      stopFeed();
       clearTimeout(timer);
+      clearTimeout(catchUpTimer);
     };
   }, [store, account]);
   const view = stored?.account === account ? stored.view : EMPTY_VIEW;

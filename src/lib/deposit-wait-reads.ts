@@ -1,12 +1,15 @@
 /**
  * The Funding page's list of the deposits its eligibility check keeps from being credited (monkey-trading/console#582), on
- * one model: the list is loaded when the page opens, from the wallet's own account's `deposit_pending` and `deposit_held`
- * events and each deposit's access route, and afterwards changes only on the account's events: a waiting or held event
- * sets its deposit's row, and a credit makes the rows' routes be read again. A read that fails is tried again by loading
- * the list afresh, backing off, and nothing else repeats.
+ * one model: the list is loaded when the page opens and when the stream comes back, each time again a short while later,
+ * from the wallet's own account's `deposit_pending` and `deposit_held` events and the rows it shows, each decided by its
+ * access route; in between it changes only on the account's events: a waiting or held event sets its deposit's row, and a
+ * credit makes the rows' routes be read again. A read that fails is tried again by loading the list afresh, backing off.
+ * The history only finds deposits, since its index trails the stream; the routes, read from the server's current state,
+ * decide them.
  */
 
 import type { AccessDepositWire, AccessReject, HeldDepositWire } from "./engine/access-types";
+import type { FeedStatus } from "./engine/attestation";
 import type { EngineEvent } from "./engine/event-types";
 import type { HistoryEvent, HistoryPage } from "./engine/types";
 import { confirmed, waitText, waitingDeposits, type WaitingDeposit } from "./deposit-wait";
@@ -48,11 +51,14 @@ const PAGES = 3;
 const CHECKS = 20;
 const AT_ONCE = 4;
 
-/** `deposit` as its route reads now (null once the route holds nothing under it, as credited or moved on); rejects when the route cannot be read. */
-function check(reads: WaitingReads, deposit: WaitingDeposit): Promise<WaitingDeposit | null> {
-  return deposit.held
-    ? reads.heldDeposit(deposit.chainRef).then((hold) => confirmed(deposit, hold === null ? null : { held: true, reason: hold.reason }))
-    : reads.pendingDeposit(deposit.chainRef).then((waiting) => confirmed(deposit, waiting === null ? null : { held: false }));
+/**
+ * `deposit` as its routes read now: still waiting, held (a waiting deposit the pending route no longer holds may have been
+ * held since, which the hold route then holds), or null once neither holds it, as credited; rejects when a route cannot be read.
+ */
+async function check(reads: WaitingReads, deposit: WaitingDeposit): Promise<WaitingDeposit | null> {
+  if (!deposit.held && (await reads.pendingDeposit(deposit.chainRef)) !== null) return confirmed(deposit, { held: false });
+  const hold = await reads.heldDeposit(deposit.chainRef);
+  return confirmed({ ...deposit, held: true }, hold === null ? null : { held: true, reason: hold.reason });
 }
 
 /** Each of `deposits` as its route reads now, `AT_ONCE` at a time; a route that cannot be read keeps the deposit, and says so. */
@@ -95,26 +101,38 @@ function newestFirst(a: { cursor: string }, b: { cursor: string }): number {
 }
 
 /**
- * The list as the server holds it now: the newest `CHECKS` deposits the account's screening events last left waiting or
- * held, each read from its route. A failed history read rejects, so the caller keeps what it showed and tries again.
+ * The list as the server holds it now: the rows shown, which the history may not hold yet, and the newest deposits the
+ * account's screening events last left waiting or held, up to `CHECKS` in all, each decided by its routes. A failed history
+ * read rejects, so the caller keeps what it showed and tries again.
  */
 export async function loadWaiting(reads: WaitingReads, account: string, before: WaitingView): Promise<WaitingView> {
   const [pending, held] = await Promise.all([screeningEvents(reads, account, "deposit_pending"), screeningEvents(reads, account, "deposit_held")]);
-  const found = waitingDeposits([...pending.events, ...held.events].sort(newestFirst));
-  const { rows, stale } = await checkAll(reads, found.slice(0, CHECKS));
+  const shown = new Set(before.rows.map((row) => row.chainRef));
+  // Each deposit's newest event, the history's or the row's, the rows shown first and then the rest newest first.
+  const newest = new Map<string, WaitingDeposit>();
+  for (const deposit of [...before.rows, ...waitingDeposits([...pending.events, ...held.events].sort(newestFirst))]) {
+    const kept = newest.get(deposit.chainRef);
+    if (kept === undefined || newestFirst(deposit, kept) < 0) newest.set(deposit.chainRef, deposit);
+  }
+  const candidates = [...newest.values()].sort((a, b) => Number(shown.has(b.chainRef)) - Number(shown.has(a.chainRef)) || newestFirst(a, b));
+  const { rows, stale } = await checkAll(reads, candidates.slice(0, CHECKS));
   const bounds = [pending.retainedFromMs, held.retainedFromMs].filter((ms) => ms !== null);
   return {
-    rows,
+    rows: rows.sort(newestFirst),
     loaded: true,
     stale,
     hadRows: before.hadRows || rows.length > 0,
-    truncated: pending.more || held.more || found.length > CHECKS,
+    truncated: pending.more || held.more || candidates.length > CHECKS,
     retainedFromMs: bounds.length === 0 ? null : Math.max(...bounds),
   };
 }
 
-/** The list with each row read again from its route, as after a credit to the account. */
-export async function recheckWaiting(reads: WaitingReads, view: WaitingView): Promise<WaitingView> {
+/**
+ * The list after a credit to the account: each row read again from its routes, or, while no load has succeeded, the list
+ * loaded afresh, since reading the rows known cannot find those a failed load did not.
+ */
+export async function afterCredit(reads: WaitingReads, account: string, view: WaitingView): Promise<WaitingView> {
+  if (!view.loaded) return loadWaiting(reads, account, view);
   const { rows, stale } = await checkAll(reads, view.rows);
   return { ...view, rows, stale };
 }
@@ -146,23 +164,37 @@ export function withEvents(view: WaitingView, account: string, seq: number, even
   return rows === view.rows ? view : { ...view, rows, hadRows: true };
 }
 
+/**
+ * Whether the stream going from `was` to `now` calls for a load: it has come live from a gap, which it resumes past, or on
+ * its first connection, which starts at the live end, so events before it are not carried.
+ */
+export function feedReturned(was: FeedStatus, now: FeedStatus): boolean {
+  return now === "live" && (was === "stale" || was === "connecting");
+}
+
 /** A deposit's USD amount as the list shows it. */
 function usdcOf(amount: string): string {
   const fixed = parseFixed(amount);
   return fixed === null ? "an amount that cannot be shown" : formatUsdc(fixed);
 }
 
-/** What the region says once the last waiting deposit has gone. */
-const NONE_WAITING = "None of your deposits is waiting for the eligibility check.";
-
 /**
- * What a polite status region says of the list, given whether the account has declared now: each deposit's amount and
- * state, and whether that may be out of date; that nothing could be checked; that none waits once the last has gone; or
- * nothing. The region announces whenever this changes, as the rows, the declaration or a failure change it.
+ * What a polite status region says of the list, given whether the account has declared now: each deposit's amount, state
+ * and what releases it, and whether that may be out of date; that nothing could be checked; that none of those checked
+ * waits once the last has gone, with what was not checked; or nothing. The region announces whenever this changes, as the
+ * rows, the declaration or a failure change it.
  */
 export function waitingStatus(view: WaitingView, declared: boolean | null): string {
-  if (view.rows.length === 0) return view.stale ? UNCHECKED_STATUS : view.hadRows ? NONE_WAITING : "";
-  const lines = view.rows.map((row) => `Your deposit of ${usdcOf(row.amount)} is ${row.held ? "held" : "waiting"}. ${waitText(row.held, row.reason, declared).why}`);
+  if (view.rows.length === 0) {
+    if (view.stale) return UNCHECKED_STATUS;
+    if (!view.hadRows) return "";
+    const note = coverageNote(view);
+    return note === null ? "None of your deposits is waiting for the eligibility check." : `None of the deposits checked here is waiting for the eligibility check. ${note}`;
+  }
+  const lines = view.rows.map((row) => {
+    const text = waitText(row.held, row.reason, declared);
+    return [`Your deposit of ${usdcOf(row.amount)} is ${row.held ? "held" : "waiting"}.`, text.why, ...(text.action === null ? [] : [text.action])].join(" ");
+  });
   return [...lines, ...(view.stale ? [STALE_STATUS] : [])].join(" ");
 }
 

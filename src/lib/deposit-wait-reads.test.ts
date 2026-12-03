@@ -4,7 +4,7 @@ import type { AccessReject } from "./engine/access-types";
 import type { EngineEvent } from "./engine/event-types";
 import type { HistoryEvent, HistoryPage } from "./engine/types";
 import type { WaitingDeposit } from "./deposit-wait";
-import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, concernsWaiting, coverageNote, creditsAccount, loadWaiting, recheckWaiting, waitingStatus, withEvents, type WaitingReads, type WaitingView } from "./deposit-wait-reads";
+import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, afterCredit, concernsWaiting, coverageNote, creditsAccount, feedReturned, loadWaiting, waitingStatus, withEvents, type WaitingReads, type WaitingView } from "./deposit-wait-reads";
 
 const ACCOUNT = "0x00000000000000000000000000000000000000a1";
 const OTHER = "0x00000000000000000000000000000000000000b2";
@@ -14,33 +14,37 @@ function screened(type: "deposit_pending" | "deposit_held", chainRef: string, re
   return { type, chain_ref: chainRef, account: ACCOUNT, payer: ACCOUNT, amount, reason, cursor: `${seq}:0`, ts: seq };
 }
 
-type Route = "gone" | "fail";
+/** What the server holds under a reference: waiting, held, neither (credited), or a route that cannot be read. */
+type Route = "waiting" | "held" | "gone" | "fail";
 
 /**
- * Reads over `events`, newest first, paged `size` at a time as the history route pages them, with routes that answer
- * `routes` by reference (holding the deposit otherwise); `checked` records the routes asked.
+ * Reads over `events`, newest first, paged `size` at a time as the history route pages them, with routes answering
+ * `routes` by reference, or as its row says it is when not named; `checked` records the routes asked, and `most` the most
+ * route reads under way at once.
  */
-function reads(events: HistoryEvent[], routes: { pending?: Record<string, Route>; held?: Record<string, Route> } = {}, size = 100, retained: number | null = null): WaitingReads & { checked: string[] } {
+function reads(events: HistoryEvent[], routes: Record<string, Route> = {}, size = 100, retained: number | null = null): WaitingReads & { checked: string[]; most: () => number } {
   const checked: string[] = [];
+  let active = 0;
+  let most = 0;
+  const answer = async <T,>(kind: string, chainRef: string, holds: (route: Route | undefined) => boolean, value: T): Promise<T | null> => {
+    checked.push(`${kind}:${chainRef}`);
+    active += 1;
+    most = Math.max(most, active);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    active -= 1;
+    if (routes[chainRef] === "fail") throw new Error("busy");
+    return holds(routes[chainRef]) ? value : null;
+  };
   return {
     checked,
+    most: () => most,
     history: async (_address, params) => {
       const ofKind = events.filter((event) => event.type === params.kind);
       const start = params.before === undefined ? 0 : Number(params.before);
       return { events: ofKind.slice(start, start + size), next: start + size < ofKind.length ? String(start + size) : null, retained_from_ms: retained } satisfies HistoryPage;
     },
-    pendingDeposit: async (chainRef) => {
-      checked.push(chainRef);
-      const route = routes.pending?.[chainRef];
-      if (route === "fail") throw new Error("busy");
-      return route === "gone" ? null : { account: ACCOUNT, payer: ACCOUNT, amount: "250", chain_ref: chainRef };
-    },
-    heldDeposit: async (chainRef) => {
-      checked.push(chainRef);
-      const route = routes.held?.[chainRef];
-      if (route === "fail") throw new Error("busy");
-      return route === "gone" ? null : { deposit: { account: ACCOUNT, payer: ACCOUNT, amount: "250", chain_ref: chainRef }, reason: "payer_sanctioned" };
-    },
+    pendingDeposit: (chainRef) => answer("pending", chainRef, (route) => route === undefined || route === "waiting", { account: ACCOUNT, payer: ACCOUNT, amount: "250", chain_ref: chainRef }),
+    heldDeposit: (chainRef) => answer("held", chainRef, (route) => route === undefined || route === "held", { deposit: { account: ACCOUNT, payer: ACCOUNT, amount: "250", chain_ref: chainRef }, reason: "payer_sanctioned" as const }),
   };
 }
 
@@ -50,14 +54,14 @@ const view = (rows: WaitingDeposit[], overrides: Partial<WaitingView> = {}): Wai
 describe("loadWaiting", () => {
   it("lists each deposit the screening events last left waiting or held, newest first, as its route reads now", async () => {
     const events = [screened("deposit_held", "0xb:0", "payer_sanctioned", 9), screened("deposit_pending", "0xa:1", "account_unknown", 8), screened("deposit_pending", "0xc:0", "payer_unknown", 6), screened("deposit_pending", "0xa:1", "eligibility_required", 4), screened("deposit_pending", "0xb:0", "payer_unknown", 3)];
-    const loaded = await loadWaiting(reads(events, { pending: { "0xc:0": "gone" } }), ACCOUNT, EMPTY_VIEW);
+    const loaded = await loadWaiting(reads(events, { "0xc:0": "gone" }), ACCOUNT, EMPTY_VIEW);
     expect(loaded).toEqual(view([row("0xb:0", 9, { held: true, reason: "payer_sanctioned" }), row("0xa:1", 8, { reason: "account_unknown" })]));
   });
 
   it("finds a deposit behind more than a page of newer screening events", async () => {
     const newer = Array.from({ length: 15 }, (_, i) => screened("deposit_pending", `0xp:${i}`, "source_unavailable", 1_000 - i));
     const gone = Object.fromEntries(newer.map((_, i) => [`0xp:${i}`, "gone" as const]));
-    const loaded = await loadWaiting(reads([...newer, screened("deposit_pending", "0xold:0", "payer_unknown", 5)], { pending: gone }, 10), ACCOUNT, EMPTY_VIEW);
+    const loaded = await loadWaiting(reads([...newer, screened("deposit_pending", "0xold:0", "payer_unknown", 5)], gone, 10), ACCOUNT, EMPTY_VIEW);
     expect(loaded).toMatchObject({ rows: [row("0xold:0", 5)], truncated: false });
   });
 
@@ -65,7 +69,7 @@ describe("loadWaiting", () => {
     const events = Array.from({ length: 25 }, (_, i) => screened("deposit_pending", `0xp:${i}`, "payer_unknown", 1_000 - i));
     const fake = reads(events);
     const loaded = await loadWaiting(fake, ACCOUNT, EMPTY_VIEW);
-    expect([loaded.rows.length, fake.checked, loaded.truncated]).toEqual([20, events.slice(0, 20).map((_, i) => `0xp:${i}`), true]);
+    expect([loaded.rows.length, fake.checked, loaded.truncated, fake.most()]).toEqual([20, events.slice(0, 20).map((_, i) => `pending:0xp:${i}`), true, 4]);
   });
 
   it("says older deposits were left when the screening events run past the pages a load reads", async () => {
@@ -76,11 +80,29 @@ describe("loadWaiting", () => {
 
   it("keeps what the newest event says of a deposit whose route fails, and says the list may be out of date", async () => {
     const events = [screened("deposit_held", "0xb:0", "payer_missing", 9), screened("deposit_pending", "0xb:0", "payer_unknown", 3)];
-    expect(await loadWaiting(reads(events, { held: { "0xb:0": "fail" } }), ACCOUNT, EMPTY_VIEW)).toMatchObject({ rows: [row("0xb:0", 9, { held: true, reason: "payer_missing" })], stale: true });
+    expect(await loadWaiting(reads(events, { "0xb:0": "fail" }), ACCOUNT, EMPTY_VIEW)).toMatchObject({ rows: [row("0xb:0", 9, { held: true, reason: "payer_missing" })], stale: true });
+  });
+
+  it("reads a waiting deposit the pending route no longer holds from the hold route, as one held since", async () => {
+    const loaded = await loadWaiting(reads([screened("deposit_pending", "0xa:1", "payer_unknown", 5)], { "0xa:1": "held" }), ACCOUNT, EMPTY_VIEW);
+    expect(loaded.rows).toEqual([row("0xa:1", 5, { held: true, reason: "payer_sanctioned" })]);
+  });
+
+  it("keeps deciding a row an event set that the history does not hold yet, by its routes", async () => {
+    // The index trails the stream: the row's event is not in the history the load reads.
+    const shown = view([row("0xe:0", 50, { amount: "1000", reason: "eligibility_required" })]);
+    expect((await loadWaiting(reads([screened("deposit_pending", "0xa:1", "payer_unknown", 5)]), ACCOUNT, shown)).rows).toEqual([row("0xe:0", 50, { amount: "1000", reason: "eligibility_required" }), row("0xa:1", 5)]);
+    expect((await loadWaiting(reads([], { "0xe:0": "gone" }), ACCOUNT, shown)).rows).toEqual([]);
+  });
+
+  it("takes a deposit's newer event from the history over an older row", async () => {
+    const shown = view([row("0xa:1", 5)]);
+    const loaded = await loadWaiting(reads([screened("deposit_held", "0xa:1", "payer_missing", 9)], { "0xa:1": "held" }), ACCOUNT, shown);
+    expect(loaded.rows).toEqual([row("0xa:1", 9, { held: true, reason: "payer_sanctioned" })]);
   });
 
   it("states from when the history is held, and remembers that the list has shown a deposit", async () => {
-    const loaded = await loadWaiting(reads([], {}, 100, 1_764_000_000_000), ACCOUNT, view([row("0xa:1", 5)]));
+    const loaded = await loadWaiting(reads([], { "0xa:1": "gone" }, 100, 1_764_000_000_000), ACCOUNT, view([row("0xa:1", 5)]));
     expect(loaded).toMatchObject({ rows: [], retainedFromMs: 1_764_000_000_000, hadRows: true });
   });
 
@@ -114,19 +136,36 @@ describe("the account's events", () => {
     expect(concernsWaiting(ACCOUNT, [credit])).toBe(true);
   });
 
-  it("reads each row's route again, dropping those its route no longer holds", async () => {
-    const fake = reads([], { pending: { "0xa:1": "gone" } });
-    const rechecked = await recheckWaiting(fake, view([row("0xa:1", 5), row("0xb:0", 4, { held: true, reason: "payer_missing" })]));
-    expect([fake.checked, rechecked.rows]).toEqual([["0xa:1", "0xb:0"], [row("0xb:0", 4, { held: true, reason: "payer_sanctioned" })]]);
+  it("reads each row's routes again after a credit, dropping those neither route holds", async () => {
+    const fake = reads([screened("deposit_pending", "0xz:0", "payer_unknown", 1)], { "0xa:1": "gone" });
+    const rechecked = await afterCredit(fake, ACCOUNT, view([row("0xa:1", 5), row("0xb:0", 4, { held: true, reason: "payer_missing" })]));
+    expect([[...fake.checked].sort(), rechecked.rows]).toEqual([["held:0xa:1", "held:0xb:0", "pending:0xa:1"], [row("0xb:0", 4, { held: true, reason: "payer_sanctioned" })]]);
     expect(rechecked.hadRows).toBe(true);
   });
 
   it("keeps a row whose route fails on a reading, and says the list may be out of date", async () => {
-    expect(await recheckWaiting(reads([], { pending: { "0xa:1": "fail" } }), view([row("0xa:1", 5)]))).toMatchObject({ rows: [row("0xa:1", 5)], stale: true });
+    expect(await afterCredit(reads([], { "0xa:1": "fail" }), ACCOUNT, view([row("0xa:1", 5)]))).toMatchObject({ rows: [row("0xa:1", 5)], stale: true });
+  });
+
+  it("loads the list after a credit while no load has succeeded, since reading the rows known cannot find the rest", async () => {
+    const failed: WaitingView = { ...EMPTY_VIEW, stale: true };
+    expect(await afterCredit(reads([screened("deposit_pending", "0xa:1", "payer_unknown", 5)]), ACCOUNT, failed)).toMatchObject({ rows: [row("0xa:1", 5)], loaded: true, stale: false });
+  });
+});
+
+describe("feedReturned", () => {
+  it("loads when the stream comes live from its first connection or a gap, and not while it stays live or drops", () => {
+    expect(feedReturned("connecting", "live")).toBe(true);
+    expect(feedReturned("stale", "live")).toBe(true);
+    expect(feedReturned("live", "live")).toBe(false);
+    expect(feedReturned("live", "stale")).toBe(false);
+    expect(feedReturned("stale", "connecting")).toBe(false);
   });
 });
 
 const WHY = "This deposit is waiting because the eligibility check has not yet been able to confirm the address that paid it.";
+const AUTOMATIC = "The trading server repeats the check automatically and will credit the deposit as soon as it succeeds. You do not need to do anything.";
+const SAID = `Your deposit of 250 USDC is waiting. ${WHY} ${AUTOMATIC}`;
 
 describe("waitingStatus", () => {
   it("says nothing while no deposit has waited, and that none waits once the last has gone", () => {
@@ -135,22 +174,30 @@ describe("waitingStatus", () => {
     expect(waitingStatus(view([], { hadRows: true }), null)).toBe("None of your deposits is waiting for the eligibility check.");
   });
 
-  it("says each deposit's amount and state, and whether that may be out of date", () => {
-    expect(waitingStatus(view([row("0xa:1", 5)]), null)).toBe(`Your deposit of 250 USDC is waiting. ${WHY}`);
-    expect(waitingStatus(view([row("0xa:1", 5)], { stale: true }), null)).toBe(`Your deposit of 250 USDC is waiting. ${WHY} ${STALE_STATUS}`);
-    expect(waitingStatus(view([row("0xa:1", 5, { held: true, reason: "payer_sanctioned" })]), null)).toMatch(/^Your deposit of 250 USDC is held\. This deposit is held/);
-    expect(waitingStatus(view([row("0xc:0", 7, { amount: "1000" })]), null)).toBe(`Your deposit of 1,000 USDC is waiting. ${WHY}`);
+  it("says none of those checked waits, with what was not checked, when the list left some", () => {
+    expect(waitingStatus(view([], { hadRows: true, truncated: true }), null)).toBe("None of the deposits checked here is waiting for the eligibility check. Only your most recent deposits are checked here, so an older deposit that is still waiting or held may not be shown.");
+    expect(waitingStatus(view([], { hadRows: true, retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }), null)).toMatch(/^None of the deposits checked here is waiting for the eligibility check\. Deposits made before 2026-11-03 04:00 UTC/);
+  });
+
+  it("says each deposit's amount, state and what releases it, and whether that may be out of date", () => {
+    expect(waitingStatus(view([row("0xa:1", 5)]), null)).toBe(SAID);
+    expect(waitingStatus(view([row("0xa:1", 5)], { stale: true }), null)).toBe(`${SAID} ${STALE_STATUS}`);
+    expect(waitingStatus(view([row("0xa:1", 5, { held: true, reason: "payer_sanctioned" })]), null)).toBe("Your deposit of 250 USDC is held. This deposit is held and will not be credited, because the eligibility check identified the address that paid it as subject to sanctions.");
+    expect(waitingStatus(view([row("0xc:0", 7, { amount: "1000" })]), null)).toBe(`Your deposit of 1,000 USDC is waiting. ${WHY} ${AUTOMATIC}`);
   });
 
   it("says nothing could be checked when a read fails with no deposit known, and the state again once one succeeds", () => {
     expect(waitingStatus({ ...EMPTY_VIEW, stale: true }, null)).toBe(UNCHECKED_STATUS);
-    expect(waitingStatus(view([row("0xa:1", 5)]), null)).toBe(`Your deposit of 250 USDC is waiting. ${WHY}`);
+    expect(waitingStatus(view([row("0xa:1", 5)]), null)).toBe(SAID);
   });
 
-  it("follows the declaration, so a declaration that changes the words changes what is said", () => {
+  it("follows the declaration, so a declaration that changes what releases a deposit changes what is said", () => {
     const required = view([row("0xa:1", 5, { reason: "eligibility_required" })]);
-    expect(waitingStatus(required, null)).toBe("Your deposit of 250 USDC is waiting. This deposit is waiting because your eligibility has not yet been declared.");
-    expect(waitingStatus(required, true)).toBe("Your deposit of 250 USDC is waiting. This deposit was waiting for your eligibility declaration, which has now been recorded.");
+    expect(waitingStatus(required, null)).toBe("Your deposit of 250 USDC is waiting. This deposit is waiting because your eligibility has not yet been declared. The deposit will be credited as soon as you sign the eligibility declaration in the account setup.");
+    expect(waitingStatus(required, true)).toBe(`Your deposit of 250 USDC is waiting. This deposit was waiting for your eligibility declaration, which has now been recorded. ${AUTOMATIC}`);
+    // The reason's words stay; what releases the deposit changes.
+    expect(waitingStatus(view([row("0xa:1", 5)]), false)).toBe(`Your deposit of 250 USDC is waiting. ${WHY} The deposit will be credited only once you sign the eligibility declaration in the account setup.`);
+    expect(waitingStatus(view([row("0xa:1", 5)]), true)).toBe(SAID);
   });
 });
 
