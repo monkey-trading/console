@@ -4,6 +4,7 @@
  * identifiers numbers, and every enum is snake_case.
  */
 
+import type { SubAccountRejectWire } from "./sub-account-types";
 import type { AccessReject } from "./access-types";
 import type { EngineEvent } from "./event-types";
 export type { EngineEvent } from "./event-types";
@@ -110,6 +111,8 @@ export interface RestingOrder {
   stop_loss?: string;
   /** From V96, the trailing stop an entry order's fill attaches, in bps, in place of a stop loss. */
   trail_bps?: number;
+  /** From V99, the order id of the other leg of the pair this order rests with. */
+  link?: OrderId;
 }
 
 /** The account's signature, nonce, and expiry. */
@@ -212,10 +215,9 @@ export type Reject =
   | { kind: "too_many_session_keys"; max: number }
   /** A cancel-all or close-all sequenced before the node's protocol reached V44; it used no nonce. */
   | { kind: "batch_unsupported" }
-  /** From V94, an opening whose index is not the owner's next, which is `expected`. */
-  | { kind: "sub_account_index"; expected: number }
-  | { kind: "too_many_sub_accounts"; max?: number } | { kind: "not_credited" } | { kind: "sub_account_refused" } | { kind: "sub_accounts_unavailable" }
-  | { kind: "below_minimum_transfer"; minimum?: string } | { kind: "transfer_target" }
+  | SubAccountRejectWire
+  /** A pair of linked orders sequenced before the node's protocol reached V99; it used no nonce. */
+  | { kind: "oco_unsupported" }
   | LevelReject
   | NotesReject;
 
@@ -245,7 +247,7 @@ export type EngineCommand =
   | { type: "tick" }
   | ({ type: "admin"; action?: string } & UpsertMarket)
   | { type: "signed_admin"; command?: { action?: string } & UpsertMarket }
-  | { type: "place_order" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" | "access_open_sub_account" | "access_transfer_funds" };
+  | { type: "place_order" | "access_place_oco" | "access_open_sub_account" | "access_transfer_funds" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" };
 
 /** The `set_params` fields of an `AdminCommand::SetParams` as the log serializes them, flat beside `action`. */
 export interface SetParams {
@@ -293,5 +295,6 @@ export interface HistoryPage {
   retained_from_ms: number | null; // when the served history begins, in ms: older events are not served; null while none is held
 }
 export type { CancelAllRequest, CloseAllRequest, CloseEntry } from "./batch-types";
+export type { OcoLeg, OcoRequest } from "./pair-types";
 export type { PayoutEntry, PayoutsPage, QueuedWithdrawal, SignedWithdrawal, WithdrawalAuthorization, WithdrawalPage } from "./withdrawal-types";
 export type { MarketQuote, QuoteStep } from "./quote-types";

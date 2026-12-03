@@ -155,6 +155,7 @@ export class FakeClient implements EngineClient {
   async attestEligibility(): Promise<never> { throw new EngineError(501, "no"); }
   async placeOrder(): Promise<never> { throw new EngineError(501, "no"); }
   async cancelOrder(): Promise<never> { throw new EngineError(501, "no"); }
+  async placeOco(): Promise<never> { throw new EngineError(501, "no"); }
   async cancelAll(): Promise<never> { throw new EngineError(501, "no"); }
   async closeAll(): Promise<never> { throw new EngineError(501, "no"); }
   async setPositionLevels(): Promise<never> { throw new EngineError(501, "no"); }

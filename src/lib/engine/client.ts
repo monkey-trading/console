@@ -16,7 +16,7 @@ import type { OrderPreviewRequest, OrderPreviewWire } from "./portfolio-types";
 import type { ServerRead } from "./status-types";
 import type { SignerFloor } from "./signer-naming";
 import type { StatsReads } from "./stats-types";
-import type { AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OrderRequest, PayoutsPage, PositionLevelsRequest, PriceRules, Reject, SessionKeyRequest, SessionKeyRevocationRequest, SignedWithdrawal, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketId, MarketQuote, MarketView } from "./types";
+import type { AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OcoRequest, OrderRequest, PayoutsPage, PositionLevelsRequest, PriceRules, Reject, SessionKeyRequest, SessionKeyRevocationRequest, SignedWithdrawal, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketId, MarketQuote, MarketView } from "./types";
 import type { MarkPage, MarkResolution } from "./mark-types";
 
 /** What a 429 for an account over its volume tier's request rate names: the tier and the requests a second it admits. */
@@ -177,6 +177,12 @@ export interface EngineClient {
   attestEligibility(request: EligibilityRequest): Promise<ActionResult>;
   placeOrder(request: OrderRequest): Promise<ActionResult>;
   cancelOrder(request: CancelRequest): Promise<ActionResult>;
+  /**
+   * Rests two limit or stop orders in one market on one signature and one nonce (from V99): one `order_accepted` each, or a lone
+   * `order_rejected` naming the leg it refuses by `client_id` (0 for a refusal of the whole request). A fill of either leg cancels the other as `linked`.
+   * A node that predates the route answers 404.
+   */
+  placeOco(request: OcoRequest): Promise<ActionResult>;
   /**
    * Cancels every resting order of the account on one signature and one nonce (from V44): one
    * `order_cancelled` apiece, none when nothing rests, or a lone `order_rejected` (`client_id` 0)

@@ -86,6 +86,24 @@ export function placeOrder(state: MockState, req: OrderRequest): ActionResult {
   return { seq: state.emit({ type: "place_order" }, events).seq, events };
 }
 
+/**
+ * The engine's `validate_order` checks of a limit or stop order that need no other order: its trigger price, the levels it names, and, when it
+ * grows the position, its value at the trigger price. The working order slots are the caller's, as a pair needs two.
+ */
+export function restingRefusal(state: MockState, req: OrderRequest, account: AccountState, qty: Fixed): Reject | null {
+  const runtime = state.markets.get(req.market);
+  if (req.kind.kind === "market" || runtime === undefined) return null;
+  const price = parseFixed(req.kind.price);
+  if (price === null || price <= 0n || price > MAX_INPUT) return { kind: "invalid_order", reason: "trigger price" };
+  const refused = checkNamedLevels(state, req, price);
+  if (refused !== null) return refused;
+  const growsHere = growthOf(account.positions.get(req.market)?.qty ?? 0n, req.side === "buy" ? qty : -qty).grows;
+  if (growsHere && notionalOf(qty, price) < fixedFromWire(runtime.listed.spec.min_order_notional)) {
+    return { kind: "invalid_order", reason: `below the minimum order of ${runtime.listed.spec.min_order_notional} USD at the trigger price` };
+  }
+  return null;
+}
+
 /** An order's events; `cause` is what its fill is booked as, which names why closing the whole position removes its levels. */
 export function orderEvents(state: MockState, req: OrderRequest, account: AccountState, cause: FillCause = "order"): EngineEvent[] {
   const qty = parseFixed(req.qty);
@@ -110,14 +128,8 @@ export function orderEvents(state: MockState, req: OrderRequest, account: Accoun
     if (!outcome.ok) return rejected(req, outcome.reject);
     return [accepted, ...fillEvents(outcome), ...(named.kind === "levels" ? [attachLevels(state, account, req.account, req.market, req.side, named.levels)] : [])];
   }
-  const price = parseFixed(req.kind.price);
-  if (price === null || price <= 0n || price > MAX_INPUT) return rejected(req, { kind: "invalid_order", reason: "trigger price" });
-  const refused = checkNamedLevels(state, req, price);
+  const refused = restingRefusal(state, req, account, qty);
   if (refused !== null) return rejected(req, refused);
-  const growsHere = growthOf(runtime ? account.positions.get(req.market)?.qty ?? 0n : 0n, req.side === "buy" ? qty : -qty).grows;
-  if (growsHere && notionalOf(qty, price) < fixedFromWire(runtime.listed.spec.min_order_notional)) {
-    return rejected(req, { kind: "invalid_order", reason: `below the minimum order of ${runtime.listed.spec.min_order_notional} USD at the trigger price` });
-  }
   // From V66 the account's tier names how many orders it rests, in place of the parameters' cap; from V79 each market holding levels takes one.
   const slot = slotRefusal(state, account);
   if (slot !== null) return rejected(req, slot);
@@ -134,8 +146,11 @@ export function cancelOrder(state: MockState, req: CancelRequest): ActionResult 
   const account = state.account(req.account);
   identifySigner(state, req.account, account, req.auth);
   const events: EngineEvent[] = [];
-  if (account.orders.delete(req.order_id)) events.push({ type: "order_cancelled", account: req.account, order_id: req.order_id, reason: "client" });
-  else events.push({ type: "order_rejected", account: req.account, client_id: 0, reason: { kind: "unknown_order" } });
+  const order = account.orders.get(req.order_id);
+  if (order !== undefined) {
+    account.orders.delete(req.order_id);
+    events.push({ type: "order_cancelled", account: req.account, order_id: req.order_id, reason: "client" }, ...cancelLinked(account, req.account, order));
+  } else events.push({ type: "order_rejected", account: req.account, client_id: 0, reason: { kind: "unknown_order" } });
   return { seq: state.emit({ type: "cancel_order" }, events).seq, events };
 }
 
@@ -165,6 +180,8 @@ export function triggerResting(state: MockState, only?: string, orderId?: number
   // The engine works through triggered orders by global order id, oldest first, whoever placed them.
   queued.sort((a, b) => a.order.order_id - b.order.order_id);
   for (const { address, account, order } of queued) {
+    // A leg its partner's fill or cancellation has taken off the book is no longer there to trigger.
+    if (account.orders.get(order.order_id) !== order) continue;
     const runtime = state.markets.get(order.market);
     const qty = parseFixed(order.qty);
     const level = order.kind.kind === "market" ? null : parseFixed(order.kind.price);
@@ -186,9 +203,9 @@ export function triggerResting(state: MockState, only?: string, orderId?: number
     // A stop the order names replaces the guarantee the position holds, which the fill's reserve and caps leave out (`named_stop`).
     const namesStop = order.stop_loss !== undefined || order.trail_bps !== undefined;
     const outcome = fillOrder(state, { address, market: order.market, side: order.side, qty, reduceOnly: order.reduce_only, orderId: order.order_id, ...(namesStop ? { namedStop: { guaranteed: null } } : {}) });
-    if (outcome.ok) events.push(...fillEvents(outcome), ...attachOrderLevels(state, address, account, order));
+    if (outcome.ok) events.push(...fillEvents(outcome), ...cancelLinked(account, address, order), ...attachOrderLevels(state, address, account, order));
     else if (outcome.reject.kind === "close_spread_ceiling") events.push(...fillClosingSlice(state, address, order, qty, limit));
-    else events.push({ type: "order_cancelled", account: address, order_id: order.order_id, reason: "unfillable" });
+    else events.push({ type: "order_cancelled", account: address, order_id: order.order_id, reason: "unfillable" }, ...cancelLinked(account, address, order));
   }
   return events;
 }
@@ -209,8 +226,14 @@ function fillClosingSlice(state: MockState, address: string, order: RestingOrder
     // The closing slice leaves no position on the order's side for its levels.
     if (outcome.ok) events.push(...fillEvents(outcome), ...attachOrderLevels(state, address, state.account(address), order));
   }
-  events.push({ type: "order_cancelled", account: address, order_id: order.order_id, reason: "unfillable" });
+  events.push({ type: "order_cancelled", account: address, order_id: order.order_id, reason: "unfillable" }, ...cancelLinked(state.account(address), address, order));
   return events;
+}
+
+/** From V99, the cancel of `removed`'s partner, if it still rests, as `linked`: a pair stands or falls together (`cancel_linked`). */
+export function cancelLinked(account: AccountState, address: string, removed: RestingOrder): EngineEvent[] {
+  if (removed.link === undefined || !account.orders.delete(removed.link)) return [];
+  return [{ type: "order_cancelled", account: address, order_id: removed.link, reason: "linked" }];
 }
 
 /** From V79, the position a working order's fill left on its side takes the order's levels, which fire at once if its closing price already reaches one. */

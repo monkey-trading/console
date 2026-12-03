@@ -278,6 +278,9 @@ position at exactly its level after a gap and the account pays the premium.
 `TRADING_SCENARIO=subaccounts` runs the sub-accounts scenario instead, on a server whose configuration names a
 sub-account factory: a wallet opens two sub-accounts, moves cash to the first, and trades in it after one wallet
 signature, its withdrawal is refused, and a close-out in it is noticed by name while the main account is in use.
+`TRADING_SCENARIO=oco` runs the one-cancels-other scenario instead, on a server that gives a fresh wallet four working
+order places: a breakout pair is placed and its buy stop fills after a restart, cancelling the sell stop, a pair of
+exits has one leg cancelled from Orders, which cancels both, and a take profit fills and cancels its stop loss.
 `TRADING_SCENARIO=portfolio` runs the portfolio margin scenario instead, in which a BTC-USD and ETH-USD
 hedge earns a margin offset, closing one of its positions alone is refused, a stop order on that
 position is executed when it is triggered, and Close hedge closes the hedge whole.

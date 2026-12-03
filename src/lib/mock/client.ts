@@ -4,7 +4,7 @@ import { checkAttestation, type AttestationStatus } from "../engine/attestation"
 import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type NotesRoutes, type SignatureChecks, type Unsubscribe } from "../engine/client";
 import type { EmissionSchedule } from "../engine/emission-schedule";
 import type { EntitlementProof } from "../engine/emissions";
-import type { EligibilityClass, AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OrderRequest, PayoutsPage, PositionLevelsRequest, SessionKeyRequest, SessionKeyRevocationRequest, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketView } from "../engine/types";
+import type { EligibilityClass, AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OcoRequest, OrderRequest, PayoutsPage, PositionLevelsRequest, SessionKeyRequest, SessionKeyRevocationRequest, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketView } from "../engine/types";
 import type { MarkPage, MarkResolution } from "../engine/mark-types";
 import type { OrderPreviewRequest, OrderPreviewWire } from "../engine/portfolio-types";
 import type { HouseState } from "../engine/house-state";
@@ -17,6 +17,7 @@ import { MockVaultExit } from "./exit";
 import { accountViewOf } from "./account-view";
 import { mockHex } from "./hex";
 import { cancelAll, closeAll } from "./batch";
+import { placeOco } from "./oco";
 import { setPositionLevels } from "./level-request";
 import { previewOrder } from "./preview";
 import { attestEligibility, cancelOrder, checkAccess, placeOrder } from "./orders";
@@ -69,8 +70,7 @@ export class MockEngineClient implements EngineClient {
 
   constructor(readonly state: MockState) {
     this.stats = mockStats(state);
-    this.notes = mockNotes(state);
-    this.subAccounts = mockSubAccounts(state);
+    this.notes = mockNotes(state); this.subAccounts = mockSubAccounts(state);
     this.vaultExit = new MockVaultExit(state);
   }
 
@@ -223,6 +223,7 @@ export class MockEngineClient implements EngineClient {
     return placeOrder(this.state, request);
   }
 
+  async placeOco(request: OcoRequest): Promise<ActionResult> { return placeOco(this.state, request); }
   async cancelOrder(request: CancelRequest): Promise<ActionResult> {
     return cancelOrder(this.state, request);
   }

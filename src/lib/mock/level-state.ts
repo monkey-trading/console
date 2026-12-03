@@ -69,12 +69,12 @@ export function settleLevels(account: AccountState, address: string, market: Mar
 }
 
 /**
- * The refusal for a new working order slot, or null while one is free: the tier's limit where its table
- * names one (from V66), else the mock's cap; each market holding levels takes one slot (from V79).
+ * The refusal for `needed` new working order slots (a pair takes two, from V99), or null while that many are free: the tier's limit
+ * where its table names one (from V66), else the mock's cap; each market holding levels takes one slot (from V79).
  */
-export function slotRefusal(state: MockState, account: AccountState): Reject | null {
-  const used = account.orders.size + account.levels.size;
+export function slotRefusal(state: MockState, account: AccountState, needed = 1): Reject | null {
+  const used = account.orders.size + account.levels.size + needed;
   const { tier, terms } = tierOfAccount(state, account);
-  if (terms?.maxRestingOrders != null) return used >= terms.maxRestingOrders ? { kind: "tier_order_limit", tier, max: terms.maxRestingOrders } : null;
-  return used >= MAX_RESTING ? { kind: "invalid_order", reason: `your account already has the maximum of ${MAX_RESTING} working orders` } : null;
+  if (terms?.maxRestingOrders != null) return used > terms.maxRestingOrders ? { kind: "tier_order_limit", tier, max: terms.maxRestingOrders } : null;
+  return used > MAX_RESTING ? { kind: "invalid_order", reason: `your account already has the maximum of ${MAX_RESTING} working orders` } : null;
 }

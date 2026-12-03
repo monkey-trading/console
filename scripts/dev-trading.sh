@@ -35,6 +35,12 @@
 # with a guaranteed stop loss whose premium the account read states, the stop made ordinary (releasing the premium) and guaranteed again from the
 # position row, and a restart with the mid far under the stop closing the position at exactly its level with no spread and the premium charged.
 #
+# TRADING_SCENARIO=oco runs the one-cancels-other scenario instead (scripts/live/dev-oco.live.test.ts), on a node whose genesis gives a fresh wallet four
+# working order places: a buy stop below the market price and a sell stop above it stopped at the ticket, a breakout pair placed on one nonce and listed
+# with each leg naming the other, the buy stop filled after a restart with a higher mid and the sell stop cancelled with it, a pair of exits placed on the
+# long and stopped at the ticket for a size above the position, one leg cancelled from Orders taking the other, a second pair whose take profit fills after
+# a restart and cancels its stop loss, and a pair stopped at the ticket and refused by the node with one place left.
+#
 # TRADING_SCENARIO=portfolio runs the portfolio margin scenario instead (scripts/live/dev-portfolio.live.test.ts), on a node whose
 # genesis keeps the dev BTC-USD and ETH-USD offset group and gives tier 0 a 5% margin floor: a lone BTC-USD long shows no portfolio
 # detail, a hedge of it is previewed and earns an offset, closing its ETH-USD leg alone is refused at the ticket and at its Close as the
@@ -82,8 +88,9 @@ case "$scenario" in
   guaranteed) test_file=scripts/live/dev-guaranteed.live.test.ts ;;
   portfolio) test_file=scripts/live/dev-portfolio.live.test.ts ;;
   notes) test_file=scripts/live/dev-notes.live.test.ts ;;
+  oco) test_file=scripts/live/dev-oco.live.test.ts ;;
   subaccounts) test_file=scripts/live/dev-subaccounts.live.test.ts ;;
-  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio, notes or subaccounts, not $scenario" >&2; exit 1 ;;
+  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio, notes, oco or subaccounts, not $scenario" >&2; exit 1 ;;
 esac
 api_port="${TRADING_API_PORT:-18080}"
 access_port="${TRADING_ACCESS_PORT:-28846}"
@@ -144,6 +151,10 @@ if scenario == "tiers":
         {"threshold": "5000000", "day_divisor": 1, "best_price_share_bps": 10000, "max_resting_orders": 10, "requests_per_second": 12,
          "fee_discount_bps": 2000, "financing_discount_bps": 1000, "emissions_boost_bps": 2500},
     ]
+if scenario == "oco":
+    # The dev tiers with four working order places at tier 0, which three orders and a pair that needs two leave one short of; a table names a limit for every tier or none, never falling.
+    for places, tier in enumerate(cfg["genesis"]["params"]["volume_tiers"], start=4):
+        tier["max_resting_orders"] = places
 if scenario == "portfolio":
     # The dev tiers with production's 5% margin floor at tier 0, under which closing one leg of a hedge can raise the initial margin past the equity.
     cfg["genesis"]["params"]["volume_tiers"][0]["margin_floor_bps"] = 500
@@ -226,6 +237,10 @@ if ! ENGINE_NODE_URL="$api" ENGINE_BIN="$engine_bin" NODE_CONFIG="$node_config" 
   echo "--- the last lines of $work/access-source.log ---" >&2
   tail -n 20 "$work/access-source.log" >&2
   exit 1
+fi
+if [[ "$scenario" == oco ]]; then
+  echo "PASS: a pair with a leg on the wrong side of the price stopped at the ticket, a breakout pair placed on one nonce with each leg linked to the other, the buy stop filled and the sell stop cancelled with it, a pair of exits stopped for a size above the position, one leg's cancel taking the other, a take profit filled with its stop loss cancelled, and a pair stopped at the ticket and refused by the server with one working order place left"
+  exit 0
 fi
 if [[ "$scenario" == subaccounts ]]; then
   echo "PASS: two sub-accounts opened at the addresses the factory derives, a wrong index and bad transfers refused, cash moved to the first, the terminal acting for it after one wallet signature, its orders filled in it alone, a withdrawal refused, the second sub-account trading another market after a signature of its own, the main account trading with its own key, and a close-out of the first sub-account noticed by name with the others untouched"

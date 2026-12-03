@@ -48,7 +48,7 @@ function stressTerms(level: StressLevel): string {
  * `notice` its pending listing notice, and `closeoutBps` the close-out level; null when the node has given none or they are not current.
  * `paramsNote` says why they are missing: a read failed, the node serves none, or a change is unread.
  */
-export function MarketInfo({ market, spreadTiers, ownBands, preview, side, price, slippageBps, stress, closeoutBps, notice, paramsNote, levelDistance }: { market: MarketModel; spreadTiers: readonly SpreadTier[]; ownBands: boolean; preview: TicketPreview; side: Side; price: Fixed | null; slippageBps: number; stress: StressLevel | null; closeoutBps: number | null; notice: ListingNotice | null; paramsNote: string | null; levelDistance: number | null }) {
+export function MarketInfo({ market, spreadTiers, ownBands, preview, side, price, slippageBps, stress, closeoutBps, notice, paramsNote, levelDistance, forOrder = true }: { market: MarketModel; spreadTiers: readonly SpreadTier[]; ownBands: boolean; preview: TicketPreview; side: Side; price: Fixed | null; slippageBps: number; stress: StressLevel | null; closeoutBps: number | null; notice: ListingNotice | null; paramsNote: string | null; levelDistance: number | null; forOrder?: boolean }) {
   const worst = price === null ? null : side === "buy" ? price + bpsOf(price, slippageBps) : price - bpsOf(price, slippageBps);
   const useBps = preview.marginUseBps;
   const filled = preview.houseCap > 0n ? Math.min(8, Math.ceil(Number((preview.markNotional * 8n) / preview.houseCap) || 0)) : 0;
@@ -65,11 +65,11 @@ export function MarketInfo({ market, spreadTiers, ownBands, preview, side, price
         <dl className="space-y-3">
           <div className={ROW}><dt className="text-fg-3">Market hours</dt><dd className={market.open ? "text-glow" : "text-ember"}>{market.open ? "Open" : "Closed"} · {describeSchedule(market.view.schedule)}</dd></div>
           <div className={ROW}><dt className="text-fg-3">Stress level</dt><dd className={`text-right ${STRESS_TONE[market.stress] ?? ""}`}>{market.stress} · {stressName}{stress !== null ? <span className="block text-fg-3">{stressTerms(stress)}</span> : paramsNote !== null && <span className="block text-fg-3">{paramsNote}</span>}</dd></div>
-          <div className={ROW}><dt className="text-fg-3">Margin rate</dt><dd>{preview.marginRateBps === null ? "—" : `${formatMovePercent(preview.marginRateBps).replace("+", "")} of the new position`}</dd></div>
-          <div className={ROW}><dt className="text-fg-3">Required margin</dt><dd>{usd(preview.marginAdded)}</dd></div>
-          <div className={ROW}><dt className="text-fg-3">Leverage</dt><dd>{preview.impliedLeverage === null ? "—" : `${preview.impliedLeverage}×`}</dd></div>
-          <div className={ROW}><dt className="text-fg-3">Quoted price</dt><dd>{price === null ? "—" : formatMark(price, market.places)}</dd></div>
-          {preview.worstPrice !== null && <div className={ROW}><dt className="text-fg-3">Worst price allowed</dt><dd>{worst === null ? "—" : formatMark(worst, market.places)}</dd></div>}
+          {forOrder && <div className={ROW}><dt className="text-fg-3">Margin rate</dt><dd>{preview.marginRateBps === null ? "—" : `${formatMovePercent(preview.marginRateBps).replace("+", "")} of the new position`}</dd></div>}
+          {forOrder && <div className={ROW}><dt className="text-fg-3">Required margin</dt><dd>{usd(preview.marginAdded)}</dd></div>}
+          {forOrder && <div className={ROW}><dt className="text-fg-3">Leverage</dt><dd>{preview.impliedLeverage === null ? "—" : `${preview.impliedLeverage}×`}</dd></div>}
+          {forOrder && <div className={ROW}><dt className="text-fg-3">Quoted price</dt><dd>{price === null ? "—" : formatMark(price, market.places)}</dd></div>}
+          {forOrder && preview.worstPrice !== null && <div className={ROW}><dt className="text-fg-3">Worst price allowed</dt><dd>{worst === null ? "—" : formatMark(worst, market.places)}</dd></div>}
           {levelDistance !== null && <div className={ROW}><dt className="text-fg-3">Minimum distance for take profit and stop loss</dt><dd className="text-right">{spokenRate(levelDistance)}<span className="mt-1 block text-left text-label leading-relaxed text-fg-3">{describeLevelDistance(levelDistance)}</span></dd></div>}
         </dl>
         <div>
@@ -80,17 +80,21 @@ export function MarketInfo({ market, spreadTiers, ownBands, preview, side, price
           <p className="mt-2 text-label leading-relaxed text-fg-3">Each trade is charged the spread shown for each portion of the position that it opens or closes.{stress !== null && stress.size_spread_multiplier_bps !== 10_000 ? ` At the current stress level, these spreads are multiplied by ${formatMultiplier(stress.size_spread_multiplier_bps)}.` : ""}</p>
           {changes.map((line) => <p key={line} className="mt-2 text-label leading-relaxed text-amber">{line}</p>)}
         </div>
-        <div>
-          <p className="flex justify-between text-label"><span className="text-fg-3">Margin use after order</span><span className={useBps !== null && useBps > 9_000 ? "text-ember" : "text-glow"}>{useBps === null ? "—" : formatMovePercent(useBps).replace("+", "")}</span></p>
-          <UseBar bps={useBps ?? 0} />
-        </div>
-        <div>
-          <p className="flex justify-between text-label"><span className="text-fg-3">Share of the exposure limit</span><span className="text-fg-2">{capShare}%</span></p>
-          <div aria-hidden="true" className="mt-2 flex h-1.5 gap-1">
-            {Array.from({ length: 8 }, (_, segment) => <span key={segment} className={`flex-1 rounded-sm ${segment < filled ? "bg-glow/70" : "bg-line-2"}`} />)}
-          </div>
-          <p className="mt-2 text-label leading-relaxed text-fg-3">The house limits its net exposure in {market.symbol} to {usd(preview.houseCap)}, across all traders&apos; positions. The bar shows your order&apos;s size as a share of that limit. An order that would take the house&apos;s exposure beyond the limit is rejected, even if the order alone is smaller than the limit.</p>
-        </div>
+        {forOrder && (
+          <>
+            <div>
+              <p className="flex justify-between text-label"><span className="text-fg-3">Margin use after order</span><span className={useBps !== null && useBps > 9_000 ? "text-ember" : "text-glow"}>{useBps === null ? "—" : formatMovePercent(useBps).replace("+", "")}</span></p>
+              <UseBar bps={useBps ?? 0} />
+            </div>
+            <div>
+              <p className="flex justify-between text-label"><span className="text-fg-3">Share of the exposure limit</span><span className="text-fg-2">{capShare}%</span></p>
+              <div aria-hidden="true" className="mt-2 flex h-1.5 gap-1">
+                {Array.from({ length: 8 }, (_, segment) => <span key={segment} className={`flex-1 rounded-sm ${segment < filled ? "bg-glow/70" : "bg-line-2"}`} />)}
+              </div>
+              <p className="mt-2 text-label leading-relaxed text-fg-3">The house limits its net exposure in {market.symbol} to {usd(preview.houseCap)}, across all traders&apos; positions. The bar shows your order&apos;s size as a share of that limit. An order that would take the house&apos;s exposure beyond the limit is rejected, even if the order alone is smaller than the limit.</p>
+            </div>
+          </>
+        )}
         <dl className="space-y-3 border-t border-line pt-4 text-label leading-relaxed text-fg-3">
           <div><dt className="text-fg-2">Reference</dt><dd>The reference price combines live prices from the exchanges and data providers that this market uses into a single price.</dd></div>
           <div><dt className="text-fg-2">Execution</dt><dd>Orders are executed at the reference price plus or minus the spread. The spread depends on the size of your position, the market&apos;s stress level and any extra spread applied to your account.</dd></div>

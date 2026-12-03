@@ -3,6 +3,11 @@
 import type { ActionResult } from "./client";
 import type { Address, RequestAuth } from "./types";
 
+/** The refusals of the sub-account requests (from V94): an opening whose index is not the owner's next (`expected`), ten opened, an owner never credited, a sub-account that opens another, no factory, a transfer under the minimum, and a destination that is no account of the owner's. */
+export type SubAccountRejectWire =
+  | { kind: "sub_account_index"; expected: number } | { kind: "too_many_sub_accounts"; max?: number } | { kind: "not_credited" } | { kind: "sub_account_refused" } | { kind: "sub_accounts_unavailable" }
+  | { kind: "below_minimum_transfer"; minimum?: string } | { kind: "transfer_target" };
+
 /** `POST /v1/sub-accounts`: `account` is the owner, `index` the sub-account it opens, from 0. */
 export interface OpenSubAccountRequest {
   account: Address;

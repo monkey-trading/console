@@ -11,6 +11,7 @@ import { describeLevelEvent, describeLevelReject } from "./level-words";
 import { formatDue } from "./notes-view";
 import { subAccountName } from "./sub-accounts";
 import { describeSubAccountReject } from "./sub-account-words";
+import { describeLinkedCancel } from "./pair-words";
 import { describeNotesRefusal, describeSubscriptionFunds } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
 import { noPriceRefusal } from "./unpriced";
@@ -81,6 +82,7 @@ export function describeReject(reject: Reject): string {
     case "expiry_too_far": return "The request was rejected because its expiry time was too far ahead of the server's time. Check that your device clock is correct, then try again.";
     case "too_many_session_keys": return reject.max === MAX_SESSION_KEYS_PER_ACCOUNT ? "This account already has the maximum number of session keys." : "This account has added too many session keys in a short time. One more can be added each hour.";
     case "batch_unsupported": return "This server does not yet support cancelling or closing everything in a single request.";
+    case "oco_unsupported": return "This server does not yet support placing a pair of linked orders.";
     case "notes_refused": return describeNotesRefusal(reject.reason);
     case "sub_account_index":
     case "too_many_sub_accounts":
@@ -118,6 +120,9 @@ function describeInvalidOrder(reason: string): string {
   if (reason === "no price to measure levels from") return "No price is available for this market, so the take profit and stop loss cannot be checked. Please try again once prices are updating.";
   if (reason === "a reduce-only order names no levels") return "An order that only reduces a position cannot set a take profit or stop loss.";
   if (reason === "the market names no minimum level distance") return "This market does not accept take-profit and stop-loss levels.";
+  // The engine's reasons for a pair it cannot take (`execution/oco.rs`).
+  if (reason === "a pair rests limit and stop orders") return "A pair of orders can contain only limit and stop orders.";
+  if (reason === "the legs of a pair name one market") return "Both orders of a pair must be in the same market.";
   if (reason === "a stop loss and a trailing stop are not both named") return "A position has either a stop loss or a trailing stop. Choose one of them and try again.";
   return `This order cannot be placed. ${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.$/, "")}.`;
 }
@@ -155,7 +160,7 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "withdrawal_queued": return `Withdrawal queued: ${usd(event.amount)}`;
     case "withdrawal_queue_updated": return `Withdrawal queue updated: ${usd(event.remaining)} still to be paid`;
     case "eligibility_attested": return `Eligibility declared (${event.class.replace("_", " ")})`;
-    case "order_cancelled": return event.reason === "client" ? `Order ${event.order_id} cancelled` : `Order ${event.order_id} could not be filled and was cancelled`;
+    case "order_cancelled": return event.reason === "client" ? `Order ${event.order_id} cancelled` : event.reason === "linked" ? describeLinkedCancel(event.order_id) : event.reason === "split" ? `Order ${event.order_id} cancelled because of a share split` : `Order ${event.order_id} could not be filled and was cancelled`;
     case "order_rejected": return `Order rejected: ${describeReject(event.reason)}`;
     case "withdrawal_rejected": return `Withdrawal rejected: ${describeReject(event.reason)}`;
     case "emission_allocated": return `MONKEY earned: ${formatMonkey(BigInt(event.amount))} (reward period ${event.period})`;
