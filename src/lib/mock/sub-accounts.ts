@@ -59,6 +59,7 @@ export function openSubAccount(state: MockState, req: OpenSubAccountRequest): Ac
   identifySigner(state, req.account, owner, req.auth);
   const refuse = (reason: Reject) => logged(state, "access_open_sub_account", { type: "sub_account_rejected", account: req.account, index: req.index, reason });
   if (owner.eligibility === null) return refuse({ kind: "access", reason: "eligibility_required" });
+  if (!state.credited.has(req.account.toLowerCase())) return refuse({ kind: "not_credited" });
   const opened = state.subAccounts.of(req.account).length;
   if (opened >= MAX_SUB_ACCOUNTS) return refuse({ kind: "too_many_sub_accounts", max: MAX_SUB_ACCOUNTS });
   if (req.index !== opened) return refuse({ kind: "sub_account_index", expected: opened });

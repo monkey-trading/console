@@ -25,7 +25,7 @@ import { noteDeposit } from "./setup";
 import { readWalletUsdc } from "./wallet-usdc";
 import { followWallet } from "./wallet-follow";
 import { SUB_ACCOUNT_WITHDRAW_NOTE } from "../sub-accounts";
-import { forgetAccounts, notifyFor } from "./acting";
+import { forgetAccounts, hasRememberedAccount, notifyFor } from "./acting";
 import { adoptStoredKey, KEY_EXPIRED, NO_ACCOUNT, NO_SESSION, release, sessionEnded } from "./wallet-session";
 
 export { REQUEST_TTL_MS, STATEMENTS };
@@ -96,7 +96,8 @@ export async function connectWallet(store: ConsoleStore, optionId: string, quiet
     // its connection by itself and finds the key expired ends as any expiry does. A connect the user just
     // made, by pressing it or by the pairing a reload falls back to, is the reconnection that would ask for.
     const reattached = quiet && (connected !== undefined || optionId !== "walletconnect");
-    if (adoptStoredKey(store, wallet) === "expired" && reattached) {
+    // A sub-account remembered for this wallet may hold a key that is still live: the main key's expiry then drops it alone, as it does with that account in use.
+    if (adoptStoredKey(store, wallet) === "expired" && reattached && !hasRememberedAccount(store, wallet.address)) {
       sessionEnded(store, KEY_EXPIRED);
       return false;
     }

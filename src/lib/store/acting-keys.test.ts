@@ -126,6 +126,15 @@ describe("a sub-account's key", () => {
     expect(storage.held.has(name)).toBe(true);
   });
 
+  it("frees the account's cap refusal when a stream message revokes one of its keys", async () => {
+    const { node, store } = await authorized();
+    store.patch({ sessionRefusal: { kind: "too_many_session_keys", max: 10 } });
+    const key = [...(node.client.state.sessionKeys.get(sub(0))?.keys() ?? [])][0] ?? "";
+    node.client.state.emit({ type: "revoke_session_key" }, [{ type: "session_key_revoked", account: sub(0), session_key: key }]);
+    await settle();
+    expect(store.getSnapshot().sessionRefusal).toBeNull();
+  });
+
   it("is forgotten when a stream message revokes it", async () => {
     const { node, store } = await authorized();
     const key = [...(node.client.state.sessionKeys.get(sub(0))?.keys() ?? [])][0] ?? "";

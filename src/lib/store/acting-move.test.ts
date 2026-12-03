@@ -194,3 +194,39 @@ describe("the main key's end seen in another tab while a sub-account is in use",
     expect(store.sessionKey).toBeNull();
   });
 });
+
+describe("a reload after the main key expired", () => {
+  it("does not end the connection when a sub-account is remembered for the wallet", async () => {
+    const storage = memoryStorage();
+    const first = await rig(2, 20_000, storage);
+    chooseAccount(first.store, sub(0));
+    await settle();
+    await buy(first.store);
+    // The main key's stored entry has passed its expiry; the sub-account's has not.
+    const mainName = sessionKeyName(keyScope(first.store, walletOf(first.store)));
+    const entry = JSON.parse(storage.held.get(mainName) ?? "{}") as { expiresAt: number };
+    storage.held.set(mainName, JSON.stringify({ ...entry, expiresAt: 1 }));
+    const again = await open(first.node, storage);
+    expect(again.store.getSnapshot().wallet).not.toBeNull();
+  });
+});
+
+describe("a late outcome during the restore", () => {
+  it("is said once the successor has restored the account it belongs to", async () => {
+    const old = await rig(2, 20_000);
+    chooseAccount(old.store, sub(0));
+    await settle();
+    const next = successor(old);
+    await moveToNode(old.store, next);
+    // The successor has not restored the sub-account yet when the old server's late outcome lands.
+    expect(next.getSnapshot().subAccounts.acting).toBeNull();
+    old.store.notify("positions", "Nothing was closed: no price is available.");
+    expect(next.getSnapshot().notices.positions).toBeUndefined();
+    for (let i = 0; i < 4; i += 1) {
+      await settle();
+      await next.refresh(true);
+    }
+    expect(next.getSnapshot().subAccounts.acting).toBe(sub(0));
+    expect(next.getSnapshot().notices.positions?.text).toBe("Nothing was closed: no price is available.");
+  });
+});

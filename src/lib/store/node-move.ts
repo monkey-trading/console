@@ -62,6 +62,8 @@ function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
   const acting = old.getSnapshot().subAccounts.acting;
   let carried = carriedNotices(old.getSnapshot().notices);
   let sentOnNext = false;
+  // Outcomes that landed on the old store while the successor had not yet restored the account they belong to: said once it has.
+  let waiting: [string, Notices[NoticeSurface] & object][] = [];
   const sameAccount = () => next.getSnapshot().wallet?.address.toLowerCase() === account;
   // An outcome belongs to the account it was for: it is not said while the successor acts for another.
   const sameActing = () => next.getSnapshot().subAccounts.acting === acting;
@@ -77,6 +79,13 @@ function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
     stopNext();
     say();
   });
+  const stopWaiting = next.subscribe(() => {
+    if (waiting.length === 0 || !sameAccount() || !sameActing() || sentOnNext) return;
+    const said = waiting;
+    waiting = [];
+    stopWaiting();
+    next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(said) } });
+  });
   const stopSent = next.subscribe(() => {
     if (!next.getSnapshot().busy) return;
     sentOnNext = true;
@@ -87,7 +96,9 @@ function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
     const later = carriedNotices(old.getSnapshot().notices);
     const fresh = Object.entries(later).filter(([surface, notice]) => carried[surface as NoticeSurface]?.id !== notice.id);
     carried = later;
-    if (fresh.length > 0 && !sentOnNext && (account === undefined || (sameAccount() && sameActing()))) next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(fresh) } });
+    if (fresh.length === 0 || sentOnNext) return;
+    if (account === undefined || (sameAccount() && sameActing())) next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(fresh) } });
+    else if (acting !== null) waiting = [...waiting, ...fresh];
   });
 }
 

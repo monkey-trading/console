@@ -9,6 +9,7 @@ import { absFixed, fixedFromWire, formatFixedPlaces, formatUsd } from "./fixed";
 import { formatMonkey, formatRate } from "./format";
 import { describeLevelEvent, describeLevelReject } from "./level-words";
 import { formatDue } from "./notes-view";
+import { subAccountName } from "./sub-accounts";
 import { describeSubAccountReject } from "./sub-account-words";
 import { describeNotesRefusal, describeSubscriptionFunds } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
@@ -191,7 +192,7 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "session_key_registered": return null;
     case "session_key_revoked": return null;
     case "session_key_rejected": return null;
-    case "sub_account_opened": return `Sub-account ${event.index + 1} opened`;
+    case "sub_account_opened": return `${subAccountName(event.index)} opened`;
     case "sub_account_rejected": return null; // refused where it was asked for
     case "funds_transferred": return `Cash transferred to another of your accounts: ${usd(event.amount)}`;
     case "funds_received": return `Cash received from another of your accounts: ${usd(event.amount)}`;

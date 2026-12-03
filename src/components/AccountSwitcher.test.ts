@@ -40,6 +40,12 @@ describe("the account switcher", () => {
   });
 
   it("holds the control while a request is out, so no request is left under another account", () => {
+    const closed = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(null) }, AccountSwitcher);
+    // The name starts with the visible text: the button's own id comes before the hidden label's.
+    const id = /<button[^>]*aria-labelledby="([^ "]+) ([^ "]+)"/.exec(closed);
+    expect(id?.[1]).toMatch(/-button$/);
+    expect(id?.[2]).toMatch(/-label$/);
+    expect(closed).toMatch(/<span id="[^"]*-label" class="sr-only">Account in use<\/span>/);
     expect(render({ wallet: WALLET, protocolVersion: 98, busy: true, subAccounts: subAccounts(null) }, AccountSwitcher)).toMatch(/<button[^>]*\sdisabled=""/);
     expect(render({ wallet: WALLET, protocolVersion: 98, busy: false, subAccounts: subAccounts(null) }, AccountSwitcher)).not.toMatch(/<button[^>]*\sdisabled=""/);
   });

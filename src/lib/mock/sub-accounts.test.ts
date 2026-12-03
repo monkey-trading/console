@@ -170,6 +170,15 @@ describe("a session key's request", () => {
   });
 });
 
+describe("an owner never credited", () => {
+  it("is refused at admission: a never-credited account is answered 403 before the log", async () => {
+    const node = await funded(1_000);
+    const other = "0xdef0000000000000000000000000000000000002";
+    node.client.state.account(other).eligibility = "professional";
+    await expect(node.client.subAccounts.open({ account: other, index: 0, auth: { nonce: 0, expires_at: node.client.state.now + 60_000, signature: `0x${"ab".repeat(65)}` } })).rejects.toMatchObject({ status: 403 });
+  });
+});
+
 describe("an owner that has not declared", () => {
   it("is refused an opening in the log, naming the declaration", async () => {
     const node = await funded(1_000);

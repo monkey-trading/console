@@ -138,7 +138,7 @@ export function revocationFreesSlot(store: ConsoleStore): void {
 }
 
 /**
- * The main account's key is dead, by expiry or revocation. While the terminal acts for a sub-account with a key of its own it does not end
+ * The main account's key is dead, by expiry or revocation. While the terminal acts for a sub-account it does not end
  * the connection: the key alone is dropped, and the main account's next request authorizes this browser again.
  */
 export function mainKeyDied(store: ConsoleStore, why: string | null): void {

@@ -12,6 +12,7 @@ import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, t
 import { creditDeposits } from "./deposits";
 import { eventAccount } from "./feed";
 import { keyScope } from "./session";
+import { revokeClears } from "../setup-steps";
 import { noteSessionRevoked } from "./wallet-session";
 import { type NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
@@ -30,6 +31,9 @@ function rememberedAccount(store: ConsoleStore, owner: string): string | null {
     return null;
   }
 }
+
+/** Whether this browser remembers a sub-account for `owner`. */
+export const hasRememberedAccount = (store: ConsoleStore, owner: string): boolean => rememberedAccount(store, owner) !== null;
 
 /** Remembers the selection, or forgets it for the main account; best effort, as every stored convenience is. */
 function remember(store: ConsoleStore, owner: string, acting: string | null): void {
@@ -131,6 +135,9 @@ export function noteSubKeysRevoked(store: ConsoleStore, events: StreamMessage["e
   const wallet = store.liveWallet;
   for (const e of events) {
     if (e.type !== "session_key_revoked" || store.subKeys.addressOf(e.account) !== e.session_key.toLowerCase()) continue;
+    // A freed slot of the account in use lets it ask for a key again.
+    const refusal = store.getSnapshot().sessionRefusal;
+    if (isActing(store.getSnapshot(), e.account) && refusal !== null && revokeClears(refusal)) store.patch({ sessionRefusal: null });
     store.subKeys.drop(e.account);
     if (wallet !== null && store.deps.persistence !== undefined) removeSessionKey(store.deps.persistence, keyScope(store, wallet, e.account), e.session_key);
   }
