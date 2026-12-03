@@ -59,7 +59,7 @@ describe("an account's card", () => {
   it("warns an account near its close-out level beside its figures, and no other", () => {
     const near = render(createElement(AccountCard, { row: row("Main account", account(190, { positions: [{ market: 1, qty: 1n, entry: 1n, closeout: null, closeFee: null }] })), inUse: true, read: true }));
     expect(text(near)).toContain(CLOSEOUT_NOTE);
-    expect(text(render(createElement(AccountCard, { row: row("Main account", account(5_000)), inUse: true, read: true })))).not.toContain(CLOSEOUT_NOTE);
+    expect(render(createElement(AccountCard, { row: row("Main account", account(5_000)), inUse: true, read: true }))).not.toContain('role="status"');
   });
 
   it("says no cash has reached a sub-account the node holds nothing for, and shows dashes until the accounts are read", () => {

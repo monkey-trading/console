@@ -105,3 +105,12 @@ describe("the owner's toxicity score", () => {
     expect(decodeAccount(view).toxicity).toBeUndefined();
   });
 });
+
+describe("the working orders an account's card counts", () => {
+  it("counts each position holding levels as one, beside the resting orders, as the ticket does", () => {
+    const levels = { takeProfit: fixedFromInt(1), stopLoss: null, trailBps: null, guaranteed: false } as never;
+    const held = { ...account(1_000), orders: [{} as never], positions: [{ market: 1, qty: 1n, entry: 1n, closeout: null, closeFee: null, levels }, { market: 2, qty: 1n, entry: 1n, closeout: null, closeFee: null }] };
+    expect(cardFigures(held).find(([label]) => label === "Working orders")?.[1]).toBe("2");
+  });
+});
+

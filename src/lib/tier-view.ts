@@ -80,7 +80,7 @@ export function ticketLimits(account: AccountModel | null, market: MarketId, mar
 }
 
 /** The working order slots an account uses: one per working order and, from V79, one per position holding levels (#900, D7). */
-function slotsOf(account: AccountModel): { resting: number; levelSlots: number } {
+export function slotsOf(account: AccountModel): { resting: number; levelSlots: number } {
   const levelSlots = account.positions.filter((p) => p.levels !== undefined).length;
   return { resting: account.orders.length + levelSlots, levelSlots };
 }

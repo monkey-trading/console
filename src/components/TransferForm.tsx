@@ -47,7 +47,7 @@ export function TransferForm({ rows, read }: { rows: readonly AccountRow[]; read
   return (
     <section id="transfer" aria-labelledby={`${id}-title`} className="rounded-xl border border-line-2 bg-ink-1 p-4">
       <h3 id={`${id}-title`} className="text-label tracking-caps text-fg-3 uppercase">Transfer</h3>
-      <form onSubmit={(event) => { event.preventDefault(); if (ready && value !== null && source !== undefined && target !== undefined) { const sent = `${fromPick}|${toPick}|${amount}`; setDone(""); void transferCash(store, source.address, target.address, value).then((moved) => { if (moved) { if (draft.current === sent) setAmount(""); setDone(`Transferred ${sent} USDC from ${source.name} to ${target.name}.`); } }); } }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (ready && value !== null && source !== undefined && target !== undefined) { const sent = `${fromPick}|${toPick}|${amount}`; const said = amount; setDone(""); void transferCash(store, source.address, target.address, value).then((moved) => { if (moved) { if (draft.current === sent) setAmount(""); setDone(`Transferred ${said} USDC from ${source.name} to ${target.name}.`); } }); } }}>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Select label="From" value={from} options={options} onChange={setFrom} />
           <Select label="To" value={to} options={options} onChange={setTo} />

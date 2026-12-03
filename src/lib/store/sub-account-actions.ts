@@ -7,6 +7,7 @@ import { describeReject } from "../messages";
 import { OPEN_FROM_MAIN } from "../sub-account-words";
 import { accountNameOf, MAIN_NAME, MAX_SUB_ACCOUNTS, subAccountName } from "../sub-accounts";
 import { nextIndex } from "../accounts-view";
+import { loadAccount } from "./account";
 import { accountsKey } from "./accounts-feed";
 import { domainOf, signed } from "./signing";
 import type { ConsoleStore } from "./store";
@@ -34,11 +35,14 @@ export async function openSubAccount(store: ConsoleStore): Promise<boolean> {
   const refused = out.result.events.find((e): e is Extract<EngineEvent, { type: "sub_account_rejected" }> => e.type === "sub_account_rejected");
   if (refused !== undefined) store.notify("accounts", describeOpenReject(refused.reason));
   // The next index comes from the wallet's account read, so it is waited for until it lists what opened (a few tries, since a failed read is swallowed by the store): a second press must not ask for the index just opened.
-  await store.refresh(true);
-  for (let tries = 0; refused === undefined && tries < 8 && store.getSnapshot().subAccounts.owned.length <= index; tries += 1) {
+  // It reads the wallet's own account itself, outside the shared refresh queue, which streamed ticks can keep running without end.
+  const wallet = store.liveWallet;
+  for (let tries = 0; tries < 8; tries += 1) {
+    await loadAccount(store, false);
+    if (refused !== undefined || store.liveWallet !== wallet || store.getSnapshot().subAccounts.owned.length > index) break;
     await new Promise((resolve) => setTimeout(resolve, 500));
-    await store.refresh(true);
   }
+  void store.refresh(true);
   store.houseStats.refresh(accountsKey(store.getSnapshot()));
   return refused === undefined;
 }

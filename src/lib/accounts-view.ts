@@ -3,6 +3,7 @@
 import { freeCash, withdrawableOf } from "./account-figures";
 import { fixedToWire, formatFixedPlaces, type Fixed } from "./fixed";
 import type { AccountModel } from "./models";
+import { slotsOf } from "./tier-view";
 import { MAIN_NAME, MAX_SUB_ACCOUNTS, subAccountName, type OwnedAccount } from "./sub-accounts";
 
 /** An account of the wallet as the page lists it: the main account first, then each sub-account in index order. */
@@ -48,7 +49,7 @@ export function cardFigures(account: AccountModel | null): [string, string][] {
   if (account === null) return [["Equity", "$0.00"], ["Free margin", "$0.00"], ["Withdrawable", "$0.00"], ["Margin", "$0.00"], ["Open positions", "0"], ["Working orders", "0"]];
   return [
     ["Equity", usd(account.equity)], ["Free margin", usd(freeCash(account))], ["Withdrawable", usd(withdrawableOf(account))], ["Margin", usd(account.margin)],
-    ["Open positions", String(account.positions.length)], ["Working orders", String(account.orders.length)],
+    ["Open positions", String(account.positions.length)], ["Working orders", String(slotsOf(account).resting)],
   ];
 }
 

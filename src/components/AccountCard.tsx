@@ -38,9 +38,11 @@ export function AccountCard({ row, inUse, read }: { row: AccountRow; inUse: bool
         ))}
       </dl>
       {/* Its place is held while the figures load, so the notes arriving moves nothing below. */}
-      <div className="min-h-12 bg-ink-1 px-4 pb-3 sm:min-h-8">
+      <div className="bg-ink-1 px-4 pb-3">
         {read && row.account === null && row.name !== MAIN_NAME && <p className="text-label leading-relaxed text-fg-3">{UNFUNDED_NOTE}</p>}
         {warn && <p role="status" className="text-label leading-relaxed text-ember">{CLOSEOUT_NOTE}</p>}
+        {/* An invisible copy of the longest note holds its wrapped height while none shows. */}
+        {!(read && row.account === null && row.name !== MAIN_NAME) && !warn && <p aria-hidden="true" className="invisible text-label leading-relaxed">{CLOSEOUT_NOTE}</p>}
       </div>
     </li>
   );
