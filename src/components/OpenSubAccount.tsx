@@ -23,6 +23,8 @@ export function OpenSubAccount() {
   // Held from the press until the accounts read again lists what opened, so the next press asks for the next index.
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState("");
+  // The index last opened: the control stays held until the accounts list it, even after the waiting gave up.
+  const [opened, setOpened] = useState(-1);
   const heading = useRef<HTMLHeadingElement>(null);
   return (
     <section aria-labelledby={`${id}-title`} className="rounded-xl border border-line-2 bg-ink-1 p-4">
@@ -32,7 +34,7 @@ export function OpenSubAccount() {
       ) : (
         <>
           <p className="mt-3 text-caption leading-relaxed text-fg-2">This opens {subAccountName(index)}. Your wallet asks for one signature.</p>
-          <button type="button" aria-disabled={busy || pending || !subAccounts.read || gate.blocked} aria-describedby={gate.describedBy} onClick={() => { if (busy || pending || !subAccounts.read || gate.blocked || index === null) return; setPending(true); void openSubAccount(store).then((opened) => { setPending(false); if (opened) { setDone(`${subAccountName(index)} opened.`); if (index + 1 >= MAX_SUB_ACCOUNTS) heading.current?.focus(); } }); }} className={`mt-3 ${BUTTON}`}>Open sub-account<span className="sr-only"> {subAccountName(index)}</span></button>
+          <button type="button" aria-disabled={busy || pending || (index !== null && index <= opened) || !subAccounts.read || gate.blocked} aria-describedby={gate.describedBy} onClick={() => { if (busy || pending || (index !== null && index <= opened) || !subAccounts.read || gate.blocked || index === null) return; setPending(true); void openSubAccount(store).then((taken) => { setPending(false); if (taken) { setOpened(index); setDone(`${subAccountName(index)} opened.`); if (index + 1 >= MAX_SUB_ACCOUNTS) heading.current?.focus(); } }); }} className={`mt-3 ${BUTTON}`}>Open sub-account<span className="sr-only"> {subAccountName(index)}</span></button>
         </>
       )}
       {gate.note}

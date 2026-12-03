@@ -28,10 +28,11 @@ export async function openSubAccount(store: ConsoleStore): Promise<boolean> {
     store.notify("accounts", `You already have ${MAX_SUB_ACCOUNTS} sub-accounts, which is the most you can open.`);
     return false;
   }
+  const from = store.liveWallet;
   const out = await signed(store, "accounts", `open ${subAccountName(index)}`, (t, account) => openSubAccountTypedData(domainOf(store), account, index, t), (auth, wallet) =>
     store.deps.client.subAccounts.open({ account: wallet.address, index, auth }), "report",
   );
-  if (!out.ok) return false;
+  if (!out.ok || store.liveWallet !== from) return false; // a connection that changed while it was out says nothing of its answer
   const refused = out.result.events.find((e): e is Extract<EngineEvent, { type: "sub_account_rejected" }> => e.type === "sub_account_rejected");
   if (refused !== undefined) store.notify("accounts", describeOpenReject(refused.reason));
   // The next index comes from the wallet's account read, so it is waited for until it lists what opened (a few tries, since a failed read is swallowed by the store): a second press must not ask for the index just opened.
@@ -44,6 +45,7 @@ export async function openSubAccount(store: ConsoleStore): Promise<boolean> {
   }
   void store.refresh(true);
   store.houseStats.refresh(accountsKey(store.getSnapshot()));
+  if (refused === undefined && store.liveWallet === from && store.getSnapshot().subAccounts.owned.length <= index) store.notify("accounts", `${subAccountName(index)} was opened, but your accounts have not updated yet. The app will try again automatically.`, "info");
   return refused === undefined;
 }
 
@@ -64,10 +66,11 @@ export async function transferCash(store: ConsoleStore, from: string, to: string
   const state = store.getSnapshot();
   const fromName = accountNameOf(state, from) ?? MAIN_NAME;
   const toName = accountNameOf(state, to) ?? MAIN_NAME;
+  const from_ = store.liveWallet;
   const out = await signed(store, "transfer", `transfer ${wire} USDC from ${fromName} to ${toName}`, (t) => transferTypedData(domainOf(store), from, to, wire, t), (auth) =>
     store.deps.client.subAccounts.transfer({ account: from, to, amount: wire, auth }), "report", from,
   );
-  if (!out.ok) return false;
+  if (!out.ok || store.liveWallet !== from_) return false;
   const refused = out.result.events.find((e): e is Extract<EngineEvent, { type: "transfer_rejected" }> => e.type === "transfer_rejected");
   if (refused !== undefined) store.notify("transfer", describeTransferReject(refused.reason, fromName));
   readAgain(store);

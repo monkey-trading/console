@@ -16,6 +16,7 @@ import { AccountCard } from "./AccountCard";
 import { useConsole, useSession } from "./ConsoleProvider";
 import { useHouseReads } from "./house/use-house-reads";
 import { useFeed } from "./house/use-feed";
+import { Notice } from "./Notice";
 import { OpenSubAccount } from "./OpenSubAccount";
 import { TransferForm } from "./TransferForm";
 
@@ -59,6 +60,7 @@ export function AccountsPage() {
               </dl>
               <p className="mt-2 text-label leading-relaxed text-fg-3">{STANDING_NOTE}</p>
             </section>
+            <Notice surface="accountRead" />
             {feed.status === "waiting" && feed.data === null && <p role="status" className="text-label leading-relaxed text-fg-3">Your accounts are not available at the moment. The app will try again automatically.</p>}
             {(feed.status === "failed" || feed.stale) && <p role="alert" className="text-label leading-relaxed text-ember">{feed.data === null ? "Your accounts could not be loaded." : "Your accounts could not be refreshed, so the figures shown may be out of date."} {feed.error ?? ""} The app will try again automatically.</p>}
             <ul aria-label="Your accounts" className="flex flex-col gap-3">

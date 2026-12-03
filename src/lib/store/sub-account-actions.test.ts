@@ -42,6 +42,8 @@ const routes = (client: ActionClient) => client.posted.map((p) => p.route).filte
 describe("opening a sub-account", () => {
   it("asks the wallet once, signs OpenSubAccount for the next index with the owner's own key, and says nothing", async () => {
     const { client, store, prompts, loginPrompts } = await setup(1, [opened(1)]);
+    const read = client.account.bind(client);
+    client.account = async () => ({ ...(await read()), sub_accounts: [{ index: 0, account: SUB0 }, { index: 1, account: SUB1 }] }); // the next read lists what opened
     expect(await openSubAccount(store)).toBe(true);
     expect(routes(client)).toEqual(["sub_account_open"]);
     const body = client.posted.at(-1)?.body as OpenSubAccountRequest;

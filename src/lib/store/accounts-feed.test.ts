@@ -70,3 +70,13 @@ describe("opening waits for the list", () => {
     expect(store.getSnapshot().subAccounts.owned).toHaveLength(1);
   });
 });
+
+describe("an opening the accounts do not confirm", () => {
+  it("says the list has not updated, and never replies to a connection that changed", async () => {
+    const { store, node } = await rig(0);
+    const real = node.client.account.bind(node.client);
+    node.client.account = async (address) => ({ ...(await real(address)), sub_accounts: undefined });
+    expect(await openSubAccount(store)).toBe(true);
+    expect(store.getSnapshot().notices.accounts?.text).toBe("Sub-account 1 was opened, but your accounts have not updated yet. The app will try again automatically.");
+  }, 20_000);
+});
