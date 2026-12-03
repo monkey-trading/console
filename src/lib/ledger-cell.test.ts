@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import { fixedFromInt } from "./fixed";
-import { ACCRUES, coverageNote, ledgerHeader, monkeyCell, NO_ALLOCATION, scheduleNotice, startNote } from "./ledger-cell";
+import { ACCRUES, coverageNote, ledgerHeader, monkeyCell, NO_ALLOCATION, POOLED, scheduleNotice, startNote } from "./ledger-cell";
 import { monkey } from "./ledger-kit";
 import type { LedgerTotals, Share } from "./ledger-share";
 
 const totals = (monkeyShort: boolean): LedgerTotals => ({ realised: fixedFromInt(1), fees: 0n, monkey: 0n, monkeyShort });
+
+describe("coverageNote for a wallet with sub-accounts", () => {
+  it("leaves out the sentence about losses shown as Pending, Loading or —, since every loss is shown so", () => {
+    expect(coverageNote(3, totals(true), false, false)).toContain("The MONKEY total excludes losses shown as Pending, Loading or —.");
+    expect(coverageNote(3, totals(true), false, false, null, true)).not.toContain("excludes");
+    expect(ledgerHeader({ status: "ready", error: null, scheduleStatus: "ready" }, 3, totals(true), false, false, null, true).status).not.toContain("excludes");
+  });
+});
 
 describe("monkeyCell", () => {
   it("shows a share as a bare figure with the accrual tooltip", () => {
@@ -21,6 +29,11 @@ describe("monkeyCell", () => {
     expect(monkeyCell({ kind: "loading" }, "ready")?.text).toBe("Loading");
     expect(monkeyCell({ kind: "zero" }, "ready")).toEqual({ text: "0", title: NO_ALLOCATION });
     expect(NO_ALLOCATION).toMatch(/written off.*repaid.*negative/);
+  });
+
+  it("shows — for a loss of a wallet with sub-accounts, whose MONKEY is counted across them, and says so", () => {
+    expect(monkeyCell({ kind: "pooled" }, "ready")).toEqual({ text: "—", title: POOLED });
+    expect(POOLED).toBe("Your MONKEY is counted across all your accounts together, so it is not shown for each loss. The MONKEY page shows what you have earned.");
   });
 
   it("shows — for an unknown period and says why by what the schedule read did", () => {

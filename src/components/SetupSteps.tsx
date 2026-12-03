@@ -91,7 +91,7 @@ function AuthorizeStep() {
       <button type="button" aria-disabled={!able} aria-describedby={gate.describedBy} onClick={() => { if (able) void authorizeBrowser(store, "setup"); }} className={`mt-4 ${PRIMARY}`}>{busy ? "Waiting for your wallet…" : "Authorize this browser"}</button>
       {gate.note}
       <Notice surface="setup" />
-      <SessionRefusalNote onNavigate={() => dismissSetup(store)} />
+      <SessionRefusalNote surface="setup" onNavigate={() => dismissSetup(store)} />
     </>
   );
 }

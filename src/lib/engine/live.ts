@@ -11,6 +11,7 @@ import { QueueTotalsWalk } from "./live-queue";
 import { historyPageOf, historyPath, readEmissionSchedule } from "./live-ledger";
 import type { EmissionSchedule } from "./emission-schedule";
 import { liveNotes } from "./live-notes";
+import { liveSubAccounts } from "./live-sub-accounts";
 import { liveStats, readClaim } from "./live-stats";
 import type { OperatorRoute } from "./stats-types";
 import { collateral, plainText, READ_TIMEOUT_MS } from "./live-plain";
@@ -74,6 +75,7 @@ export class LiveEngineClient implements EngineClient {
   private readonly lastRoute: { route: OperatorRoute | null } = { route: null }; // stays with a refusal
   readonly stats = liveStats((path) => this.transport.get(path), (route) => this.trust.heedOperator(route), this.lastRoute, (signer) => this.trust.heedSigner(signer));
   readonly notes = liveNotes((path) => this.transport.get(path), (path, body) => this.action("POST", path, body));
+  readonly subAccounts = liveSubAccounts((path, body) => this.action("POST", path, body));
   readonly signerNamed: EngineClient["signerNamed"] = () => this.trust.signerNamed;
   readonly heedSigner: EngineClient["heedSigner"] = (signer) => this.trust.heedSigner(signer);
   readonly holdSigner: EngineClient["holdSigner"] = (signer) => this.trust.holdSigner(signer);

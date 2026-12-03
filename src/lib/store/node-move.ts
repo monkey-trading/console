@@ -29,7 +29,7 @@ export function carriedNotices(notices: Notices): Notices {
 export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise<void> {
   const wallet = old.liveWallet;
   const key = old.sessionKey;
-  const { sessionExpiresAt, setup } = old.getSnapshot();
+  const { sessionExpiresAt, setup, subAccounts } = old.getSnapshot();
   old.movedAway = true;
   next.exit.keeper.carry(old.getSnapshot().exit, old.exit.keeper); // a proof the browser would not keep, or the wallet has not checked, lives only in the page
   next.barsSeed.carry(old.getSnapshot()); // the chart keeps the verified bars it showed, and the new node's marks merge into them
@@ -46,6 +46,9 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
   // Before the connect's first account read, which would otherwise decide the popup afresh over a dismissal; the wallet stays on the chain it was on.
   next.patch({ setup, walletChain: old.getSnapshot().walletChain });
   if (key !== null && sessionExpiresAt > 0) installKey(next, key, sessionExpiresAt);
+  // The sub-accounts' keys and the one in use move too, whether or not the browser kept them; the successor's first read checks the choice against the wallet's list.
+  for (const held of old.subKeys.entries()) next.subKeys.install(held.account, held.signer, held.expiresAt);
+  next.subKeys.selection = subAccounts.acting;
   await connectWallet(next, wallet.topic !== undefined ? "walletconnect" : "injected", true, wallet);
 }
 
@@ -56,9 +59,14 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
  */
 function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
   const account = old.getSnapshot().wallet?.address.toLowerCase();
+  const acting = old.getSnapshot().subAccounts.acting;
   let carried = carriedNotices(old.getSnapshot().notices);
   let sentOnNext = false;
+  // Outcomes that landed on the old store while the successor had not yet restored the account they belong to: said once it has.
+  let waiting: [string, Notices[NoticeSurface] & object][] = [];
   const sameAccount = () => next.getSnapshot().wallet?.address.toLowerCase() === account;
+  // An outcome belongs to the account it was for: it is not said while the successor acts for another.
+  const sameActing = () => next.getSnapshot().subAccounts.acting === acting;
   const say = () => {
     const current = next.getSnapshot().notices;
     const missing = Object.entries(carried).filter(([surface, notice]) => current[surface as NoticeSurface]?.id !== notice.id); // the keys are `Notices`' own
@@ -71,6 +79,13 @@ function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
     stopNext();
     say();
   });
+  const stopWaiting = next.subscribe(() => {
+    if (waiting.length === 0 || !sameAccount() || !sameActing() || sentOnNext) return;
+    const said = waiting;
+    waiting = [];
+    stopWaiting();
+    next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(said) } });
+  });
   const stopSent = next.subscribe(() => {
     if (!next.getSnapshot().busy) return;
     sentOnNext = true;
@@ -81,7 +96,9 @@ function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
     const later = carriedNotices(old.getSnapshot().notices);
     const fresh = Object.entries(later).filter(([surface, notice]) => carried[surface as NoticeSurface]?.id !== notice.id);
     carried = later;
-    if (fresh.length > 0 && !sentOnNext && (account === undefined || sameAccount())) next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(fresh) } });
+    if (fresh.length === 0 || sentOnNext) return;
+    if (account === undefined || (sameAccount() && sameActing())) next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(fresh) } });
+    else if (acting !== null) waiting = [...waiting, ...fresh];
   });
 }
 

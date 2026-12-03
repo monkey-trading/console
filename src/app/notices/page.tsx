@@ -37,10 +37,20 @@ export default function Page() {
           expires, which is within a day. The session key can never move funds, so your wallet still asks you to
           approve each deposit, withdrawal and claim. The session key is removed when you disconnect, when it
           expires or is revoked, when your wallet app ends the WalletConnect session, or when the server stops
-          accepting it, and your wallet is then disconnected in every tab. Disconnecting in the app also asks your
+          accepting it, and your wallet is then disconnected in every tab, except in a tab acting for a sub-account, which drops only the main account's key. Disconnecting in the app also asks your
           wallet to revoke the session key, and a key that is not revoked expires on its own. A key for an account
           that no open tab is using remains stored until a wallet next connects in this browser and finds that the
           key has expired. The app never stores your wallet&apos;s own keys.
+        </p>
+        <p className={P}>
+          If your account has sub-accounts, the app saves which one you last used in your browser&apos;s storage, so
+          that a later page load opens the same account: the address of that sub-account, with no keys or secrets. It
+          is removed when you go back to your main account, when you disconnect, when a different wallet takes over, when your wallet app ends the session or the wallet is locked, and when that sub-account no longer exists. Each
+          sub-account you trade in also has a session key of its own, which is saved in this browser like the session key above and removed from it when you disconnect, when a
+          different wallet takes over, when your wallet app ends the session, or when the server stops accepting it.
+          Unlike your main account&apos;s key, it is not revoked when you disconnect and it expires on its own within a
+          day, and its expiry or a refusal ends only that sub-account&apos;s authorization and leaves your wallet
+          connected. It can place and cancel orders in that sub-account alone.
         </p>
         <p className={P}>
           The app also saves your trading preferences in your browser&apos;s storage: your default order type,

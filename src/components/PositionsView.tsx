@@ -18,6 +18,7 @@ import type { PositionModel } from "@/lib/models";
 import { creditedGroups } from "@/lib/portfolio";
 import { HEDGED_CLOSEOUT_TIP, OTHER_POSITIONS } from "@/lib/portfolio-words";
 import { closeAll } from "@/lib/store/batch-actions";
+import { actingAddress } from "@/lib/sub-accounts";
 import { accountFeeTerms, currentParams } from "@/lib/ticket-figures";
 import { closeRequests, previewKey } from "@/lib/ticket-portfolio";
 
@@ -85,7 +86,7 @@ export function PositionsView() {
   // The one levels dialog, for the position it is open for, and its draft, which the account's position in that market owns.
   const heldOf = (p: PositionModel) => ({ market: p.market, levels: p.levels ?? NO_LEVELS });
   const held = positions.map(heldOf);
-  const levelsEditor = useLevelsEditor(store, id, snapshot.wallet?.address.toLowerCase() ?? null, held);
+  const levelsEditor = useLevelsEditor(store, id, actingAddress(snapshot)?.toLowerCase() ?? null, held);
   // A simulated build has no close quotes: the in-browser node previews each hedged position's close instead (V84, D7).
   const closes = closeRequests(snapshot);
   const verdicts = useOrderPreviews(store, closes, account, snapshot.now);

@@ -22,15 +22,16 @@ export const EMISSION_PERIOD_BUDGET = 1_000n * MONKEY_UNIT;
 
 /**
  * Records a fill's realised result and any bad debt written off against the open period. Only a
- * loss adds weight, by its magnitude; a profit adds nothing and takes nothing away.
+ * loss adds weight, by its magnitude; a profit adds nothing and takes nothing away. From V98 a
+ * sub-account's results join its owner's, which alone is allocated the period's share.
  */
 export function recordEmissionResult(state: MockState, address: string, realised: Fixed, writtenOff: Fixed): void {
   if (realised >= 0n && writtenOff === 0n) return;
   const { results } = state.emission;
-  const key = address.toLowerCase();
+  const key = state.subAccounts.standing(address);
   const held = results.get(key);
   results.set(key, {
-    address: held?.address ?? address,
+    address: held?.address ?? (key === address.toLowerCase() ? address : key),
     losses: (held?.losses ?? 0n) + (realised < 0n ? -realised : 0n),
     writtenOff: (held?.writtenOff ?? 0n) + writtenOff,
   });
@@ -63,7 +64,8 @@ export function closeEmissionPeriods(state: MockState): EngineEvent[] {
     const { period, results } = state.emission;
     const weights = [...results.values()]
       .map((result) => ({ address: result.address, weight: boosted(state, result.address, weightOf(result), state.monkey.startMs + (period + 1) * EMISSION_PERIOD_MS) }))
-      .filter((entry) => entry.weight > 0n && (state.accounts.get(entry.address.toLowerCase())?.balance ?? 0n) >= 0n);
+      // An owner forfeits its weight while any account of its own holds negative cash.
+      .filter((entry) => entry.weight > 0n && [entry.address, ...state.subAccounts.of(entry.address).map((a) => a.account)].every((account) => (state.accounts.get(account.toLowerCase())?.balance ?? 0n) >= 0n));
     const total = weights.reduce((sum, entry) => sum + entry.weight, 0n);
     let allocated = 0n;
     for (const { address, weight } of weights) {

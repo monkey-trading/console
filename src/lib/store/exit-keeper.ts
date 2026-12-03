@@ -11,7 +11,7 @@ import { preferredRecord, readStoredExit, removeStoredExit, sameProof, type Exit
 import type { ExitProof, ExitWallet } from "../engine/exit-types";
 import type { Wallet } from "../engine/wallet";
 import { ExitAdopter } from "./exit-adopt";
-import { heldSince, holdsNow, mayHold, newestEventSeq, nodeWait, stakeKey, type AdoptOutcome, type ExitState } from "./exit-state";
+import { heldSince, holdsNow, mayHold, newestEventSeq, nodeWait, ownerView, stakeKey, type AdoptOutcome, type ExitState } from "./exit-state";
 import { errorText } from "./signing";
 import type { ConsoleState } from "./state";
 import type { ConsoleStore } from "./store";
@@ -123,7 +123,7 @@ export class ExitKeeper {
 
   /** Marks how long the account has had no proof at the vault's latest root, which every page says once it has lasted: since this page first saw so, or since the funds its reads show, whichever is earlier. */
   private noteMissing(): void {
-    const state = this.store.getSnapshot();
+    const state = ownerView(this.store.getSnapshot());
     const { vault, record, nothing, missingSince } = state.exit;
     if (vault === null || !vault.hasCheckpoint || record?.proof.root === vault.latestRoot || nothing) {
       if (missingSince !== null) this.patch({ missingSince: null });
@@ -138,7 +138,7 @@ export class ExitKeeper {
     const wallet = this.store.liveWallet;
     const exit = wallet?.exit;
     const scope = this.scope(wallet);
-    const state = this.store.getSnapshot();
+    const state = ownerView(this.store.getSnapshot());
     const { vault } = state.exit;
     if (wallet === null || exit === undefined || scope === null || vault === null || !vault.hasCheckpoint) return;
     const stored = readStoredExit(this.storage, scope);
@@ -158,7 +158,7 @@ export class ExitKeeper {
     if (this.emptyAnswer !== null && state.accountHistory === "read") {
       const answer = this.emptyAnswer;
       this.emptyAnswer = null;
-      if (answer.root === vault.latestRoot) this.heldNothing(this.store.getSnapshot(), scope, answer);
+      if (answer.root === vault.latestRoot) this.heldNothing(ownerView(this.store.getSnapshot()), scope, answer);
     }
     if (this.triedRoot === vault.latestRoot) return;
     if (this.answer !== null && this.answer.seq > vault.latestSeq) return; // the node has given what the vault holds next: its next read has nothing to add
@@ -187,7 +187,7 @@ export class ExitKeeper {
       if (this.store.liveWallet === wallet) this.patch({ attempt: { kind: "wallet-failed", reason: errorText(error) } });
       return true;
     }
-    const now = this.store.getSnapshot(); // the account's reads may have landed while the wallet answered
+    const now = ownerView(this.store.getSnapshot()); // the account's reads may have landed while the wallet answered
     let held = now.accountHistory !== "read" || mayHold(now, record); // a history that could not be read says nothing of what it would have shown
     if (!held) {
       // A past staker can be owed a distribution nothing else shows. One signed read per connection settles it, which is what spares the rest.
@@ -243,7 +243,7 @@ export class ExitKeeper {
     if (!current()) return;
     // One ahead of the vault is what it holds next, so it is checked and saved then, at no signature, and it may be all there is if the node has gone by that time. It is the one answer held, and the next replaces it.
     if (outcome.kind !== "other-root" || outcome.proofSeq <= outcome.vaultSeq) this.answer = null;
-    const now = this.store.getSnapshot();
+    const now = ownerView(this.store.getSnapshot());
     if (outcome.kind === "other-root" && outcome.proofSeq <= outcome.vaultSeq) {
       // Older than a vault that moved while it was read says only that the node has not been asked for the new root; a vault that did not move has a node behind it.
       this.patch({ attempt: this.triedRoot === now.exit.vault?.latestRoot ? { kind: "node-behind", nodeSeq: outcome.proofSeq } : null });

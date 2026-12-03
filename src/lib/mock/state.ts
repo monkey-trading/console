@@ -20,6 +20,7 @@ import { MARKETS, type ListedMarket } from "./markets";
 import { MockMonkey } from "./monkey-state";
 import { MockGovernance } from "./governance";
 import { MockNotes } from "./notes-state";
+import { MockSubAccounts } from "./sub-accounts-state";
 import { newBook, type VolumeBook } from "./volume";
 import { MockOperators } from "./operators";
 import { isOpen } from "../schedule";
@@ -193,6 +194,8 @@ export class MockState {
   governance: MockGovernance;
   /** The senior notes: their terms, holdings and redemption queue. */
   readonly notes: MockNotes;
+  /** The owners' sub-accounts, from V94. */
+  readonly subAccounts = new MockSubAccounts();
 
   /** Where the rotation's set times are counted from: the node's clock start, which a demo's backstory begins before. */
   rotationFromMs: number;

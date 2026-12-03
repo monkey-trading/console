@@ -6,6 +6,7 @@ import { cancelAllTypedData, closeAllTypedData } from "../engine/eip712";
 import type { MarketId } from "../engine/types";
 import type { CloseTarget } from "../close-all";
 import { fixedToWire } from "../fixed";
+import { notifyFor } from "./acting";
 import { sessionSigned } from "./session-signed";
 import { domainOf } from "./signing";
 import type { ConsoleStore } from "./store";
@@ -27,12 +28,12 @@ async function ifSupported(action: string, send: () => Promise<ActionResult>): P
 export async function cancelAll(store: ConsoleStore): Promise<void> {
   const count = store.getSnapshot().account?.orders.length ?? 0;
   if (count === 0) return;
-  const out = await sessionSigned(store, "orders", `cancel all ${count} working ${count === 1 ? "order" : "orders"}`, (t, account) => cancelAllTypedData(domainOf(store), { account }, t), (auth, wallet) =>
-    ifSupported("Cancel all", () => store.deps.client.cancelAll({ account: wallet.address, auth })), "sign-again",
+  const out = await sessionSigned(store, "orders", `cancel all ${count} working ${count === 1 ? "order" : "orders"}`, (t, account) => cancelAllTypedData(domainOf(store), { account }, t), (auth, _wallet, account) =>
+    ifSupported("Cancel all", () => store.deps.client.cancelAll({ account, auth })), "sign-again",
   );
   if (!out.ok) return;
   const text = describeCancelAll(out.result.events);
-  if (text !== null) store.notify("orders", text);
+  if (text !== null) notifyFor(store, out.account, "orders", text);
   await store.refresh(true);
 }
 
@@ -47,8 +48,8 @@ export async function closeAll(store: ConsoleStore, targets: readonly CloseTarge
   const symbolOf = (market: MarketId) => listed.find((m) => m.id === market)?.symbol ?? String(market);
   const closes = targets.map((t) => ({ market: t.market, quoted: fixedToWire(t.quoted) }));
   const summary = `close ${targets.length === 1 ? "1 position" : `${targets.length} positions`} (${targets.map((t) => symbolOf(t.market)).join(", ")}) with a maximum slippage of ${slippageBps} bps each`;
-  const out = await sessionSigned(store, "positions", summary, (t, account) => closeAllTypedData(domainOf(store), { account, closes, max_slippage_bps: slippageBps }, t), (auth, wallet) =>
-    ifSupported("Close all", () => store.deps.client.closeAll({ account: wallet.address, closes, max_slippage_bps: slippageBps, auth })), "report",
+  const out = await sessionSigned(store, "positions", summary, (t, account) => closeAllTypedData(domainOf(store), { account, closes, max_slippage_bps: slippageBps }, t), (auth, _wallet, account) =>
+    ifSupported("Close all", () => store.deps.client.closeAll({ account, closes, max_slippage_bps: slippageBps, auth })), "report",
   );
   if (!out.ok) return;
   const outcome = closeAllOutcome(targets.map((t) => t.market), out.result.events);
@@ -56,6 +57,6 @@ export async function closeAll(store: ConsoleStore, targets: readonly CloseTarge
   const noPrice = outcome.kind === "entries" && outcome.entries.some((e) => e.result === "refused" && e.reason.kind === "no_price");
   if (noPrice) await store.refresh(true);
   const text = describeCloseAll(outcome, symbolOf, (market) => store.getSnapshot().markets.find((m) => m.id === market)?.view.pricing);
-  if (text !== null) store.notify("positions", text);
+  if (text !== null) notifyFor(store, out.account, "positions", text);
   if (!noPrice) await store.refresh(true);
 }

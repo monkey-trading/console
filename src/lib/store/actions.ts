@@ -24,6 +24,8 @@ import { noteSentDeposit, readPendingDeposits } from "./deposits";
 import { noteDeposit } from "./setup";
 import { readWalletUsdc } from "./wallet-usdc";
 import { followWallet } from "./wallet-follow";
+import { SUB_ACCOUNT_WITHDRAW_NOTE } from "../sub-accounts";
+import { forgetAccounts, hasRememberedAccount, notifyFor } from "./acting";
 import { adoptStoredKey, KEY_EXPIRED, NO_ACCOUNT, NO_SESSION, release, sessionEnded } from "./wallet-session";
 
 export { REQUEST_TTL_MS, STATEMENTS };
@@ -65,12 +67,15 @@ export async function connectWallet(store: ConsoleStore, optionId: string, quiet
       return false;
     }
     if (store.liveWallet !== wallet) {
-      release(store, store.liveWallet); // the wallet this one replaces keeps no session open
+      // The wallet this one replaces keeps no session open, and nothing of its sub-accounts stays in the browser.
+      if (store.liveWallet !== null) forgetAccounts(store, store.liveWallet);
+      release(store, store.liveWallet);
       // The old connection's key, expiry, in-flight login, refusal and setup do not carry to the new wallet.
       // A wallet the connector just put on the deployment's chain is there; one handed over, such as the
       // account a wallet switched to, stays where the wallet said it was.
       store.sessionKey = null;
       store.sessionLogin = null;
+      store.subKeys.clear();
       store.patch({ ...NO_SESSION, ...(connected === undefined ? { walletChain: null } : {}) });
     }
     store.liveWallet = wallet;
@@ -91,7 +96,8 @@ export async function connectWallet(store: ConsoleStore, optionId: string, quiet
     // its connection by itself and finds the key expired ends as any expiry does. A connect the user just
     // made, by pressing it or by the pairing a reload falls back to, is the reconnection that would ask for.
     const reattached = quiet && (connected !== undefined || optionId !== "walletconnect");
-    if (adoptStoredKey(store, wallet) === "expired" && reattached) {
+    // A sub-account remembered for this wallet may hold a key that is still live: the main key's expiry then drops it alone, as it does with that account in use.
+    if (adoptStoredKey(store, wallet) === "expired" && reattached && !hasRememberedAccount(store, wallet.address)) {
       sessionEnded(store, KEY_EXPIRED);
       return false;
     }
@@ -227,8 +233,8 @@ export async function placeOrder(store: ConsoleStore, params: OrderParams, surfa
   const at = params.kind.kind === "market" ? `at ${formatFixedPlaces(params.kind.quoted, market.places)} with a maximum slippage of ${params.kind.slippageBps} bps` : `with a ${params.kind.kind} order at ${formatFixedPlaces(params.kind.price, market.places)}`;
   const named = params.levels === undefined ? null : describeNamedLevels(params.levels, market.places);
   const summary = `${params.side} ${qty} ${market.symbol} ${at}${params.reduceOnly ? " (reduce only)" : ""}${named === null ? "" : `, and set ${named}`}`;
-  const out = await sessionSigned(store, surface, summary, (t, account) => orderTypedData(domainOf(store), { ...order, account }, t), (auth, wallet) =>
-    store.deps.client.placeOrder({ ...order, account: wallet.address, auth }), "report",
+  const out = await sessionSigned(store, surface, summary, (t, account) => orderTypedData(domainOf(store), { ...order, account }, t), (auth, _wallet, account) =>
+    store.deps.client.placeOrder({ ...order, account, auth }), "report",
   );
   if (!out.ok) return false;
   const rejected = out.result.events.find((e) => e.type === "order_rejected");
@@ -238,26 +244,31 @@ export async function placeOrder(store: ConsoleStore, params: OrderParams, surfa
   // A trailing stop's refusal names its first stop, a price the trader never typed, so it is worded as a distance.
   const trail = params.levels?.trailBps ?? null;
   const trailClose = refused?.kind === "level_too_close" && trail !== null && fixedFromWire(refused.level) !== params.levels?.takeProfit ? describeTrailTooClose(refused, trail) : null;
-  if (refused !== null && refused.kind !== "no_price") store.notify(surface, trailClose ?? (refused.kind === "insufficient_margin" && params.levels?.guaranteed === true ? describeGuaranteeMargin(refused, true) : describeReject(refused)));
-  else if (refused === null && !filled && cancelled) store.notify(surface, "Your order could not be filled, so it has been cancelled.");
+  if (refused !== null && refused.kind !== "no_price") notifyFor(store, out.account, surface, trailClose ?? (refused.kind === "insufficient_margin" && params.levels?.guaranteed === true ? describeGuaranteeMargin(refused, true) : describeReject(refused)));
+  else if (refused === null && !filled && cancelled) notifyFor(store, out.account, surface, "Your order could not be filled, so it has been cancelled.");
   await store.refresh(true);
   // A refusal for want of a price names why from the market's pricing the read above brought.
-  if (refused?.kind === "no_price") store.notify(surface, noPriceRefusal(store.getSnapshot().markets.find((m) => m.id === market.id)?.view.pricing));
+  if (refused?.kind === "no_price") notifyFor(store, out.account, surface, noPriceRefusal(store.getSnapshot().markets.find((m) => m.id === market.id)?.view.pricing));
   return rejected === undefined && (filled || !cancelled);
 }
 
 export async function cancelOrder(store: ConsoleStore, orderId: number): Promise<void> {
-  const out = await sessionSigned(store, "orders", `cancel order ${orderId}`, (t, account) => cancelTypedData(domainOf(store), { account, order_id: orderId }, t), (auth, wallet) =>
-    store.deps.client.cancelOrder({ account: wallet.address, order_id: orderId, auth }), "sign-again",
+  const out = await sessionSigned(store, "orders", `cancel order ${orderId}`, (t, account) => cancelTypedData(domainOf(store), { account, order_id: orderId }, t), (auth, _wallet, account) =>
+    store.deps.client.cancelOrder({ account, order_id: orderId, auth }), "sign-again",
   );
   if (!out.ok) return;
   const refused = out.result.events.find((e) => e.type === "order_rejected");
-  if (refused && refused.type === "order_rejected") store.notify("orders", describeReject(refused.reason));
+  if (refused && refused.type === "order_rejected") notifyFor(store, out.account, "orders", describeReject(refused.reason));
   await store.refresh(true);
 }
 
 /** Asks to withdraw `amount`; true when the node took the request, false when it refused it. */
 export async function withdraw(store: ConsoleStore, amount: Fixed): Promise<boolean> {
+  // A sub-account's cash leaves through the main account, which the node enforces; the console never asks it.
+  if (store.getSnapshot().subAccounts.acting !== null) {
+    store.notify("withdraw", SUB_ACCOUNT_WITHDRAW_NOTE);
+    return false;
+  }
   const wire = fixedToWire(amount);
   const out = await signed(store, "withdraw", `withdraw ${wire} USDC`, (t, account) => withdrawalTypedData(domainOf(store), account, wire, t), (auth, wallet) =>
     store.deps.client.withdraw({ account: wallet.address, amount: wire, auth }), "report",

@@ -105,6 +105,9 @@ export const TYPES = {
     { name: "expiresAt", type: "int64" },
     { name: "amount", type: "int128" },
   ],
+  // From V94: opening the owner's next sub-account, and moving cash between the owner's accounts.
+  OpenSubAccount: [{ name: "account", type: "address" }, { name: "nonce", type: "uint64" }, { name: "expiresAt", type: "int64" }, { name: "index", type: "uint8" }],
+  TransferFunds: [{ name: "account", type: "address" }, { name: "nonce", type: "uint64" }, { name: "expiresAt", type: "int64" }, { name: "to", type: "address" }, { name: "amount", type: "int128" }],
   SubscribeNotes: [
     { name: "account", type: "address" },
     { name: "nonce", type: "uint64" },

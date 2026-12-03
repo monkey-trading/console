@@ -18,7 +18,7 @@ import { divFixed, fixedFromInt, fixedToWire, type Fixed } from "../../src/lib/f
 import type { MarketModel } from "../../src/lib/models";
 import type { TicketPrices } from "../../src/lib/quotes";
 import { loadAccount } from "../../src/lib/store/account";
-import { followAccountFeeds, syncQuotes } from "../../src/lib/store/funds";
+import { followAccountFeeds, quoteSyncKey, syncQuotes } from "../../src/lib/store/funds";
 import { ConsoleStore } from "../../src/lib/store/store";
 import { parseSize, slippageBound } from "../../src/lib/ticket";
 import { ticketFigures } from "../../src/lib/ticket-figures";
@@ -73,8 +73,7 @@ export async function startRig(): Promise<Rig> {
   // The quote request follows the account, the selected market and the markets held, as the console wires it.
   let key = "";
   const sync = () => {
-    const state = store.getSnapshot();
-    const next = JSON.stringify([state.wallet?.address ?? null, state.selected, state.account?.positions.map((p) => p.market) ?? [], state.account !== null]);
+    const next = quoteSyncKey(store.getSnapshot());
     if (next === key) return;
     key = next;
     syncQuotes(store);

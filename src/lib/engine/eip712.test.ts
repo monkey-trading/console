@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import vectors from "./eip712-vectors.json";
 import { cancelAllTypedData, cancelTypedData, closeAllTypedData, eligibilityTypedData, ocoTypedData, orderTypedData, positionLevelsTypedData, redeemNotesTypedData, registerSessionKeyTypedData, requestDomain, reissueTypedData, revokeSessionKeyTypedData, subscribeNotesTypedData, withdrawalTypedData, type TypedRequest } from "./eip712";
 import type { CloseAllRequest, EligibilityClass, OcoRequest, OrderRequest, PositionLevelsRequest } from "./types";
+import { openSubAccountTypedData, transferTypedData } from "./eip712-sub-accounts";
 
 // The vectors are the engine's own fixtures: typed data a wallet signs, and the signature
 // `cast wallet sign --data` (or the engine's signer) made with Anvil's public account 0.
@@ -37,6 +38,8 @@ function fromVector(request: (typeof vectors.requests)[number]): TypedRequest {
     case "notes_redemption": return redeemNotesTypedData(domain, String(body.account), String(body.amount), body.whole === true, terms);
     case "oco": return ocoTypedData(domain, body as unknown as OcoRequest, terms);
     case "position_levels": return positionLevelsTypedData(domain, body as unknown as PositionLevelsRequest, terms);
+    case "open_sub_account": return openSubAccountTypedData(domain, String(body.account), Number(body.index), terms);
+    case "transfer": return transferTypedData(domain, String(body.account), String(body.to), String(body.amount), terms);
     default: throw new Error(`unknown vector kind ${request.kind}`);
   }
 }

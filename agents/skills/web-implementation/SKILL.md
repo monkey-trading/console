@@ -342,7 +342,7 @@ The bar is WCAG 2.2 AA; the [development checklist](../../rules/development-chec
 - No analytics (Vercel Web Analytics and Speed Insights included), cookies, `localStorage`,
   `sessionStorage`, IndexedDB, trackers, fingerprinting, third-party scripts, fonts, images,
   iframes, or embeds without the owner's explicit approval. A visitor's choices, such as the pause
-  switch, live in memory and end with the tab. Four exceptions, approved by the owner and disclosed
+  switch, live in memory and end with the tab. Five exceptions, approved by the owner and disclosed
   on /notices: the wallet connection choice (monkey-trading/console#82: the connector kind and, for
   WalletConnect, the session topic) persists in `localStorage` across page loads and is forgotten
   when the connection ends; the session key (monkey-trading/console#168: its private key, scoped
@@ -352,7 +352,9 @@ The bar is WCAG 2.2 AA; the [development checklist](../../rules/development-chec
   (`monkeytrading.preferences`, `monkeytrading.last-sizes`), read tolerantly; and the connected
   account's latest exit proof (monkey-trading/engine#48, monkey-trading/console#36) persists there
   per chain, vault and account, read as untrusted, with a visible warning when the browser will not
-  keep it.
+  keep it; and the sub-account the terminal acts for (monkey-trading/console#561: its address alone, under
+  `monkeytrading.account.*`, forgotten when the user returns to the main account or disconnects), whose session key persists
+  as the main account's does, one per sub-account.
 - Every request the page makes is same-origin, but for the engine nodes' origins the build lists, as
   the owner approved them, and WalletConnect's relay and its Verify frame while a user pairs or uses a wallet app over
   it (approved in monkey-trading/console#7 and #27): the site serves its own fonts, images, and scripts. Check the production build's

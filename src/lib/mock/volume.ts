@@ -36,6 +36,8 @@ export interface VolumeBook {
   days: Map<number, Fixed>;
   opening: Map<MarketId, OpeningLot[]>;
   closing: ClosingLot[];
+  /** From V98, the books of the owner and its sub-accounts, which one tier is counted over: `days` is one map shared by all of them, and each keeps its own lots. */
+  family?: VolumeBook[];
 }
 
 /** A book with nothing counted and nothing pending. */
@@ -45,7 +47,9 @@ export function newBook(): VolumeBook {
 
 /** A copy of `book` that recording into leaves `book` as it was. */
 export function cloneBook(book: VolumeBook): VolumeBook {
-  return { days: new Map(book.days), opening: new Map([...book.opening].map(([market, lots]) => [market, lots.map((lot) => ({ ...lot }))])), closing: book.closing.map((lot) => ({ ...lot })) };
+  const copy: VolumeBook = { days: new Map(book.days), opening: new Map([...book.opening].map(([market, lots]) => [market, lots.map((lot) => ({ ...lot }))])), closing: book.closing.map((lot) => ({ ...lot })) };
+  if (book.family !== undefined) copy.family = book.family.map((peer) => (peer === book ? copy : peer));
+  return copy;
 }
 
 const dayOf = (ms: number): number => Math.floor(ms / DAY_MS);
@@ -114,8 +118,10 @@ export function windowDays(book: VolumeBook, now: number): Fixed[] {
     if (slot >= 0 && slot < WINDOW_DAYS) days[slot] = (days[slot] ?? ZERO) + notional;
   };
   for (const [day, volume] of book.days) add(day, volume);
-  for (const lot of [...book.opening.values()].flat()) if (lot.maturesAt <= now) add(dayOf(lot.maturesAt), lot.notional);
-  for (const lot of book.closing) if (lot.closedAt + HORIZON_MS <= now) add(dayOf(lot.closedAt), lot.notional);
+  for (const peer of book.family ?? [book]) {
+    for (const lot of [...peer.opening.values()].flat()) if (lot.maturesAt <= now) add(dayOf(lot.maturesAt), lot.notional);
+    for (const lot of peer.closing) if (lot.closedAt + HORIZON_MS <= now) add(dayOf(lot.closedAt), lot.notional);
+  }
   return days;
 }
 
@@ -148,8 +154,10 @@ export function standingOf(
     days: days.filter((volume) => volume > ZERO && dayShare(volume, level) === level.threshold).length,
   }));
   let pending = ZERO;
-  for (const lot of [...book.opening.values()].flat()) if (lot.maturesAt > now) pending += lot.notional;
-  for (const lot of book.closing) if (lot.closedAt + HORIZON_MS > now) pending += lot.notional;
+  for (const peer of book.family ?? [book]) {
+    for (const lot of [...peer.opening.values()].flat()) if (lot.maturesAt > now) pending += lot.notional;
+    for (const lot of peer.closing) if (lot.closedAt + HORIZON_MS > now) pending += lot.notional;
+  }
   const share = tiers[tier]?.bestPriceShareBps;
   const bounds: Record<string, string> = {};
   if (share !== undefined) {

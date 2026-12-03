@@ -5,6 +5,7 @@ import { sameNotice } from "../engine/notice-types";
 import type { SignedWithdrawal } from "../engine/types";
 import { creditedGroups } from "../portfolio";
 import { quoteMarkets } from "../quotes";
+import { actingAddress } from "../sub-accounts";
 import type { ConsoleState } from "./state";
 import type { ConsoleStore } from "./store";
 
@@ -12,7 +13,7 @@ import type { ConsoleStore } from "./store";
 export function applyFeedEvent(state: ConsoleState, event: ClientEvent): Partial<ConsoleState> | null {
   if (event.type === "server") return { server: event.server };
   if (event.type === "notice") return sameNotice(state.notice, event.notice) ? null : { notice: event.notice };
-  const mine = state.wallet?.address.toLowerCase();
+  const mine = actingAddress(state)?.toLowerCase();
   if (event.type === "quote") {
     // A quote for a market the console no longer asks about may be stale, so it is not kept.
     if (event.quote.account.toLowerCase() !== mine || !state.quoted.includes(event.quote.market)) return null;
@@ -23,7 +24,7 @@ export function applyFeedEvent(state: ConsoleState, event: ClientEvent): Partial
   if (event.type === "feed" && event.status === "stale") return Object.keys(state.quotes).length === 0 ? null : { quotes: {} };
   if (event.type === "withdrawal") {
     const signed = event.withdrawal;
-    if (signed.account.toLowerCase() !== mine || signed.authorization === undefined) return null;
+    if (signed.account.toLowerCase() !== state.wallet?.address.toLowerCase() || signed.authorization === undefined) return null;
     return { authorizations: keepLatest(state.authorizations, signed) };
   }
   return null;
@@ -55,7 +56,7 @@ export function followAccountFeeds(store: ConsoleStore): () => void {
  * The request is sent again only when this changes.
  */
 export function quoteSyncKey(state: ConsoleState): string {
-  return JSON.stringify([state.wallet?.address ?? null, state.selected, state.account?.positions.map((p) => p.market) ?? [], hedgedMarkets(state), state.account !== null]);
+  return JSON.stringify([actingAddress(state), state.selected, state.account?.positions.map((p) => p.market) ?? [], hedgedMarkets(state), state.account !== null]);
 }
 
 /** The markets of the account's credited hedges, which are quoted ahead of the other markets it holds. */
@@ -72,7 +73,8 @@ export function syncQuotes(store: ConsoleStore): void {
   const markets = wallet === null ? [] : quoteMarkets(selected, account?.positions.map((p) => p.market) ?? [], hedgedMarkets(store.getSnapshot()));
   const kept = Object.fromEntries(Object.entries(quotes).filter(([market]) => markets.includes(Number(market))));
   store.patch({ quoted: markets, quotes: kept });
-  store.deps.client.quotes(wallet === null ? null : { account: wallet.address, markets });
+  const acting = actingAddress(store.getSnapshot());
+  store.deps.client.quotes(wallet === null || acting === null ? null : { account: acting, markets });
 }
 
 /** The connected account's authorization for payout `nonce`, when the stream or a search found it. */

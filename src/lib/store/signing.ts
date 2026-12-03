@@ -10,6 +10,7 @@ import type { Progress, Wallet } from "../engine/wallet";
 import { describeReject, describeTierRate } from "../messages";
 import type { BlockReason, NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
+import { notifyFor } from "./acting";
 import { offChain } from "./wallet-chain";
 
 /** A signed request stays valid this long past the node's signed time, within the engine's five-minute cap (`MAX_EXPIRY_AHEAD_MS`). */
@@ -19,7 +20,7 @@ export const REQUEST_TTL_MS = 120_000;
 export const DISCONNECTED = new Error("Your wallet disconnected before the request could be sent.");
 
 /** A refusal shown to the user, never thrown past an action. */
-export type Outcome = { ok: true; result: ActionResult } | { ok: false };
+export type Outcome = { ok: true; result: ActionResult; /** The account the request was for. */ account: string } | { ok: false };
 
 /** The connected wallet when the console may use it now; otherwise says why on `surface`, the control the user pressed, and returns null. */
 export function usableWallet(store: ConsoleStore, action: string, surface: NoticeSurface): Wallet | null {
@@ -84,41 +85,47 @@ export async function signed(
   surface: NoticeSurface,
   summary: string,
   build: (terms: Terms, account: string) => TypedRequest,
-  send: (auth: RequestAuth, wallet: Wallet) => Promise<ActionResult>,
+  send: (auth: RequestAuth, wallet: Wallet, account: string) => Promise<ActionResult>,
   onNonceTaken: OnNonceTaken,
+  forAccount?: string,
+  /** Whether a failure is said only while the terminal still acts for `forAccount`: for a request of the account in use, as a trade is, and not for the wallet's own, as Funding's are. */
+  gated = false,
 ): Promise<Outcome> {
   store.clearNotice(surface);
   const wallet = usableWallet(store, "sign", surface);
   if (!wallet) return { ok: false };
+  // The account the request is for: the wallet's own, or a sub-account the wallet signs for as its owner.
+  const account = forAccount ?? wallet.address;
   store.patch({ busy: true });
   /** Whether the request was handed to `send`: from then on it may have run, unless the last gate stopped it (`wentOut`). */
   let sent = false;
   try {
-    const { next_nonce, time_ms } = await store.deps.client.nonce(wallet.address);
+    const { next_nonce, time_ms } = await store.deps.client.nonce(account);
     const expiresAt = (time_ms ?? store.getSnapshot().now) + REQUEST_TTL_MS;
     const attempt = async (nonce: number) => {
       // The connection may have ended while the nonce read waited: its wallet is not asked.
       if (store.liveWallet !== wallet) throw DISCONNECTED;
-      const typed = build({ nonce, expiresAt }, wallet.address);
+      const typed = build({ nonce, expiresAt }, account);
       const signature = await prompting(store, wallet, surface, `Confirm the request in your wallet to ${summary}.`, () => wallet.sign({ summary, typed }));
       // Or while the wallet asked: nothing goes out for a connection that ended.
       if (store.liveWallet !== wallet) throw DISCONNECTED;
       sent = true;
-      return send({ nonce, expires_at: expiresAt, signature }, wallet);
+      return send({ nonce, expires_at: expiresAt, signature }, wallet, account);
     };
     try {
-      return { ok: true, result: await attempt(next_nonce) };
+      return { ok: true, result: await attempt(next_nonce), account };
     } catch (error) {
       if (!(error instanceof EngineError) || error.reject?.kind !== "invalid_nonce") throw error;
       if (onNonceTaken === "report") throw new EngineError(error.status, "Another request from your account was processed first, so this request was not accepted. If you sent the same request twice, it may already have been executed, so check your positions, orders, withdrawals and history before you try again.");
-      return { ok: true, result: await attempt(error.reject.expected) };
+      return { ok: true, result: await attempt(error.reject.expected), account };
     }
   } catch (error) {
     const left = wentOut(sent, error);
     // A wallet that declines or fails after its connection ended has nothing to tell the connection that came next.
     if (error === DISCONNECTED || (!left && store.liveWallet !== wallet)) return { ok: false };
     if (store.noteAccess(error)) return { ok: false };
-    store.notify(surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
+    if (gated) notifyFor(store, account, surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
+    else store.notify(surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
     // A sent request the node refused, left unanswered, or answered unverifiably may still have run: the account is read again, but not waited for, since every tick can ask that read to run again and the controls would stay busy for as long as ticks keep coming.
     if (left) void store.refresh(true);
     return { ok: false };

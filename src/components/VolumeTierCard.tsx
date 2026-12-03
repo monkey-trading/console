@@ -26,7 +26,8 @@ const PLACEHOLDER_STEP = "To reach tier 1, you need a further $000,000 of counte
 export function VolumeTierCard() {
   const state = useConsole();
   const heading = useId();
-  const standing = tierStanding(state.account, currentParams(state));
+  // A sub-account no cash has reached has no read of its own: its owner's tier, which it shares, is the main account's.
+  const standing = tierStanding(state.account ?? (state.subAccounts.acting === null ? null : state.mainAccount), currentParams(state));
   // A wallet the page load is still connecting counts as connected, so the card is in place before it arrives.
   const pending = standing === null && !state.accountRead && (state.wallet !== null || !state.walletDecided);
   if (standing === null && !pending) return null;

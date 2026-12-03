@@ -23,9 +23,13 @@ interface Props<T extends string> {
   onChange: (value: T) => void;
   /** Anchors the open listbox to the control's end side, for a control at its container's edge, so the wider list stays inside. */
   align?: "start" | "end";
+  /** Names the control for a screen reader only, for a control whose surroundings already say what it is. */
+  hideLabel?: boolean;
+  /** Holds the control while a request that names the selection is out. */
+  disabled?: boolean;
 }
 
-export function Select<T extends string>({ label, value, options, onChange, align = "start" }: Props<T>) {
+export function Select<T extends string>({ label, value, options, onChange, align = "start", hideLabel = false, disabled = false }: Props<T>) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -109,18 +113,19 @@ export function Select<T extends string>({ label, value, options, onChange, alig
 
   return (
     <div ref={root} className="relative">
-      <span id={`${id}-label`} className="block text-caption text-fg-2">{label}</span>
+      <span id={`${id}-label`} className={hideLabel ? "sr-only" : "block text-caption text-fg-2"}>{label}</span>
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-labelledby={`${id}-label ${id}-button`}
+        disabled={disabled}
+        aria-labelledby={hideLabel ? `${id}-button ${id}-label` : `${id}-label ${id}-button`}
         id={`${id}-button`}
         onClick={() => {
           setActive(Math.max(selected, 0));
           setOpen(!open);
         }}
-        className={`mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded border border-edge bg-ink px-2 py-2 text-left text-data text-fg hover:border-glow focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0`}
+        className={`${hideLabel ? "" : "mt-1 "}flex min-h-11 w-full items-center justify-between gap-2 rounded border border-edge bg-ink px-2 py-2 text-left text-data text-fg hover:border-glow focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0 disabled:cursor-not-allowed disabled:border-line-2 disabled:text-fg-3 disabled:hover:border-line-2`}
       >
         <span className="truncate">{options[selected]?.label ?? ""}</span>
         <span aria-hidden="true" className="text-fg-3">▾</span>

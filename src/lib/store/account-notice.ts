@@ -6,6 +6,7 @@ import type { Notice } from "./state";
 import { guaranteedClosedSentence } from "../guaranteed-words";
 import { levelClosedSentence, trailNotAttachedSentence } from "../level-words";
 import { pairFilledSentence, pairLeftSentence, pairSplitSentence, pairUnfilledSentence } from "../pair-words";
+import { MAIN_NAME } from "../sub-accounts";
 import { isMine } from "./feed";
 
 /**
@@ -15,7 +16,26 @@ import { isMine } from "./feed";
  * so it is a status; the others are failures. From V99 an order that went with its partner is told with the partner's fill or
  * cancel (`pairedCancels`); one the trader cancelled is not, since Orders shows both gone.
  */
-export function accountNotice(message: StreamMessage, viewer: string | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string, linkOf: LinkOf = () => undefined): Pick<Notice, "text" | "tone"> | null {
+export function accountNotice(message: StreamMessage, viewer: string | readonly string[] | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string, linkOf: LinkOf = () => undefined, nameOf: (account: string) => string | null = () => null, inUse?: string): Pick<Notice, "text" | "tone"> | null {
+  // A wallet with sub-accounts hears of each one's events. What one account's events say never hides another's, so each account is judged alone and the notice names it: "In Sub-account 2: ...".
+  const owners = [...new Set(message.events.flatMap((e) => ("account" in e && e.account !== null && isMine(e, viewer) ? [e.account.toLowerCase()] : [])))];
+  const found = (owners.length > 1 ? owners : [undefined]).flatMap((owner) => {
+    const events = owner === undefined ? message.events : message.events.filter((e) => !("account" in e) || e.account?.toLowerCase() === owner);
+    const one = accountNoticeOf({ ...message, events }, owner ?? viewer, params, symbolOf, linkOf);
+    if (one === null) return [];
+    const account = owner ?? (typeof viewer === "string" ? undefined : events.flatMap((e) => ("account" in e && e.account !== null ? [e.account.toLowerCase()] : []))[0]);
+    const name = account === undefined ? null : nameOf(account);
+    // History shows the account in use: another account's details are there once it is selected.
+    const elsewhere = inUse !== undefined && account !== undefined && account !== inUse.toLowerCase();
+    const text = elsewhere ? one.text.replace("The details are shown in History.", "Select that account to see the details in its History.").replace("and the details are shown in History.", "and you can see the details in its History once you select that account.") : one.text;
+    return [{ text: name === null ? text : `In ${name === MAIN_NAME ? "your main account" : name}: ${text}`, tone: one.tone }];
+  });
+  if (found.length === 0) return null;
+  return { text: found.map((one) => one.text).join(" "), tone: found.some((one) => one.tone === "error") ? "error" : "info" };
+}
+
+/** The notice for `message` as it concerns the accounts `viewer` names. */
+function accountNoticeOf(message: StreamMessage, viewer: string | readonly string[] | undefined, params: HouseParams | null, symbolOf: (id: MarketId) => string, linkOf: LinkOf): Pick<Notice, "text" | "tone"> | null {
   const failure = (text: string) => ({ text, tone: "error" as const });
   const closedOut = message.events.some((event) => event.type === "close_out" && isMine(event, viewer));
   if (closedOut) return failure(`Your positions were closed out because your equity fell below the close-out level${params === null ? "" : ` of ${params.closeoutLevelBps / 100}% of your margin requirement`}. They were closed at the market price, and the details are shown in History.`);
@@ -61,7 +81,7 @@ interface Statement { text: string; tone: "info" | "error" }
  * a fill, or a cancel the market made. A cancel the trader made says nothing. `consumed` holds the indexes of the cancels a sentence
  * already names, so the plain notice for orders that could not be filled does not count them again.
  */
-function pairedCancels(message: StreamMessage, viewer: string | undefined, linkOf: LinkOf): { sentences: Statement[]; consumed: Set<number> } {
+function pairedCancels(message: StreamMessage, viewer: string | readonly string[] | undefined, linkOf: LinkOf): { sentences: Statement[]; consumed: Set<number> } {
   const consumed = new Set<number>();
   // The cause events a linked cancel has been paired with.
   const taken = new Set<number>();

@@ -9,6 +9,7 @@ import { describeGuaranteeMargin } from "../guaranteed-words";
 import { describeLevelSlotReject, describeNamedLevels, describeTrailTooClose } from "../level-words";
 import { levelsWire, type Levels } from "../levels";
 import { describeReject } from "../messages";
+import { isActing } from "../sub-accounts";
 import { sessionSigned } from "./session-signed";
 import { domainOf } from "./signing";
 import type { NoticeSurface } from "./state";
@@ -35,10 +36,10 @@ export async function setPositionLevels(store: ConsoleStore, market: MarketId, l
   const summary = named === null ? `remove the take profit and stop loss from your ${symbol} position` : `set ${named} on your ${symbol} position`;
   // The account the request went out for: its refusal is matched against it, whichever wallet is connected when the answer lands.
   let sentFor: string | null = null;
-  const out = await sessionSigned(store, surface, summary, (t, account) => positionLevelsTypedData(domainOf(store), { account, market, ...wire }, t), async (auth, wallet) => {
-    sentFor = wallet.address.toLowerCase();
+  const out = await sessionSigned(store, surface, summary, (t, account) => positionLevelsTypedData(domainOf(store), { account, market, ...wire }, t), async (auth, _wallet, account) => {
+    sentFor = account.toLowerCase();
     try {
-      return await store.deps.client.setPositionLevels({ account: wallet.address, market, ...wire, auth });
+      return await store.deps.client.setPositionLevels({ account, market, ...wire, auth });
     } catch (error) {
       // A node that predates the route answers 404, and nothing was sequenced or spent a nonce.
       if (error instanceof EngineError && error.status === 404) throw new EngineError(404, "This server does not support take-profit and stop-loss levels yet.", null, { cause: error });
@@ -52,8 +53,10 @@ export async function setPositionLevels(store: ConsoleStore, market: MarketId, l
     const { reason } = refused;
     const field = reason.kind === "level_too_close" ? refusedField(levels, reason.level) : undefined;
     const text = reason.kind === "tier_order_limit" || reason.kind === "too_many_orders" ? describeLevelSlotReject(reason) : reason.kind === "level_too_close" && field === "stop_loss" && levels.trailBps !== null ? describeTrailTooClose(reason, levels.trailBps) : reason.kind === "insufficient_margin" && levels.guaranteed ? describeGuaranteeMargin(reason, false) : describeReject(reason);
-    store.notify(surface, text, "error", reason.kind === "level_too_close" ? field : reason.kind === "trail_out_of_range" || reason.kind === "guaranteed_stop_too_close" ? "stop_loss" : undefined);
+    // Said only while its account is still the one in use.
+    if (sentFor !== null && isActing(store.getSnapshot(), sentFor)) store.notify(surface, text, "error", reason.kind === "level_too_close" ? field : reason.kind === "trail_out_of_range" || reason.kind === "guaranteed_stop_too_close" ? "stop_loss" : undefined);
   }
   await store.refresh(true);
-  return refused === undefined;
+  // Saved for the account it was sent for; what is said of it belongs on that account's screen, so it is not reported as saved to another's.
+  return refused === undefined && sentFor !== null && isActing(store.getSnapshot(), sentFor);
 }

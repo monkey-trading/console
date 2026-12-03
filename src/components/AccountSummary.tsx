@@ -7,6 +7,7 @@ import { shortHex } from "@/lib/format";
 import { freeCash, requirementOf, withdrawableOf } from "@/lib/account-figures";
 import { creditedGroups } from "@/lib/portfolio";
 import { describeOffsetSummary } from "@/lib/portfolio-words";
+import { MAIN_NAME } from "@/lib/sub-accounts";
 
 import { useConsole } from "./ConsoleProvider";
 import { Notice } from "./Notice";
@@ -14,7 +15,10 @@ import { Notice } from "./Notice";
 const usd = (value: Fixed) => `$${formatFixedPlaces(value, 2)}`;
 
 export function AccountSummary() {
-  const { account, wallet } = useConsole();
+  const state = useConsole();
+  const { wallet } = state;
+  // Funding is the main account's whichever account the terminal acts for.
+  const account = state.subAccounts.acting === null ? state.account : state.mainAccount;
   // Only an account whose hedges earn a margin offset (V81) is told what it saves and where it closes out.
   const hedged = account?.portfolio !== undefined && creditedGroups(account.portfolio).length > 0 ? account.portfolio : null;
   const cells: [string, string][] = [
@@ -28,6 +32,7 @@ export function AccountSummary() {
   ];
   return (
     <section aria-label="Account summary" className="overflow-hidden rounded-xl border border-line-2 bg-line">
+      {state.subAccounts.owned.length > 0 && <h3 className="bg-ink-1 px-4 pt-3 text-label tracking-caps text-fg-3 uppercase">{MAIN_NAME}</h3>}
       <dl className={`grid grid-cols-2 gap-px ${cells.length > 5 ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
         {cells.map(([label, value], index) => (
           <div key={label} className={`bg-ink-1 px-4 py-3 ${index === cells.length - 1 && cells.length % 2 === 1 ? "max-lg:col-span-2" : ""}`}>

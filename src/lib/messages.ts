@@ -9,6 +9,8 @@ import { absFixed, fixedFromWire, formatFixedPlaces, formatUsd } from "./fixed";
 import { formatMonkey, formatRate } from "./format";
 import { describeLevelEvent, describeLevelReject } from "./level-words";
 import { formatDue } from "./notes-view";
+import { subAccountName } from "./sub-accounts";
+import { describeSubAccountReject } from "./sub-account-words";
 import { describeLinkedCancel } from "./pair-words";
 import { describeNotesRefusal, describeSubscriptionFunds } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
@@ -82,6 +84,13 @@ export function describeReject(reject: Reject): string {
     case "batch_unsupported": return "This server does not yet support cancelling or closing everything in a single request.";
     case "oco_unsupported": return "This server does not yet support placing a pair of linked orders.";
     case "notes_refused": return describeNotesRefusal(reject.reason);
+    case "sub_account_index":
+    case "too_many_sub_accounts":
+    case "not_credited":
+    case "sub_account_refused":
+    case "sub_accounts_unavailable":
+    case "below_minimum_transfer":
+    case "transfer_target": return describeSubAccountReject(reject);
     case "level_too_close":
     case "levels_unsupported":
     case "trails_unsupported":
@@ -188,6 +197,11 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "session_key_registered": return null;
     case "session_key_revoked": return null;
     case "session_key_rejected": return null;
+    case "sub_account_opened": return `${subAccountName(event.index)} opened`;
+    case "sub_account_rejected": return null; // refused where it was asked for
+    case "funds_transferred": return `Cash transferred to another of your accounts: ${usd(event.amount)}`;
+    case "funds_received": return `Cash received from another of your accounts: ${usd(event.amount)}`;
+    case "transfer_rejected": return null; // refused where it was asked for
     case "notes_subscribed": return `Senior notes subscribed: ${usd(event.amount)}`;
     case "notes_redemption_queued": return `Senior notes redemption of ${usd(event.amount)} queued, due ${formatDue(event.due)}`;
     case "notes_redeemed": return `Senior notes redeemed: ${usd(event.paid)} paid for a claim of ${usd(event.amount)}`;

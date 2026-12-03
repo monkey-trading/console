@@ -58,13 +58,13 @@ export function requestDomain(chainId: number, vault: string): RequestDomain {
   return { name: DOMAIN_NAME, version: DOMAIN_VERSION, chainId, verifyingContract: hexAddress(vault) };
 }
 
-function hexAddress(value: string): `0x${string}` {
+export function hexAddress(value: string): `0x${string}` {
   if (!/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error(`not a 20-byte 0x address: ${value}`);
   // The pattern above holds, so the text is `0x` hex.
   return value.toLowerCase() as `0x${string}`;
 }
 
-function typed(domain: RequestDomain, primaryType: RequestType, message: TypedRequest["message"]): TypedRequest {
+export function typed(domain: RequestDomain, primaryType: RequestType, message: TypedRequest["message"]): TypedRequest {
   // A struct that nests another lists it beside the primary type, as the engine's fixtures do.
   const types: TypedRequest["types"] = primaryType === "CloseAllRequest" ? { [primaryType]: TYPES[primaryType], CloseEntry: TYPES.CloseEntry } : primaryType === "OcoRequest" ? { [primaryType]: TYPES[primaryType], OcoLeg: TYPES.OcoLeg } : { [primaryType]: TYPES[primaryType] };
   return { domain, types, primaryType, message };

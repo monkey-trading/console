@@ -56,11 +56,24 @@ describe("the demo account", () => {
     for (const kind of ["fill", "deposited", "close_out", "financing", "withdrawal_queued", "eligibility_attested"]) expect(kinds).toContain(kind);
   });
 
+  it("holds Sub-account 1 with the $5,000 a deposit of its own funded, and the main account's figures as they were", async () => {
+    const view = await node.client.account(DEMO_ADDRESS);
+    const sub = view.sub_accounts?.[0];
+    expect(view.sub_accounts).toHaveLength(1);
+    expect(sub?.index).toBe(0);
+    const held = await node.client.account(sub?.account ?? "");
+    expect(held).toMatchObject({ balance: "5000", sub_account_of: { owner: DEMO_ADDRESS, index: 0 } });
+    expect(held.positions).toEqual({});
+  });
+
   it("is deterministic and can be reset to an empty account", async () => {
     const again = createMockNode(SIM_EPOCH_MS, true);
     expect(await again.client.account(DEMO_ADDRESS)).toEqual(await node.client.account(DEMO_ADDRESS));
+    const sub = (await again.client.account(DEMO_ADDRESS)).sub_accounts?.[0]?.account ?? "";
     again.controls.resetAccount(DEMO_ADDRESS);
     await expect(again.client.account(DEMO_ADDRESS)).rejects.toMatchObject({ status: 404 });
+    await expect(again.client.account(sub)).rejects.toMatchObject({ status: 404 });
+    expect(again.client.state.subAccounts.of(DEMO_ADDRESS)).toEqual([]);
     expect((await again.client.withdrawalQueue(DEMO_ADDRESS)).queue).toEqual([]);
   });
 });

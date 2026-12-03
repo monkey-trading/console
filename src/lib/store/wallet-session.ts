@@ -12,13 +12,15 @@ import type { Wallet } from "../engine/wallet";
 import { clearChoice, clearChoiceIf, type WalletChoice } from "../engine/wallet-persist";
 import { asSentence } from "../format";
 import { errorText } from "./signing";
+import { forgetAccounts } from "./acting";
 import { installKey, keyScope, liveSessionKey, revokeSession } from "./session";
 import { revokeClears } from "../setup-steps";
+import { NO_SUB_ACCOUNTS } from "../sub-accounts";
 import { NO_SETUP, NO_USDC } from "./state";
 import type { ConsoleStore } from "./store";
 
 /** The state a wallet change clears: everything read or streamed for the account before. */
-export const NO_ACCOUNT = { account: null, eligibility: null, queue: [], history: [], historyBegins: null, quotes: {}, quoteError: null, quoted: [], authorizations: [], approvals: [], approvalsNext: null, approvalsBegins: null, payoutsRead: null, payoutChecks: {}, payoutsProblem: null, paid: [], unpaid: [], entitlement: null, emissionsVault: null };
+export const NO_ACCOUNT = { account: null, mainAccount: null, subAccounts: NO_SUB_ACCOUNTS, eligibility: null, queue: [], history: [], historyBegins: null, quotes: {}, quoteError: null, quoted: [], authorizations: [], approvals: [], approvalsNext: null, approvalsBegins: null, payoutsRead: null, payoutChecks: {}, payoutsProblem: null, paid: [], unpaid: [], entitlement: null, emissionsVault: null };
 
 /** The rest a change of connection clears: its key's expiry and refusal, its setup, its wallet's USDC, and a wallet request the old wallet may never answer, so the next connection's buttons are not stuck behind it. */
 export const NO_SESSION = { sessionExpiresAt: 0, sessionRefusal: null, setup: NO_SETUP, walletUsdc: NO_USDC, busy: false, prompt: null, promptAt: null };
@@ -46,6 +48,7 @@ export function disconnectWallet(store: ConsoleStore): void {
   if (store.deps.persistence !== undefined && store.getSnapshot().wallet?.readOnly !== true) {
     clearChoice(store.deps.persistence);
     if (wallet !== null) removeSessionKey(store.deps.persistence, keyScope(store, wallet));
+    if (wallet !== null) forgetAccounts(store, wallet);
   }
   dropWallet(store);
 }
@@ -60,6 +63,7 @@ export function walletSessionEnded(store: ConsoleStore, topic: string): void {
   if (store.deps.persistence !== undefined) {
     clearChoiceIf(store.deps.persistence, { kind: "walletconnect", topic });
     removeHeldKey(store, store.liveWallet);
+    forgetAccounts(store, store.liveWallet);
   }
   // The dead session cannot sign a revocation, so the key's registration is left to expire.
   dropWallet(store, false);
@@ -93,6 +97,7 @@ export function walletLeft(store: ConsoleStore): void {
   const wallet = store.liveWallet;
   if (wallet === null) return;
   if (store.deps.persistence !== undefined) clearChoiceIf(store.deps.persistence, ownChoice(wallet));
+  forgetAccounts(store, wallet);
   dropWallet(store, false);
   store.notify("wallet", WALLET_LEFT, "info");
 }
@@ -127,7 +132,18 @@ export function adoptStoredKey(store: ConsoleStore, wallet: Wallet): StoredKey["
 /** A key of this account was revoked: a refusal for the live-key cap no longer holds, so setup asks for a key again. Another kind of refusal stays. */
 export function revocationFreesSlot(store: ConsoleStore): void {
   const refusal = store.getSnapshot().sessionRefusal;
+  // The wallet's own keys count against the main account's cap; a sub-account's refusal is its own.
+  if (store.getSnapshot().subAccounts.acting !== null) return;
   if (refusal !== null && revokeClears(refusal)) store.patch({ sessionRefusal: null });
+}
+
+/**
+ * The main account's key is dead, by expiry or revocation. While the terminal acts for a sub-account it does not end
+ * the connection: the key alone is dropped, and the main account's next request authorizes this browser again.
+ */
+export function mainKeyDied(store: ConsoleStore, why: string | null): void {
+  if (store.getSnapshot().subAccounts.acting === null) sessionEnded(store, why);
+  else forgetSessionKey(store);
 }
 
 /**
@@ -141,7 +157,7 @@ export function noteSessionRevoked(store: ConsoleStore, events: StreamMessage["e
   if (revoked.length === 0) return;
   revocationFreesSlot(store);
   const held = store.sessionKey?.address.toLowerCase();
-  if (held !== undefined && revoked.includes(held)) sessionEnded(store, KEY_REVOKED);
+  if (held !== undefined && revoked.includes(held)) mainKeyDied(store, KEY_REVOKED);
 }
 
 /**
@@ -157,6 +173,23 @@ export function storedKeyChanged(store: ConsoleStore, name: string | null): void
   const storage = store.deps.persistence;
   if (wallet === null || wallet.readOnly === true || storage === undefined) return;
   const scope = keyScope(store, wallet);
+  // The key of the sub-account in use ended in another tab, which is what a Disconnect there does to every key of the wallet: this tab ends as it does for the main key.
+  const acting = store.getSnapshot().subAccounts.acting;
+  if (acting !== null && (name === null || name === sessionKeyName(keyScope(store, wallet, acting)))) {
+    let stored: string | null = null;
+    try {
+      stored = storage.getItem(sessionKeyName(keyScope(store, wallet, acting)));
+    } catch {
+      return; // storage denied: what it holds cannot be told, so this tab keeps its key
+    }
+    const held = readStoredKey(stored, keyScope(store, wallet, acting), store.getSnapshot().now);
+    if (held.kind !== "live" && store.subKeys.addressOf(acting) !== undefined) {
+      clearChoiceIf(storage, ownChoice(wallet));
+      dropWallet(store, false);
+      store.notify("wallet", KEY_ENDED_ELSEWHERE, "info");
+      return;
+    }
+  }
   if (name !== null && name !== sessionKeyName(scope)) return;
   const { now, sessionExpiresAt } = store.getSnapshot();
   let raw: string | null;
@@ -171,6 +204,8 @@ export function storedKeyChanged(store: ConsoleStore, name: string | null): void
     return;
   }
   if (sessionExpiresAt === 0) return; // this tab holds no key, so nothing of it has ended
+  // With a sub-account in use and its own key, the main key's end is this tab's to take quietly, as its own expiry would be.
+  if (store.getSnapshot().subAccounts.acting !== null) return forgetSessionKey(store);
   clearChoiceIf(storage, ownChoice(wallet));
   dropWallet(store, false);
   store.notify("wallet", KEY_ENDED_ELSEWHERE, "info");
@@ -190,7 +225,7 @@ export function followSessionKey(store: ConsoleStore): () => void {
       swept = true;
       sweepSessionKeys(store.deps.persistence, now);
     }
-    if (sessionExpiresAt > 0 && sessionExpiresAt <= now) sessionEnded(store, KEY_EXPIRED);
+    if (sessionExpiresAt > 0 && sessionExpiresAt <= now) mainKeyDied(store, KEY_EXPIRED);
   });
 }
 
@@ -206,6 +241,7 @@ function dropWallet(store: ConsoleStore, revoke = true): void {
   store.liveWallet = null;
   store.sessionKey = null;
   store.sessionLogin = null; // a login in flight installs nothing: its wallet no longer matches
+  store.subKeys.clear();
   store.setWallet(null);
   store.patch({ ...NO_ACCOUNT, ...NO_SESSION, walletChain: null });
   void store.deps.client.readChainThrough(null);

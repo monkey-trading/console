@@ -12,6 +12,7 @@ import { holdingOf } from "./notes";
 import { closeoutShare, portfolioStanding } from "./portfolio";
 import { levelsWire } from "../levels";
 import { premiumsOf } from "./guaranteed";
+import { subAccountFields } from "./sub-accounts";
 import { trailingStopOf } from "./level-state";
 import type { MockState } from "./state";
 
@@ -70,5 +71,6 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
     ...(premiums.size > 0 ? { guaranteed_stops: Object.fromEntries([...premiums].map(([id, premium]) => [String(id), fixedToWire(premium)])) } : {}),
     ...(portfolio === undefined ? {} : { portfolio_margin: portfolio }),
     ...(notes === undefined ? {} : { notes }),
+    ...subAccountFields(state, address),
   };
 }

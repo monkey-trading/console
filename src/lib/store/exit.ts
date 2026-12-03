@@ -15,7 +15,7 @@ import type { ExitWallet } from "../engine/exit-types";
 import type { Scheduler } from "../engine/live-stream";
 import type { Wallet } from "../engine/wallet";
 import { ExitKeeper } from "./exit-keeper";
-import { acceptedRecord, NO_EXIT, nodeWait, readFailed, stakeKey, type ExitResult, type ExitState } from "./exit-state";
+import { acceptedRecord, NO_EXIT, nodeWait, ownerView, readFailed, stakeKey, type ExitResult, type ExitState } from "./exit-state";
 import { errorText } from "./signing";
 import type { ConsoleStore } from "./store";
 
@@ -166,7 +166,8 @@ export class ExitWatch {
     const ready = wait === "ready";
     if (ready && !this.ready) this.keeper.forgetTried(); // a node back from away may answer what it could not
     this.ready = ready;
-    const key = `${typeof wait === "string" ? wait : "away"}|${state.accountRead}|${state.accountHistory}|${stakeKey(state)}`;
+    const owner = ownerView(state); // the exit is the wallet's, not the account in use
+    const key = `${typeof wait === "string" ? wait : "away"}|${owner.accountRead}|${owner.accountHistory}|${stakeKey(owner)}`;
     if (key === this.lastKey || state.exit.vault === null || !this.mayReadUnasked()) return;
     this.lastKey = key;
     void this.keeper.settle();
