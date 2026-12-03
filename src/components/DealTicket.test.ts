@@ -88,3 +88,18 @@ describe("the toxicity add-on", () => {
     expect(without.replace(/<span aria-hidden.*$/, "")).not.toContain("extra spread");
   });
 });
+
+describe("the deal ticket for a sub-account no cash has reached", () => {
+  const empty = { balance: 0n, unfinalised: 0n, equity: 0n, margin: 0n, positions: [], orders: [] } satisfies AccountModel;
+  const patch = (acting: string | null): Partial<ConsoleState> => ({ account: empty, subAccounts: { acting, owned: [], read: true } });
+
+  it("says to transfer cash from the main account, not to deposit", () => {
+    const html = render(0, 0, patch("0x0000000000000000000000000000000000000011"));
+    expect(html).toContain("Transfer cash to this sub-account from your main account to start trading.");
+    expect(html).not.toContain("Deposit funds to start trading.");
+  });
+
+  it("still says to deposit for the main account", () => {
+    expect(render(0, 0, patch(null))).toContain("Deposit funds to start trading.");
+  });
+});

@@ -18,6 +18,7 @@ import { AMOUNT_INPUT } from "./amount-input";
 import { SessionRefusalNote } from "./SessionRefusalNote";
 import { openSetup } from "@/lib/store/setup";
 import { formatTenthBpsFixed, formatTenthPercent } from "@/lib/spread-bands";
+import { NO_FUNDS_SUB_ACCOUNT } from "@/lib/sub-accounts";
 import { belowMinimum, contractUnit, MARGIN_SHORT, MARKET_CLOSED, NO_FUNDS, NO_SIZE, parseSize, REDUCE_ONLY, SLIPPAGE_CHOICES, slippageBound, sizeShown } from "@/lib/ticket";
 import { currentParams, houseTermsNote, ticketFigures } from "@/lib/ticket-figures";
 import { ticketLevels } from "@/lib/ticket-levels";
@@ -216,7 +217,7 @@ export function DealTicket() {
         <div aria-live="polite" className="mt-3 space-y-1 text-label leading-relaxed text-ember">
           {gate && <p className="text-fg-2">{gate}</p>}
           {!gate && <SessionRefusalNote />}
-          {!gate && shownProblems.map((p) => <p key={p}>{p}{p === NO_FUNDS && <> <FundingLink /></>}</p>)}
+          {!gate && shownProblems.map((p) => (p === NO_FUNDS && state.subAccounts.acting !== null ? <p key={p}>{NO_FUNDS_SUB_ACCOUNT}</p> : <p key={p}>{p}{p === NO_FUNDS && <> <FundingLink /></>}</p>))}
         </div>
       </form>
       <MarketInfo market={market} spreadTiers={spreadTiers} ownBands={ownBands} preview={preview} side={side} price={kind === "market" ? prices.price : null} slippageBps={slippage} stress={terms?.stressLevels[market.stress] ?? null} closeoutBps={terms?.closeoutLevelBps ?? null} notice={terms === null ? null : (state.listingNotices[market.id] ?? null)} paramsNote={houseTermsNote(state)} levelDistance={offeredLevelDistance(market.view, state.protocolVersion)} />

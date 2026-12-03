@@ -9,7 +9,9 @@ import { settle } from "../engine/test-kit";
 import { buy, open, rig, sub, walletOf } from "./acting-kit";
 import { chooseAccount } from "./acting";
 import { disconnectWallet, placeOrder } from "./actions";
+import { replaceOldestKey } from "./key-slot";
 import { keyScope } from "./session";
+import { storedKeyChanged } from "./wallet-session";
 
 /** The rig acting for the first sub-account with its key registered, so the next request signs with it. */
 async function authorized() {
@@ -178,5 +180,35 @@ describe("notices from the wallet's other accounts", () => {
     node.client.state.emit({ type: "tick" }, [{ type: "order_cancelled", account: `0x${"34".repeat(20)}`, order_id: 7, reason: "unfillable" }]);
     await settle();
     expect(store.getSnapshot().notices.account).toBeUndefined();
+  });
+});
+
+describe("the key limit", () => {
+  it("is cleared by one action that revokes the account's oldest key and registers this browser's, for a sub-account", async () => {
+    const { node, store } = await authorized();
+    // Nine other live keys of the sub-account, the oldest first, and this browser's own.
+    const sig = `0x${"ab".repeat(65)}`;
+    for (let i = 0; i < 9; i += 1) {
+      node.client.state.now += 1_000;
+      await node.client.registerSessionKey({ account: sub(0), session_key: `0x${String(i + 1).padStart(40, "0")}`, expires_at: node.client.state.now + 3_600_000, auth: { nonce: node.client.state.account(sub(0)).nextNonce, expires_at: node.client.state.now + 60_000, signature: sig } });
+    }
+    // This browser's key is dropped, as when its entry is gone, and the node refuses a new one at the limit.
+    store.subKeys.drop(sub(0));
+    store.patch({ sessionRefusal: { kind: "too_many_session_keys", max: 10 } });
+    expect(await replaceOldestKey(store, "ticket")).toBe(true);
+    expect(store.getSnapshot().sessionRefusal).toBeNull();
+    const keys = node.client.state.sessionKeys.get(sub(0));
+    expect([...(keys?.values() ?? [])].filter((k) => !k.revoked).length).toBeLessThanOrEqual(10);
+    expect(store.subKeys.accounts()).toEqual([sub(0)]);
+  });
+});
+
+describe("another tab ending the sub-account's key", () => {
+  it("ends this tab acting for it, as an ended main key does", async () => {
+    const { store, storage } = await authorized();
+    const name = sessionKeyName(keyScope(store, walletOf(store), sub(0)));
+    storage.held.delete(name);
+    storedKeyChanged(store, name);
+    expect(store.getSnapshot().wallet).toBeNull();
   });
 });

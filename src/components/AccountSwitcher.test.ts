@@ -11,6 +11,7 @@ import { AccountSummary } from "./AccountSummary";
 import { AccountSwitcher, accountOptions } from "./AccountSwitcher";
 import { ConsoleProvider, useSession } from "./ConsoleProvider";
 import { MoveMoney } from "./MoveMoney";
+import { SessionRefusalNote } from "./SessionRefusalNote";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
@@ -96,5 +97,19 @@ describe("funding while a sub-account is in use", () => {
     const html = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(null) }, MoveMoney);
     expect(html).toContain("Request withdrawal");
     expect(html).not.toContain(SUB_ACCOUNT_WITHDRAW_NOTE);
+  });
+});
+
+describe("a key-limit refusal", () => {
+  const refusal = { kind: "too_many_session_keys", max: 10 } as const;
+
+  it("offers the one action that replaces the account's oldest session, and Settings only for the main account", () => {
+    const main = render({ wallet: WALLET, sessionRefusal: refusal, subAccounts: subAccounts(null) }, () => createElement(SessionRefusalNote));
+    expect(main).toContain("Replace my oldest session");
+    expect(main).toContain("which asks your wallet to sign twice");
+    expect(main).toContain('href="/settings"');
+    const sub = render({ wallet: WALLET, sessionRefusal: refusal, subAccounts: subAccounts(SUB) }, () => createElement(SessionRefusalNote));
+    expect(sub).toContain("Replace my oldest session");
+    expect(sub).not.toContain("/settings");
   });
 });

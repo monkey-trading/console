@@ -59,6 +59,9 @@ export const SUB_ACCOUNT_WITHDRAW_NOTE = "A sub-account cannot withdraw. Transfe
 /** What the Deposit form says while a sub-account is in use: the console deposits to the main account only (owner, 2026-12-02). */
 export const SUB_ACCOUNT_DEPOSIT_NOTE = "Deposits are made to your main account. To fund this sub-account, transfer cash to it from your main account.";
 
+/** What the deal ticket says of a sub-account with no cash, which only a transfer from the main account funds. */
+export const NO_FUNDS_SUB_ACCOUNT = "Transfer cash to this sub-account from your main account to start trading.";
+
 /** The sentence for a node that answered 501 to a sub-account request. */
 export const SUB_ACCOUNTS_UNAVAILABLE = "Sub-accounts are not available on this server yet.";
 

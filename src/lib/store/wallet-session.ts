@@ -173,6 +173,23 @@ export function storedKeyChanged(store: ConsoleStore, name: string | null): void
   const storage = store.deps.persistence;
   if (wallet === null || wallet.readOnly === true || storage === undefined) return;
   const scope = keyScope(store, wallet);
+  // The key of the sub-account in use ended in another tab, which is what a Disconnect there does to every key of the wallet: this tab ends as it does for the main key.
+  const acting = store.getSnapshot().subAccounts.acting;
+  if (acting !== null && (name === null || name === sessionKeyName(keyScope(store, wallet, acting)))) {
+    let stored: string | null = null;
+    try {
+      stored = storage.getItem(sessionKeyName(keyScope(store, wallet, acting)));
+    } catch {
+      return; // storage denied: what it holds cannot be told, so this tab keeps its key
+    }
+    const held = readStoredKey(stored, keyScope(store, wallet, acting), store.getSnapshot().now);
+    if (held.kind !== "live" && store.subKeys.addressOf(acting) !== undefined) {
+      clearChoiceIf(storage, ownChoice(wallet));
+      dropWallet(store, false);
+      store.notify("wallet", KEY_ENDED_ELSEWHERE, "info");
+      return;
+    }
+  }
   if (name !== null && name !== sessionKeyName(scope)) return;
   const { now, sessionExpiresAt } = store.getSnapshot();
   let raw: string | null;
