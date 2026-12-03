@@ -15,9 +15,9 @@ const BROWSER_TIMERS = { setTimeout: (run: () => void, ms: number) => setTimeout
 export function useMultiPreview(store: ConsoleStore, request: MultiPreviewRequest | null): MultiPreviewAnswer {
   const [feed] = useState(() => new MultiPreviewFeed((r) => store.deps.client.previewMulti(r), BROWSER_TIMERS));
   const key = request === null ? null : previewKeyOf(request);
-  // The legs the render is for: an answer held for others is never returned, whatever the effect has yet to do.
-  const answer = useSyncExternalStore(feed.subscribe, () => feed.answer, () => null);
+  useSyncExternalStore(feed.subscribe, () => feed.answer, () => null);
   useEffect(() => { feed.follow(request); }, [feed, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => feed.close(), [feed]);
-  return key === null ? null : answer;
+  // Only an answer for the legs this render is for, whatever the effect has yet to do.
+  return feed.answerFor(request);
 }

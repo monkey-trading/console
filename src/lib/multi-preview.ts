@@ -30,6 +30,11 @@ export class MultiPreviewFeed {
 
   get answer(): MultiPreviewAnswer { return this.current; }
 
+  /** The answer, but only if it is for exactly `request`: a render for new legs, before `follow` has run, gets none. */
+  answerFor(request: MultiPreviewRequest | null): MultiPreviewAnswer {
+    return request !== null && this.key === previewKeyOf(request) ? this.current : null;
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };

@@ -65,6 +65,17 @@ describe("the basket's preview feed", () => {
     expect(feed.answer).toMatchObject({ equity: "20" });
   });
 
+  it("gives no answer to a render for other legs before the feed has followed them", async () => {
+    const { clock, feed, pending } = setup();
+    feed.follow(REQUEST("1"));
+    await clock.pass(SETTLE_MS);
+    pending[0]?.(wire("10"));
+    await clock.pass(0);
+    expect(feed.answerFor(REQUEST("1"))).toMatchObject({ equity: "10" });
+    expect(feed.answerFor(REQUEST("2"))).toBeNull();
+    expect(feed.answerFor(null)).toBeNull();
+  });
+
   it("drops the answer at once for other legs, and an answer to the earlier legs that arrives late", async () => {
     const { clock, feed, pending } = setup();
     feed.follow(REQUEST("1"));
