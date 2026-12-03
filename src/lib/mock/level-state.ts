@@ -8,6 +8,7 @@ import type { EngineEvent, LevelsRemovedReason, MarketId, Reject } from "../engi
 import type { Fixed } from "../fixed";
 import { levelsWire, noLevels, trailStopAt, type Levels } from "../levels";
 import { tierOfAccount } from "./accounts";
+import { rateFor, recordRate } from "./guaranteed";
 import type { AccountState, MockState } from "./state";
 
 /** Most limit and stop orders an account may rest, where its tier names no limit. */
@@ -22,7 +23,14 @@ const REMOVAL: Record<FillCause, LevelsRemovedReason> = { order: "closed", close
  * Sets the levels of the account's position in `market`, dropping the entry when none is set, and the event that says so. A trailing
  * stop of a distance the position does not already hold attaches at the market's index now, and a stop of the distance held keeps its best.
  */
-export function writeLevels(state: MockState, account: AccountState, address: string, market: MarketId, levels: Levels): EngineEvent {
+export function writeLevels(state: MockState, account: AccountState, address: string, market: MarketId, levels: Levels, reference: Fixed | null = null): EngineEvent {
+  // A guaranteed stop's premium rate is recorded when the stop is set or moved, at its distance from the closing price then (V102), and kept while it stands.
+  const heldStop = account.levels.get(market);
+  if (!levels.guaranteed || levels.stopLoss === null) recordRate(account, market, null);
+  else if (!(heldStop?.guaranteed === true && heldStop.stopLoss === levels.stopLoss)) {
+    const qty = account.positions.get(market)?.qty ?? 0n;
+    recordRate(account, market, reference === null ? null : rateFor(state, market, qty > 0n, levels.stopLoss, reference));
+  }
   const heldBps = account.levels.get(market)?.trailBps ?? null;
   const mid = state.markets.get(market)?.mid;
   if (levels.trailBps === null || mid === undefined) account.trailBest.delete(market);

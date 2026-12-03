@@ -49,6 +49,8 @@ export interface LevelCheck {
   guarantee: boolean;
   /** What the premium of a guaranteed stop named would be, and that it is held back; null with none named or no price. */
   guaranteeNote: string | null;
+  /** From V102, the distances a guaranteed stop may lie at, said under the stop field while the stop is guaranteed; null otherwise. */
+  guaranteeRange: string | null;
   /** The levels to send, as typed. */
   named: Levels;
   /** What the levels do to the position the order leaves, by what the order does to the position held; null with none held. */
@@ -157,7 +159,7 @@ function checked(draft: Draft): LevelCheck {
   // While the market cannot trade, the engine refuses a guarantee for that before it measures any distance.
   if (draft.shut && guarantee.problem !== null) problems.stop_loss = guarantee.problem;
   const blocked = draft.general !== null || KINDS.some((kind) => problems[kind] !== null);
-  return { problems, general: draft.general, estimates, estimatedOn: draft.estimatedOn, trailNote: trail.start === null ? (draft.atExecution && named.trailBps !== null && trail.problem === null ? TRAIL_RESTING_NOTE : null) : trailStartWords(formatMark(trail.start, draft.market.places)), guarantee: draft.guarantee !== null, guaranteeNote: guarantee.note, named, blocked, note: draft.note };
+  return { problems, general: draft.general, estimates, estimatedOn: draft.estimatedOn, trailNote: trail.start === null ? (draft.atExecution && named.trailBps !== null && trail.problem === null ? TRAIL_RESTING_NOTE : null) : trailStartWords(formatMark(trail.start, draft.market.places)), guarantee: draft.guarantee !== null, guaranteeNote: guarantee.note, guaranteeRange: guarantee.range, named, blocked, note: draft.note };
 }
 
 /** What the deal ticket holds of an order. */

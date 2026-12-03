@@ -2,7 +2,7 @@
 
 import type { LevelReject } from "./engine/level-types";
 import { decimal } from "./decimal-text";
-import { fixedFromWire, formatUsd } from "./fixed";
+import { fixedFromWire, formatUsd, type Fixed } from "./fixed";
 import { roundToPlaces } from "./fixed-rounding";
 import { spokenRate } from "./fee-words";
 import { formatLevel, type LevelRefusal } from "./levels";
@@ -13,6 +13,12 @@ export const GUARANTEE_NOTE = "A guaranteed stop loss closes your entire positio
 
 /** The premium a guaranteed stop would charge on the position, and that it is held back meanwhile. */
 export const guaranteePremiumWords = (premium: string): string => `The premium on this position would be ${premium}, charged only if the stop loss is triggered.`;
+
+/** The premium at the stop's distance, which rises with it where the market charges more for a stop set further out. */
+export const guaranteePremiumRisesWords = (premium: string): string => `The premium on this position at this distance would be ${premium}, charged only if the stop loss is triggered. It is higher for a stop set further from the closing price.`;
+
+/** The distances a guaranteed stop may lie at, from the closing price, at the market's stress level now. */
+export const guaranteeRangeWords = (min: string, max: string): string => `In this market, a guaranteed stop loss must lie between ${min} and ${max} from the closing price, a range that widens while the market is under stress.`;
 
 /** What the server holds back for a position's guaranteed stop now, from the account read. */
 export const premiumHeldWords = (premium: string): string => `The premium currently held back from your free margin for this position is ${premium}.`;
@@ -31,6 +37,12 @@ export function describeGuaranteedRefusal(refusal: LevelRefusal, long: boolean, 
   return `Guaranteed stop too close to the closing price. In this market, a guaranteed stop loss on a ${long ? "long" : "short"} position must be at least ${rate} ${long ? "below" : "above"} the current closing price of ${reference}, a distance that widens while the market is under stress. Set a stop loss of ${nearest} or ${long ? "lower" : "higher"}.`;
 }
 
+/** A guaranteed stop loss further from the closing price than the market allows, with the furthest level accepted. */
+export function describeGuaranteedTooFar(level: { bound: Fixed; reference: Fixed; maxDistanceBps: number }, long: boolean, places: number): string {
+  const furthest = formatLevel(roundToPlaces(level.bound, places, long ? "up" : "down"), places);
+  return `Guaranteed stop too far from the closing price. In this market, a guaranteed stop loss on a ${long ? "long" : "short"} position can be at most ${spokenRate(level.maxDistanceBps)} ${long ? "below" : "above"} the current closing price of ${formatMark(level.reference, places)}, a distance that widens while the market is under stress. Set a stop loss of ${furthest} or ${long ? "higher" : "lower"}, or use an ordinary stop loss.`;
+}
+
 /** The engine's reasons for a guaranteed stop it does not offer, in plain words, and any other as a sentence of its own. */
 function describeGuaranteedUnavailable(reason: string): string {
   if (reason === "the market offers no guaranteed stops") return "This market does not offer guaranteed stops.";
@@ -42,9 +54,10 @@ function describeGuaranteedUnavailable(reason: string): string {
 }
 
 /** The engine's refusals of a guaranteed stop, in plain words. */
-export function describeGuaranteedReject(reject: Extract<LevelReject, { kind: "guaranteed_stop_unavailable" | "guaranteed_stop_cap" | "guaranteed_stop_too_close" }>): string {
+export function describeGuaranteedReject(reject: Extract<LevelReject, { kind: "guaranteed_stop_unavailable" | "guaranteed_stop_cap" | "guaranteed_stop_too_close" | "guaranteed_stop_too_far" }>): string {
   if (reject.kind === "guaranteed_stop_unavailable") return describeGuaranteedUnavailable(reject.reason);
   if (reject.kind === "guaranteed_stop_cap") return reject.scope === "market" ? "The house has reached the limit it sets on guaranteed stops in this market, so a new guaranteed stop cannot be set at the moment. Set an ordinary stop loss instead, or try again later." : "The house has reached the limit it sets on guaranteed stops across all markets, so a new guaranteed stop cannot be set at the moment. Set an ordinary stop loss instead, or try again later.";
+  if (reject.kind === "guaranteed_stop_too_far") return `The guaranteed stop at ${decimal(reject.level)} was not accepted. In this market, a guaranteed stop must be at most ${spokenRate(reject.max_distance_bps)} from the closing price, which was ${decimal(reject.reference, 5)} when your request was processed, and that distance widens while the market is under stress. Set the stop loss nearer that price, or use an ordinary stop loss.`;
   return `The guaranteed stop at ${decimal(reject.level)} was not accepted. In this market, a guaranteed stop must be at least ${spokenRate(reject.min_distance_bps)} beyond the closing price, which was ${decimal(reject.reference, 5)} when your request was processed, and that distance widens while the market is under stress. Set the stop loss further from that price.`;
 }
 

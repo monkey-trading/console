@@ -80,6 +80,7 @@ export function LevelInputs({ title, check, fields, onChange, trails, dialog }: 
             Guarantee this stop loss
           </label>}
           {check.named.guaranteed && <p id={`${id}-guarantee`} className="mt-1 leading-relaxed text-fg-3">{GUARANTEE_NOTE}</p>}
+          {check.guaranteeRange !== null && <p id={`${id}-range`} className="mt-1 leading-relaxed text-fg-3">{check.guaranteeRange}</p>}
           {check.guaranteeNote !== null && <p id={`${id}-premium`} className="mt-1 leading-relaxed text-fg-3">{check.guaranteeNote}</p>}
         </div>
       )}

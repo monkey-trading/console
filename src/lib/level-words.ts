@@ -120,7 +120,7 @@ export function levelSlotProblem(limits: TicketLimits | null, needsSlot: boolean
  * is named as the price the level was measured from, to five places as the other refusals name a price, the level as it was set.
  */
 export function describeLevelReject(reject: LevelReject): string {
-  if (reject.kind === "guaranteed_stop_unavailable" || reject.kind === "guaranteed_stop_cap" || reject.kind === "guaranteed_stop_too_close") return describeGuaranteedReject(reject);
+  if (reject.kind === "guaranteed_stop_unavailable" || reject.kind === "guaranteed_stop_cap" || reject.kind === "guaranteed_stop_too_close" || reject.kind === "guaranteed_stop_too_far") return describeGuaranteedReject(reject);
   if (reject.kind === "levels_unsupported") return "This server does not support take-profit and stop-loss levels yet.";
   if (reject.kind === "trails_unsupported") return "This server does not support trailing stops yet.";
   if (reject.kind === "trail_out_of_range") return describeTrailBounds(reject.min_bps);

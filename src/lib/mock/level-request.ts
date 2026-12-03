@@ -6,7 +6,7 @@ import { movedLevels, NO_LEVELS, noLevels } from "../levels";
 import { slotRefusal, writeLevels } from "./level-state";
 import { equityOf, initialMarginOf } from "./accounts";
 import { movedFurther } from "../guarantee-check";
-import { premiumOf } from "./guaranteed";
+import { premiumOf, premiumsOf, rateFor } from "./guaranteed";
 import { closingPrice, distanceRefusal, guaranteeRefusal, guaranteedCapRefusal, namedLevels } from "./levels";
 import { fixedToWire } from "../fixed";
 import { checkAccess, identifySigner } from "./orders";
@@ -68,12 +68,14 @@ function levelEvents(state: MockState, req: PositionLevelsRequest, account: Acco
     const capped = outward ? null : guaranteedCapRefusal(state, account, req.market, position.qty, levels.stopLoss);
     if (capped !== null) return reject(capped);
     // The larger premium is held back from the account's free margin: its equity must stay above the initial requirement with it.
-    const premium = premiumOf(state, req.market, position.qty, levels.stopLoss);
-    const heldPremium = held.guaranteed ? premiumOf(state, req.market, position.qty, held.stopLoss ?? 0n) : 0n;
+    const closing = closingPrice(state, req.account, req.market, position.qty);
+    const newRate = closing === null ? null : rateFor(state, req.market, long, levels.stopLoss, closing);
+    const premium = premiumOf(state, req.market, position.qty, levels.stopLoss, newRate ?? undefined);
+    const heldPremium = held.guaranteed ? (premiumsOf(state, account).get(req.market) ?? 0n) : 0n;
     const required = initialMarginOf(state, account) - heldPremium + premium;
     const equity = equityOf(state, account);
     // Only a premium that grows is checked against the margin, as the engine does.
     if (premium > heldPremium && equity < required) return reject({ kind: "insufficient_margin", required: fixedToWire(required), equity: fixedToWire(equity) });
   }
-  return [writeLevels(state, account, req.account, req.market, levels)];
+  return [writeLevels(state, account, req.account, req.market, levels, closingPrice(state, req.account, req.market, position.qty))];
 }

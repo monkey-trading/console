@@ -7,8 +7,10 @@
 
 import type { GuaranteedStopSpecWire } from "./engine/types";
 import { formatUsd, type Fixed } from "./fixed";
-import { describeGuaranteedRefusal, GUARANTEE_SHUT, GUARANTEE_TERMS_WAIT, guaranteePremiumWords } from "./guaranteed-words";
-import { checkLevel, guaranteedMinDistanceBps, guaranteedPremium, type Levels } from "./levels";
+import { spokenRate } from "./fee-words";
+import { mulBpsRounded } from "./fixed-rounding";
+import { describeGuaranteedRefusal, describeGuaranteedTooFar, GUARANTEE_SHUT, GUARANTEE_TERMS_WAIT, guaranteePremiumRisesWords, guaranteePremiumWords, guaranteeRangeWords } from "./guaranteed-words";
+import { checkLevel, guaranteedDistanceBps, guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedPremium, guaranteedRateTenthBps, type Levels } from "./levels";
 
 /** What a market offers a guaranteed stop at now: its terms, its stress level's size-spread multiple in bps, and the USD conversion that rounds up. */
 export interface GuaranteeTerms {
@@ -38,10 +40,12 @@ export interface GuaranteeDraft {
   places: number;
 }
 
-/** What the checks found: the problem under the stop field, and the sentence on the premium it would charge. */
+/** What the checks found: the problem under the stop field, the sentence on the premium it would charge, and the distances a guaranteed stop may lie at. */
 export interface GuaranteeCheck {
   problem: string | null;
   note: string | null;
+  /** From V102, the range of distances the market allows now, said under the stop field while the stop is guaranteed; null where it has no maximum or the terms are not current. */
+  range: string | null;
 }
 
 /** Whether a guaranteed stop at `level` is further from the closing price than the guaranteed stop `held` for a position that is long when `long`. */
@@ -51,12 +55,22 @@ export const movedFurther = (long: boolean, held: Levels, level: Fixed): boolean
 export function checkGuarantee(draft: GuaranteeDraft): GuaranteeCheck {
   const { terms } = draft;
   const level = draft.level ?? draft.inherited;
-  if (terms === null || level === null) return { problem: null, note: null };
-  const premium = terms.toUsdUp === null || draft.qty === 0n ? null : guaranteedPremium(draft.qty, level, terms.spec, terms.toUsdUp);
-  const said = premium === null ? null : guaranteePremiumWords(formatUsd(premium));
-  if (draft.level === null || !draft.measured.guaranteed) return { problem: null, note: said };
-  if (draft.reference === null) return { problem: draft.shut && !movedFurther(draft.long, draft.held, level) ? GUARANTEE_SHUT : null, note: said };
-  if (terms.multiplierBps === null) return { problem: GUARANTEE_TERMS_WAIT, note: said };
-  const refusal = checkLevel("stop_loss", level, draft.long, draft.reference, guaranteedMinDistanceBps(terms.spec, terms.multiplierBps));
-  return { problem: refusal === null ? null : describeGuaranteedRefusal(refusal, draft.long, draft.places), note: said };
+  if (terms === null || level === null) return { problem: null, note: null, range: null };
+  const min = terms.multiplierBps === null ? null : guaranteedMinDistanceBps(terms.spec, terms.multiplierBps);
+  const max = terms.multiplierBps === null ? null : guaranteedMaxDistanceBps(terms.spec, terms.multiplierBps);
+  const range = draft.level !== null && draft.measured.guaranteed && min !== null && max !== null ? guaranteeRangeWords(spokenRate(min), spokenRate(max)) : null;
+  // Where the market charges more for a stop set further out, the premium is said at the distance chosen, which a stop kept through an order has set already and the console cannot read.
+  const rises = terms.spec.premium_slope_milli !== undefined;
+  const rate = !rises ? terms.spec.premium_tenth_bps : draft.level !== null && draft.reference !== null && min !== null ? guaranteedRateTenthBps(terms.spec, draft.long, draft.level, draft.reference, min) : null;
+  const premium = terms.toUsdUp === null || draft.qty === 0n || rate === null ? null : guaranteedPremium(draft.qty, level, terms.spec, terms.toUsdUp, rate);
+  const said = premium === null ? null : rises ? guaranteePremiumRisesWords(formatUsd(premium)) : guaranteePremiumWords(formatUsd(premium));
+  if (draft.level === null || !draft.measured.guaranteed) return { problem: null, note: said, range };
+  if (draft.reference === null) return { problem: draft.shut && !movedFurther(draft.long, draft.held, level) ? GUARANTEE_SHUT : null, note: said, range };
+  if (min === null) return { problem: GUARANTEE_TERMS_WAIT, note: said, range };
+  const refusal = checkLevel("stop_loss", level, draft.long, draft.reference, min);
+  if (refusal !== null) return { problem: describeGuaranteedRefusal(refusal, draft.long, draft.places), note: said, range };
+  // A stop further out than the market allows is refused, measured as the engine does, in whole bps rounded up.
+  const tooFar = max !== null && guaranteedDistanceBps(draft.long, level, draft.reference) > max;
+  const bound = max === null ? null : draft.long ? draft.reference - mulBpsRounded(draft.reference, max, "down") : draft.reference + mulBpsRounded(draft.reference, max, "down");
+  return { problem: tooFar && bound !== null && max !== null ? describeGuaranteedTooFar({ bound, reference: draft.reference, maxDistanceBps: max }, draft.long, draft.places) : null, note: said, range };
 }

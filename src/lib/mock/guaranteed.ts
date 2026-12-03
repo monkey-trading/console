@@ -7,7 +7,7 @@
 import type { GuaranteedStopSpecWire, MarketId, Reject } from "../engine/types";
 import { absFixed, fixedToWire, type Fixed } from "../fixed";
 import { mulBpsRounded, mulRounded } from "../fixed-rounding";
-import { guaranteedMinDistanceBps, guaranteedPremium, checkLevel } from "../levels";
+import { checkLevel, guaranteedDistanceBps, guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedMultipleBps, guaranteedPremium, guaranteedRateTenthBps } from "../levels";
 import type { AccountState, MockState } from "./state";
 
 /** The share of the house's total cap its guaranteed stops' worst-case shortfall may reach, as the engine's dev genesis labels it. */
@@ -16,10 +16,27 @@ const TOTAL_CAP_BPS = 1_000;
 /** The market's guaranteed-stop terms, or undefined for a market that offers none. */
 export const specOf = (state: MockState, market: MarketId): GuaranteedStopSpecWire | undefined => state.markets.get(market)?.listed.spec.guaranteed_stop;
 
-/** The premium a guaranteed stop at `level` would charge on `qty` units, in USD rounded up; the mock's markets all quote in USD. */
-export function premiumOf(state: MockState, market: MarketId, qty: Fixed, level: Fixed): Fixed {
+/** The premium rate each account's guaranteed stop was set at, in tenths of a bp, as the engine records it when the stop is set or moved (V102); a stop with none pays the listing's rate as it stands. */
+const RATES = new WeakMap<AccountState, Map<MarketId, number>>();
+
+/** Records, or with null forgets, the rate the account's guaranteed stop in `market` was set at. */
+export function recordRate(account: AccountState, market: MarketId, rate: number | null): void {
+  const rates = RATES.get(account) ?? new Map<MarketId, number>();
+  if (rate === null) rates.delete(market);
+  else rates.set(market, rate);
+  RATES.set(account, rates);
+}
+
+/** The rate a guaranteed stop set now at `level` would pay: the listing's, rising with its distance from `reference` where the listing names a slope. */
+export function rateFor(state: MockState, market: MarketId, long: boolean, level: Fixed, reference: Fixed): number | null {
   const spec = specOf(state, market);
-  return spec === undefined ? 0n : guaranteedPremium(qty, level, spec, (amount) => amount);
+  return spec === undefined || spec.premium_slope_milli === undefined ? null : guaranteedRateTenthBps(spec, long, level, reference, distanceBps(state, market, spec));
+}
+
+/** The premium a guaranteed stop at `level` would charge on `qty` units, in USD rounded up, at `rate` where one was recorded; the mock's markets all quote in USD. */
+export function premiumOf(state: MockState, market: MarketId, qty: Fixed, level: Fixed, rate?: number): Fixed {
+  const spec = specOf(state, market);
+  return spec === undefined ? 0n : guaranteedPremium(qty, level, spec, (amount) => amount, rate);
 }
 
 /** The premium each of the account's guaranteed stops would charge now on its position, by market. */
@@ -27,7 +44,7 @@ export function premiumsOf(state: MockState, account: AccountState): Map<MarketI
   const out = new Map<MarketId, Fixed>();
   for (const [market, levels] of account.levels) {
     const qty = account.positions.get(market)?.qty;
-    if (levels.guaranteed && levels.stopLoss !== null && qty !== undefined) out.set(market, premiumOf(state, market, qty, levels.stopLoss));
+    if (levels.guaranteed && levels.stopLoss !== null && qty !== undefined) out.set(market, premiumOf(state, market, qty, levels.stopLoss, RATES.get(account)?.get(market)));
   }
   return out;
 }
@@ -47,7 +64,7 @@ export function reserveAfter(state: MockState, account: AccountState, market: Ma
   let total = 0n;
   for (const [id, premium] of premiumsOf(state, account)) if (id !== market) total += premium;
   const stop = stopAfter(account, market, kept, named);
-  return stop === null || qtyAfter === 0n ? total : total + premiumOf(state, market, qtyAfter, stop);
+  return stop === null || qtyAfter === 0n ? total : total + premiumOf(state, market, qtyAfter, stop, RATES.get(account)?.get(market));
 }
 
 /** The stop an order names, if it names one: a guaranteed stop's level, or null for an ordinary or trailing stop, which replaces the guarantee held. */
@@ -98,15 +115,21 @@ export function capRefusal(state: MockState, market: MarketId, delta: Fixed, nav
   return total > totalCap ? { kind: "guaranteed_stop_cap", scope: "total" } : null;
 }
 
-/** The market's minimum distance for a guaranteed stop now, widened by its stress level (`guaranteed_min_distance_bps`). */
-export function distanceBps(state: MockState, market: MarketId, spec: GuaranteedStopSpecWire): number {
+/** The multiple the market's stress level widens its guaranteed-stop distances by: its own from V102, else the parameters' size-spread multiple. */
+function multipleBps(state: MockState, market: MarketId, spec: GuaranteedStopSpecWire): number {
   const level = state.markets.get(market)?.stress ?? 0;
-  return guaranteedMinDistanceBps(spec, state.params.stressLevels[level]?.size_spread_multiplier_bps ?? 10_000);
+  return guaranteedMultipleBps(spec, level, state.params.stressLevels[level]?.size_spread_multiplier_bps ?? 10_000) ?? 10_000;
 }
 
-/** The refusal of a guaranteed stop `level` lying nearer than the market's distance to `reference`, the closing price of a position that is long when `long`. */
+/** The market's minimum distance for a guaranteed stop now, widened by its stress level (`guaranteed_min_distance_bps`). */
+export function distanceBps(state: MockState, market: MarketId, spec: GuaranteedStopSpecWire): number {
+  return guaranteedMinDistanceBps(spec, multipleBps(state, market, spec));
+}
+
+/** The refusal of a guaranteed stop `level` lying nearer than the market's distance to `reference`, the closing price of a position that is long when `long`, or beyond its maximum (V102). */
 export function tooCloseRefusal(state: MockState, market: MarketId, spec: GuaranteedStopSpecWire, long: boolean, level: Fixed, reference: Fixed): Reject | null {
   const minDistanceBps = distanceBps(state, market, spec);
-  if (checkLevel("stop_loss", level, long, reference, minDistanceBps) === null) return null;
-  return { kind: "guaranteed_stop_too_close", level: fixedToWire(level), min_distance_bps: minDistanceBps, reference: fixedToWire(reference) };
+  if (checkLevel("stop_loss", level, long, reference, minDistanceBps) !== null) return { kind: "guaranteed_stop_too_close", level: fixedToWire(level), min_distance_bps: minDistanceBps, reference: fixedToWire(reference) };
+  const max = guaranteedMaxDistanceBps(spec, multipleBps(state, market, spec));
+  return max !== null && guaranteedDistanceBps(long, level, reference) > max ? { kind: "guaranteed_stop_too_far", level: fixedToWire(level), max_distance_bps: max, reference: fixedToWire(reference) } : null;
 }

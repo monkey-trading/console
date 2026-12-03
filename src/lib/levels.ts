@@ -9,7 +9,7 @@
 import type { LevelKind, PositionLevelsWire } from "./engine/level-types";
 import type { GuaranteedStopSpecWire, MarketView } from "./engine/types";
 import { spokenRate } from "./fee-words";
-import { absFixed, fixedFromInt, fixedToWire, formatFixedPlaces, parseFixed, type Fixed } from "./fixed";
+import { absFixed, fixedFromInt, fixedToWire, formatFixedPlaces, parseFixed, SCALE, type Fixed } from "./fixed";
 import { mulBpsRounded, mulRounded, mulTenthBpsRounded } from "./fixed-rounding";
 
 /** A position's take profit and stop loss, either absent, or a trailing stop's distance in bps in place of the stop loss: a position holds a stop loss or a trailing stop, never both. */
@@ -68,21 +68,63 @@ export function offeredTrails(view: MarketView, protocolVersion: number | null):
 /** The protocol version from which a stop loss may be guaranteed (V97). */
 export const GUARANTEED_PROTOCOL = 97;
 
-/** The market's guaranteed-stop terms while the node runs V97 or later and the market takes levels; null where it offers none. */
+/** The protocol version from which a guaranteed stop has a maximum distance, class stress multiples and a premium that rises with distance (V102). */
+export const GUARANTEED_DISTANCES_PROTOCOL = 102;
+
+/** The market's guaranteed-stop terms while the node runs V97 or later and the market takes levels; null where it offers none. Before V102 the terms carry none of the V102 fields, which the engine ignores there. */
 export function guaranteedSpecOf(view: MarketView, protocolVersion: number | null): GuaranteedStopSpecWire | null {
   const spec = view.guaranteed_stop;
   if (spec === undefined || protocolVersion === null || protocolVersion < GUARANTEED_PROTOCOL || offeredLevelDistance(view, protocolVersion) === null) return null;
-  return [spec.premium_tenth_bps, spec.min_distance_bps].every((n) => Number.isSafeInteger(n) && n > 0) ? spec : null;
+  if (![spec.premium_tenth_bps, spec.min_distance_bps].every((n) => Number.isSafeInteger(n) && n > 0)) return null;
+  if (protocolVersion >= GUARANTEED_DISTANCES_PROTOCOL) return spec;
+  return { premium_tenth_bps: spec.premium_tenth_bps, min_distance_bps: spec.min_distance_bps, gap_budget_bps: spec.gap_budget_bps, cap_bps: spec.cap_bps };
 }
 
-/** How far from its closing price a guaranteed stop must lie now, in bps: the listing's distance, or where larger the stress level's size-spread multiple of it, rounded up (`guaranteed_min_distance_bps`). */
+/** The multiple, in bps of one, that stress level `level` widens the market's guaranteed-stop distances by: the listing's own from V102 where it names them (level 0 is once, a level above 2 takes level 2), else the stress table's size-spread multiple, null while that is not current (`guaranteed_stress_multiple_bps`). */
+export function guaranteedMultipleBps(spec: GuaranteedStopSpecWire, level: number, tableBps: number | null): number | null {
+  const own = spec.stress_multiples;
+  return own === undefined ? tableBps : level <= 0 ? 10_000 : level === 1 ? own.level_1_bps : own.level_2_bps;
+}
+
+/** How far from its closing price a guaranteed stop must lie now, in bps: the listing's distance, or where larger the stress level's multiple of it, rounded up (`guaranteed_min_distance_bps`). */
 export function guaranteedMinDistanceBps(spec: GuaranteedStopSpecWire, multiplierBps: number): number {
-  return Math.max(spec.min_distance_bps, Math.ceil((spec.min_distance_bps * Math.max(multiplierBps, 0)) / 10_000));
+  return widened(spec.min_distance_bps, multiplierBps);
 }
 
-/** The premium of a guaranteed stop at `level` on `qty` units, in USD rounded up: the market's rate on the position's value at the level (`guaranteed_premium`). */
-export function guaranteedPremium(qty: Fixed, level: Fixed, spec: GuaranteedStopSpecWire, toUsdUp: (amount: Fixed) => Fixed): Fixed {
-  return mulTenthBpsRounded(toUsdUp(mulRounded(absFixed(qty), level, "up")), spec.premium_tenth_bps, "up");
+/** How far a guaranteed stop may lie now, in bps, from V102 where the listing names a maximum, widened by the stress level as the minimum is (`guaranteed_max_distance_bps`); null where it has none. */
+export function guaranteedMaxDistanceBps(spec: GuaranteedStopSpecWire, multiplierBps: number): number | null {
+  return spec.max_distance_bps === undefined ? null : widened(spec.max_distance_bps, multiplierBps);
+}
+
+const widened = (bps: number, multiplierBps: number): number => Math.max(bps, Math.ceil((bps * Math.max(multiplierBps, 0)) / 10_000));
+
+/** The most the premium rate may be, in tenths of a bp: 10% of the position's value. */
+const MAX_PREMIUM_TENTH_BPS = 10_000;
+
+/** A stop's distance past `reference` in whole bps of it, rounded up, as the engine measures it; a level on the wrong side is at none. */
+function distanceBps(long: boolean, level: Fixed, reference: Fixed): number {
+  const past = long ? reference - level : level - reference;
+  if (past <= 0n || reference <= 0n) return 0;
+  const ratio = (past * SCALE + reference - 1n) / reference;
+  return Number((ratio * 10_000n + SCALE - 1n) / SCALE);
+}
+
+/** How far beyond `reference` a stop at `level` lies, in whole bps rounded up: what the engine compares with the maximum and prices the premium by. */
+export const guaranteedDistanceBps = distanceBps;
+
+/**
+ * The premium rate, in tenths of a bp, a guaranteed stop at `level` would pay when set now (`guaranteed_rate_tenth_bps`): the listing's rate, and from
+ * V102 where it names a slope, that much more for each bp beyond the minimum distance at the stress level, rounded up, at most 10% of the position.
+ */
+export function guaranteedRateTenthBps(spec: GuaranteedStopSpecWire, long: boolean, level: Fixed, reference: Fixed, minDistanceBps: number): number {
+  if (spec.premium_slope_milli === undefined) return spec.premium_tenth_bps;
+  const extra = Math.max(distanceBps(long, level, reference) - minDistanceBps, 0);
+  return Math.min(spec.premium_tenth_bps + Math.ceil((spec.premium_slope_milli * extra) / 1_000), MAX_PREMIUM_TENTH_BPS);
+}
+
+/** The premium of a guaranteed stop at `level` on `qty` units, in USD rounded up: `rateTenthBps` (the listing's rate by default) on the position's value at the level (`guaranteed_premium`). */
+export function guaranteedPremium(qty: Fixed, level: Fixed, spec: GuaranteedStopSpecWire, toUsdUp: (amount: Fixed) => Fixed, rateTenthBps: number = spec.premium_tenth_bps): Fixed {
+  return mulTenthBpsRounded(toUsdUp(mulRounded(absFixed(qty), level, "up")), rateTenthBps, "up");
 }
 
 /** The levels the account read gives a position, a malformed one read as absent. */
