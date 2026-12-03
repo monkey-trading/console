@@ -10,11 +10,13 @@ import { Select } from "./Select";
 
 const MAIN = "main";
 
-/** The switcher, shown for a wallet that can sign once the server runs V98 and the wallet owns a sub-account. */
+/** The switcher, shown for a wallet that can sign once the server runs V98 and the wallet owns a sub-account; its place is held from the moment the server is known to run V98 until the wallet's account is read. */
 export function AccountSwitcher() {
   const { wallet, subAccounts, protocolVersion, busy } = useConsole();
   const { store } = useSession();
-  if (wallet === null || wallet.readOnly === true || !offersSubAccounts(protocolVersion) || subAccounts.owned.length === 0) return null;
+  if (wallet === null || wallet.readOnly === true || !offersSubAccounts(protocolVersion)) return null;
+  // Its place is held, empty, until the wallet's account read says whether it has a sub-account, so nothing in the top bar moves when it appears.
+  if (subAccounts.owned.length === 0) return subAccounts.read ? null : <div aria-hidden="true" className="h-11 w-44 lg:h-9" />;
   const options = [{ value: MAIN, label: MAIN_NAME }, ...subAccounts.owned.map((a) => ({ value: a.account, label: subAccountName(a.index) }))];
   return (
     <div className="w-44">

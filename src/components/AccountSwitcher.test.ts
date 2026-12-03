@@ -46,7 +46,14 @@ describe("the account switcher", () => {
     expect(html).not.toContain("Main account");
   });
 
-  it("is absent for a wallet with no sub-account, for a node before V98 and with no wallet", () => {
+  it("holds its place, empty, until the wallet's account is read, so nothing moves when it appears", () => {
+    const held = render({ wallet: WALLET, protocolVersion: 98, subAccounts: { acting: null, owned: [], read: false } }, AccountSwitcher);
+    expect(held).toContain('class="h-11 w-44 lg:h-9"');
+    expect(held).not.toContain("<button");
+    expect(render({ wallet: WALLET, protocolVersion: 97, subAccounts: { acting: null, owned: [], read: false } }, AccountSwitcher)).toBe("");
+  });
+
+  it("is absent for a wallet with no sub-account once read, for a node before V98 and with no wallet", () => {
     expect(render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(null, []) }, AccountSwitcher)).toBe("");
     expect(render({ wallet: WALLET, protocolVersion: 97, subAccounts: subAccounts(null) }, AccountSwitcher)).toBe("");
     expect(render({ wallet: null, protocolVersion: 98, subAccounts: subAccounts(null) }, AccountSwitcher)).toBe("");
