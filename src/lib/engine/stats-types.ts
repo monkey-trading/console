@@ -4,6 +4,7 @@
  * (the engine's nine-place `Fixed`, or whole base units for the MONKEY and USDC counts).
  */
 
+import type { AwardsView } from "./award-types";
 import type { ClaimStanding } from "./emissions";
 import type { Address, MarketId } from "./types";
 import type { DistributionEpochsPage, OperatorList } from "./staking-reads";
@@ -266,6 +267,8 @@ export interface StatsReads {
   operators(): Promise<OperatorList>;
   /** `GET /v1/monkey/distributions`: closed epochs older than `before`, newest first; a 404 from a node that predates it. */
   distributionEpochs(params: { before?: number; limit?: number }): Promise<DistributionEpochsPage>;
+  /** `GET /v1/awards`: the bug bounty awards and their queue; a 404 from a node that predates them. */
+  awards(): Promise<AwardsView>;
   /** Contract addresses a client knows without a deployment config; only the mock names any. */
   readonly contracts?: { token: string; staking: string };
 }

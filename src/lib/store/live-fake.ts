@@ -1,5 +1,6 @@
 /** Tests only: a live client with canned reads, and a store over it. */
 
+import type { AwardsView } from "../engine/award-types";
 import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type NotesRoutes, type SignatureChecks } from "../engine/client";
 import type { EmissionSchedule } from "../engine/emission-schedule";
 import type { EntitlementProof } from "../engine/emissions";
@@ -82,7 +83,10 @@ export class FakeClient implements EngineClient {
     operator: async () => this.canned("operator", this.operatorRoute),
     operators: async () => this.canned("operators", this.operatorList),
     distributionEpochs: async (params) => this.canned(`epochs:${params.before ?? ""}`, this.epochsPages[String(params.before ?? "")] ?? null),
+    awards: async () => this.canned("awards", this.awardsView),
   };
+  /** What the awards read answers; null answers 404, as a node that predates the awards does. */
+  awardsView: AwardsView | null = null;
   operatorList: OperatorList | null = null;
   /** Pages of closed epochs by `before`, "" for the newest. */
   epochsPages: Record<string, DistributionEpochsPage> = {};
