@@ -4,7 +4,7 @@ import type { AccessReject } from "./engine/access-types";
 import type { EngineEvent } from "./engine/event-types";
 import type { HistoryEvent, HistoryPage } from "./engine/types";
 import type { WaitingDeposit } from "./deposit-wait";
-import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, afterCredit, concernsWaiting, coverageNote, creditsAccount, failedRead, feedReturned, loadWaiting, waitingStatus, withEvents, type WaitingReads, type WaitingView } from "./deposit-wait-reads";
+import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, afterCredit, concernsWaiting, coverageNote, creditsAccount, failedRead, feedReturned, loadWaiting, waitingHeading, waitingStatus, withEvents, type WaitingReads, type WaitingView } from "./deposit-wait-reads";
 
 const ACCOUNT = "0x00000000000000000000000000000000000000a1";
 const OTHER = "0x00000000000000000000000000000000000000b2";
@@ -186,8 +186,11 @@ describe("waitingStatus", () => {
   });
 
   it("says none of those checked waits, with what was not checked, when the list left some", () => {
-    expect(waitingStatus(view([], { hadRows: true, truncated: true }), null)).toBe("None of the deposits checked here is waiting for the eligibility check. Only your most recent deposits are checked here, so an older deposit that is still waiting or held may not be shown.");
-    expect(waitingStatus(view([], { hadRows: true, retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }), null)).toMatch(/^None of the deposits checked here is waiting for the eligibility check\. Deposits made before 2026-11-03 04:00 UTC/);
+    expect(waitingStatus(view([], { hadRows: true, truncated: true, retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }), null)).toBe("None of the deposits checked here is waiting for the eligibility check. Only your most recent deposits are checked here, so an older deposit that is still waiting or held may not be shown.");
+  });
+
+  it("says that none waits of the deposits made in the window the server's history covers, when it begins anywhere", () => {
+    expect(waitingStatus(view([], { hadRows: true, retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }), null)).toBe("None of your deposits made since 2026-11-03 04:00 UTC is waiting for the eligibility check.");
   });
 
   it("says each deposit's amount, state and what releases it, and whether that may be out of date", () => {
@@ -212,10 +215,19 @@ describe("waitingStatus", () => {
   });
 });
 
-describe("coverageNote", () => {
-  it("says older deposits are not checked when a load left some, or from when the history is held, or nothing", () => {
+describe("the list's window", () => {
+  it("names where the server's history begins in the heading, and no window while it holds the whole of it", () => {
+    expect(waitingHeading(view([row("0xa:1", 5)], { retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }))).toBe("Deposits not yet credited since 2026-11-03 04:00 UTC");
+    expect(waitingHeading(view([row("0xa:1", 5)]))).toBe("Deposits not yet credited");
+  });
+
+  it("keeps a separate line only for older deposits a load left unchecked, never for where the history begins", () => {
     expect(coverageNote(view([], { truncated: true, retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }))).toBe("Only your most recent deposits are checked here, so an older deposit that is still waiting or held may not be shown.");
-    expect(coverageNote(view([], { retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }))).toBe("Deposits made before 2026-11-03 04:00 UTC are not checked here, so one of them that is still waiting or held would not be shown.");
+    expect(coverageNote(view([], { retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }))).toBeNull();
     expect(coverageNote(view([]))).toBeNull();
+  });
+
+  it("says nothing of the window for an account that has had no deposit waiting", () => {
+    expect(waitingStatus(view([], { retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }), null)).toBe("");
   });
 });

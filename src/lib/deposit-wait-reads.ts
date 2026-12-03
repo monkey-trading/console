@@ -184,18 +184,24 @@ function usdcOf(amount: string): string {
   return fixed === null ? "an amount that cannot be shown" : formatUsdc(fixed);
 }
 
+/** The list's heading, naming the window its history covers, from where the server's history begins, when it begins anywhere. */
+export function waitingHeading(view: Pick<WaitingView, "retainedFromMs">): string {
+  return view.retainedFromMs === null ? "Deposits not yet credited" : `Deposits not yet credited since ${historyStart(view.retainedFromMs)}`;
+}
+
 /**
  * What a polite status region says of the list, given whether the account has declared now: each deposit's amount, state
- * and what releases it, and whether that may be out of date; that nothing could be checked; that none of those checked
- * waits once the last has gone, with what was not checked; or nothing. The region announces whenever this changes, as the
- * rows, the declaration or a failure change it.
+ * and what releases it, and whether that may be out of date; that nothing could be checked; that none waits once the last
+ * has gone, of the deposits made in the window the history covers, or of those checked, with what was not; or nothing. The
+ * region announces whenever this changes, as the rows, the declaration or a failure change it.
  */
 export function waitingStatus(view: WaitingView, declared: boolean | null): string {
   if (view.rows.length === 0) {
     if (view.stale) return UNCHECKED_STATUS;
     if (!view.hadRows) return "";
     const note = coverageNote(view);
-    return note === null ? "None of your deposits is waiting for the eligibility check." : `None of the deposits checked here is waiting for the eligibility check. ${note}`;
+    if (note !== null) return `None of the deposits checked here is waiting for the eligibility check. ${note}`;
+    return view.retainedFromMs === null ? "None of your deposits is waiting for the eligibility check." : `None of your deposits made since ${historyStart(view.retainedFromMs)} is waiting for the eligibility check.`;
   }
   const lines = view.rows.map((row) => {
     const text = waitText(row.held, row.reason, declared);
@@ -204,11 +210,12 @@ export function waitingStatus(view: WaitingView, declared: boolean | null): stri
   return [...lines, ...(view.stale ? [STALE_STATUS] : [])].join(" ");
 }
 
-/** The line that says which deposits the list does not check, or null when it checks them all. */
-export function coverageNote(view: WaitingView): string | null {
-  if (view.truncated) return "Only your most recent deposits are checked here, so an older deposit that is still waiting or held may not be shown.";
-  if (view.retainedFromMs !== null) return `Deposits made before ${historyStart(view.retainedFromMs)} are not checked here, so one of them that is still waiting or held would not be shown.`;
-  return null;
+/**
+ * The line that says the list left older deposits unchecked, or null when it checked every one its history holds; where the
+ * history begins is named by the heading and the region instead.
+ */
+export function coverageNote(view: Pick<WaitingView, "truncated">): string | null {
+  return view.truncated ? "Only your most recent deposits are checked here, so an older deposit that is still waiting or held may not be shown." : null;
 }
 
 /** What the list says when the latest status could not be read. */
