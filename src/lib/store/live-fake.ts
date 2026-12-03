@@ -84,6 +84,7 @@ export class FakeClient implements EngineClient {
     operators: async () => this.canned("operators", this.operatorList),
     distributionEpochs: async (params) => this.canned(`epochs:${params.before ?? ""}`, this.epochsPages[String(params.before ?? "")] ?? null),
     awards: async () => this.canned("awards", this.awardsView),
+    financing: async () => null,
   };
   /** What the awards read answers; null answers 404, as a node that predates the awards does. */
   awardsView: AwardsView | null = null;
