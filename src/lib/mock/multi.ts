@@ -89,7 +89,11 @@ function restore(state: MockState, address: string, saved: ReturnType<typeof sna
   account.positions = saved.positions;
   account.levels = saved.levels;
   account.trailBest = saved.trailBest;
-  account.volume = saved.volume;
+  // In place, so the sibling accounts that pool this book keep their references to it.
+  account.volume.days.clear();
+  for (const [day, notional] of saved.volume.days) account.volume.days.set(day, notional);
+  account.volume.opening = saved.volume.opening;
+  account.volume.closing = saved.volume.closing;
   state.houseCash = saved.houseCash;
   state.nextOrderId = saved.nextOrderId;
   if (saved.emission === undefined) state.emission.results.delete(saved.key);

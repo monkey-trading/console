@@ -62,7 +62,7 @@ export async function closeBasket(store: ConsoleStore, closing: readonly Closing
     try {
       preview = await store.deps.client.previewMulti({ account, legs, reduceOnly: true });
     } catch {
-      if (store.liveWallet === wallet) store.notify("basket", "These positions could not be priced just now, so nothing was sent. Please try again in a moment.");
+      notifyFor(store, account, "basket", "These positions could not be priced just now, so nothing was sent. Please try again in a moment.");
       return;
     }
     if (store.liveWallet !== wallet || actingAddress(store.getSnapshot()) !== account) return;

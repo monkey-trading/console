@@ -107,6 +107,17 @@ describe("closing a basket", () => {
     expect(store.getSnapshot().busy).toBe(false);
   });
 
+  it("keeps a failed pricing's notice from another account the terminal has moved to", async () => {
+    const { client, store } = await setup(FILLED);
+    let fail: () => void = () => undefined;
+    client.previewMulti = () => new Promise((_, reject) => { fail = () => reject(new Error("down")); });
+    const closed = closeBasket(store, closing);
+    store.patch({ subAccounts: { acting: "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc", owned: [{ index: 0, account: "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc" }], read: true } });
+    fail();
+    await closed;
+    expect(store.getSnapshot().notices.basket).toBeUndefined();
+  });
+
   it("signs nothing for another account when the terminal moves while the legs are priced", async () => {
     const { client, store } = await setup(FILLED);
     let release: () => void = () => undefined;

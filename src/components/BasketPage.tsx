@@ -42,12 +42,12 @@ export function BasketPage() {
   const symbolOf = (market: number) => markets.find((m) => m.id === market)?.symbol ?? `market ${market}`;
   const options = markets.filter((m) => m.open).map((m) => ({ value: String(m.id), label: m.symbol }));
   const change = (key: number, part: Partial<BasketRow>) => setRows((all) => all.map((row) => (row.key === key ? { ...row, ...part } : row)));
-  // The price shown for a leg is the server's preview of it; one it has not priced falls back to the market's mark, which the engine's slippage bound then holds it to.
+  // A leg is sent at the price the server's preview showed for it. One it has not priced (a refused leg, and those after it) is sent at the market's mark, so a refusal can still be sent and seen; with no current preview, nothing is sent.
   const quotedFor = (index: number): bigint | null => {
     const priced = answer?.legs[index];
     if (priced !== undefined) return fixedFromWire(priced.fill.price);
     const leg = check.ok ? check.legs[index] : undefined;
-    return leg === undefined ? null : (markets.find((m) => m.id === leg.market)?.mark ?? null);
+    return answer === null || leg === undefined ? null : (markets.find((m) => m.id === leg.market)?.mark ?? null);
   };
   const quoted = check.ok ? check.legs.map((leg, index) => ({ ...leg, quoted: quotedFor(index) })) : [];
   const ready = check.ok && quoted.every((leg) => leg.quoted !== null) && !busy && !gate.blocked;
