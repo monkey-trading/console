@@ -53,11 +53,16 @@ describe("placing a multi-leg order", () => {
   it("checks margin once, on the whole order, and refuses it as a whole without naming a leg", async () => {
     const node = await funded(100);
     const legs = [await leg(node, 1, "buy", "0.1"), await leg(node, 2, "sell", "1")];
+    const { state } = node.client;
+    const account = state.account(ME);
+    // Both legs fill before the margin is judged, so a refusal there must undo all of it: cash, positions, levels, volume, emissions, the house and the order ids.
+    const before = { balance: account.balance, houseCash: state.houseCash, nextOrderId: state.nextOrderId, positions: [...account.positions], levels: [...account.levels], trails: [...account.trailBest], days: [...account.volume.days], emission: [...state.emission.results] };
     const { events } = await send(node, legs);
     const refusal = events[0];
     expect(types(events)).toEqual(["multi_order_rejected"]);
     expect(refusal?.type === "multi_order_rejected" ? [refusal.leg, refusal.reason.kind] : null).toEqual([null, "insufficient_margin"]);
     expect(held(node, 1)).toBe(0n);
+    expect({ balance: account.balance, houseCash: state.houseCash, nextOrderId: state.nextOrderId, positions: [...account.positions], levels: [...account.levels], trails: [...account.trailBest], days: [...account.volume.days], emission: [...state.emission.results] }).toEqual(before);
   });
 
   it("refuses a market named twice and fewer than two legs, spending the nonce", async () => {
