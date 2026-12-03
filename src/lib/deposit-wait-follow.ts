@@ -56,7 +56,9 @@ export class WaitingFollower {
     const credited = creditsAccount(this.account, message.events);
     this.run(async () => {
       const next = withEvents(this.view, this.account, message.seq, message.events);
-      return credited ? afterCredit(this.reads, this.account, next) : next;
+      if (!credited) return next;
+      // A credit's read that fails keeps the rows the command's own events set.
+      return afterCredit(this.reads, this.account, next).catch(() => failedRead(next));
     }, credited);
   }
 

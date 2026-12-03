@@ -12,7 +12,7 @@ const waited = (chainRef: string, seq: number): HistoryEvent => ({ type: "deposi
 
 /** A server whose history and routes the test changes as it goes: `history` the indexed events, `routes` what each reference is now, `failing` the routes that fail. */
 function server() {
-  const state = { history: [] as HistoryEvent[], waiting: new Set<string>(), failing: new Set<string>(), historyFails: false, loads: 0, gate: null as Promise<void> | null };
+  const state = { history: [] as HistoryEvent[], waiting: new Set<string>(), failing: new Set<string>(), historyFails: false, loads: 0, routeReads: 0, gate: null as Promise<void> | null };
   const reads: WaitingReads = {
     history: async (_address, params) => {
       if (params.kind === "deposit_pending") state.loads += 1;
@@ -20,6 +20,7 @@ function server() {
       return { events: state.history.filter((event) => event.type === params.kind), next: null, retained_from_ms: null } satisfies HistoryPage;
     },
     pendingDeposit: async (chainRef) => {
+      state.routeReads += 1;
       if (state.gate !== null) await state.gate;
       if (state.failing.has(chainRef)) throw new Error("busy");
       return state.waiting.has(chainRef) ? { account: ACCOUNT, payer: ACCOUNT, amount: "250", chain_ref: chainRef } : null;
@@ -153,11 +154,29 @@ describe("WaitingFollower", () => {
     follower.stop();
   });
 
-  it("publishes nothing after it stops", async () => {
-    const { reads } = server();
+  it("keeps the rows a command's events set when the load its credit calls for fails", async () => {
+    const { state, reads } = server();
+    state.historyFails = true;
+    const follower = new WaitingFollower(reads, ACCOUNT, "live", clock, () => {});
+    expect((await follower.settled()).reload).toBe(true);
+    // One command credits the account and sets another deposit waiting, while the history still cannot be read.
+    const custody: EngineEvent = { type: "custody_deposit_changed", receipt: { deposit_id: 4, amount: "1000", beneficiary: { kind: "trader", account: ACCOUNT } } };
+    follower.onMessage(message(12, [custody, { type: "deposit_pending", chain_ref: "0xc:0", account: ACCOUNT, payer: ACCOUNT, amount: "500", reason: "source_unavailable" }]));
+    expect(await follower.settled()).toMatchObject({ rows: [{ chainRef: "0xc:0", reason: "source_unavailable" }], stale: true, reload: true });
+    follower.stop();
+  });
+
+  it("publishes nothing once it stops, though a read was under way", async () => {
+    const { state, reads } = server();
+    state.history = [waited("0xa:1", 5)];
+    state.waiting.add("0xa:1");
+    let release = () => {};
+    state.gate = new Promise((resolve) => (release = resolve));
     const published: WaitingView[] = [];
     const follower = new WaitingFollower(reads, ACCOUNT, "live", clock, (view) => published.push(view));
+    await vi.waitFor(() => expect(state.routeReads).toBe(1));
     follower.stop();
+    release();
     await follower.settled();
     expect(published).toEqual([]);
   });
