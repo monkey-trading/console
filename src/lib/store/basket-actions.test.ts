@@ -107,6 +107,29 @@ describe("closing a basket", () => {
     expect(store.getSnapshot().busy).toBe(false);
   });
 
+  it("sends nothing once a position the basket made is larger than it made it, as after a split, whatever the history on screen says", async () => {
+    const { client, store } = await setup(FILLED);
+    store.patch({ account: { positions: [{ market: 1, qty: 2_000_000_000n, entry: 0n, closeout: null }], orders: [] } as never });
+    await closeBasket(store, closing);
+    expect(posted(client)).toEqual([]);
+    expect(store.getSnapshot().notices.basket?.text).toMatch(/share split/);
+  });
+
+  it("sends nothing when a position grows while the legs are priced", async () => {
+    const { client, store } = await setup(FILLED);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    client.previewMulti = async () => { await gate; return answer(null); };
+    store.patch({ account: { positions: [{ market: 1, qty: 500_000_000n, entry: 0n, closeout: null }], orders: [] } as never });
+    const closed = closeBasket(store, closing);
+    store.patch({ account: { positions: [{ market: 1, qty: 2_000_000_000n, entry: 0n, closeout: null }], orders: [] } as never });
+    release();
+    await closed;
+    expect(posted(client)).toEqual([]);
+    expect(store.getSnapshot().notices.basket?.text).toMatch(/share split/);
+    expect(store.getSnapshot().busy).toBe(false);
+  });
+
   it("keeps a failed pricing's notice from another account the terminal has moved to", async () => {
     const { client, store } = await setup(FILLED);
     let fail: () => void = () => undefined;

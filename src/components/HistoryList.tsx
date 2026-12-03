@@ -5,7 +5,7 @@
 import { useState } from "react";
 
 import type { EngineEvent } from "@/lib/engine/types";
-import { historyRows } from "@/lib/basket-history";
+import { closeProblem, historyRows } from "@/lib/basket-history";
 import { seqOfCursor } from "@/lib/financing-check";
 import { closeBasket } from "@/lib/store/basket-actions";
 import { emptySince, historyBeginsNote } from "@/lib/store/history-begins";
@@ -37,6 +37,7 @@ export function HistoryList() {
   const [checking, setChecking] = useState<string | null>(null);
   const symbolOf = (id: number) => markets.find((m) => m.id === id)?.symbol ?? `market ${id}`;
   const rows = historyRows(history, symbolOf);
+  const held = new Map((state.account?.positions ?? []).map((p) => [p.market, p.qty] as const));
   return (
     <div>
       {rows.length === 0 ? (
@@ -49,7 +50,8 @@ export function HistoryList() {
               <span className="text-fg-2">{KIND[entry.type] ?? "Event"}</span>
               <div>
                 <span className={entry.type === "close_out" || entry.type.endsWith("rejected") || entry.type === "bad_debt" ? "text-ember" : "text-fg"}>{text}</span>
-                {closes !== null && <button type="button" disabled={busy} onClick={() => void closeBasket(store, closes)} className="ml-3 inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow disabled:text-fg-3 lg:min-h-0">Close these positions together</button>}
+                {closes !== null && closeProblem(closes, held) !== null && <span className="mt-1 block text-label text-fg-3">{closeProblem(closes, held)}</span>}
+                {closes !== null && closeProblem(closes, held) === null && <button type="button" disabled={busy} onClick={() => void closeBasket(store, closes)} className="ml-3 inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow disabled:text-fg-3 lg:min-h-0">Close these positions together</button>}
                 {entry.type === "financing" && account !== null && seqOfCursor(entry.cursor) !== null && (
                   <>
                     <button type="button" aria-expanded={checking === entry.cursor} aria-controls={`check-${entry.cursor}`} onClick={() => setChecking(checking === entry.cursor ? null : entry.cursor)} className={`block ${CHECK}`}>

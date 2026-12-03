@@ -6,7 +6,7 @@ import type { MarketId } from "../engine/types";
 import { BASKET_SLIPPAGE_BPS, type BasketLeg } from "../basket";
 import { describeBasketRefusal, describeFilled, describeLegs } from "../basket-words";
 import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
-import type { ClosingLeg } from "../basket-history";
+import { closeProblem, type ClosingLeg } from "../basket-history";
 import { actingAddress } from "../sub-accounts";
 import { notifyFor } from "./acting";
 import { sessionSigned } from "./session-signed";
@@ -54,6 +54,10 @@ export async function closeBasket(store: ConsoleStore, closing: readonly Closing
   const listed = store.getSnapshot().markets;
   const symbolOf = (market: MarketId) => listed.find((m) => m.id === market)?.symbol ?? `market ${market}`;
   const legs = closing.map((leg) => ({ market: leg.market, side: leg.side, qty: leg.qty }));
+  // Checked again here, against the positions as they are now, whatever the list on screen last showed.
+  const largerNow = () => closeProblem(closing, new Map((store.getSnapshot().account?.positions ?? []).map((p) => [p.market, p.qty] as const)));
+  const larger = largerNow();
+  if (larger !== null) return store.notify("basket", larger);
   // Held from the first press, through pricing and sending, so a second press cannot start a second order.
   store.patch({ busy: true });
   store.clearNotice("basket");
@@ -66,6 +70,12 @@ export async function closeBasket(store: ConsoleStore, closing: readonly Closing
       return;
     }
     if (store.liveWallet !== wallet || actingAddress(store.getSnapshot()) !== account) return;
+    // The positions may have changed while the legs were priced, a split among the ways.
+    const grown = largerNow();
+    if (grown !== null) {
+      store.notify("basket", grown);
+      return;
+    }
     if (preview.refused !== null) {
       store.notify("basket", describeBasketRefusal(preview.refused, legs, symbolOf, true));
       return;
