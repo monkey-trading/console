@@ -12,6 +12,7 @@ import { formatDue } from "./notes-view";
 import { subAccountName } from "./sub-accounts";
 import { describeSubAccountReject } from "./sub-account-words";
 import { describeLinkedCancel } from "./pair-words";
+import { describeAwardApproved, describeAwardPaid } from "./staking/award-words";
 import { describeNotesRefusal, describeSubscriptionFunds } from "./notes-words";
 import { formatTenthBps, tenthBpsOfValue } from "./spread-bands";
 import { noPriceRefusal } from "./unpriced";
@@ -171,6 +172,8 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     // The Staking page lists each epoch's distribution to the account; the log shows no line for it.
     case "distribution_allocated": return null;
     case "operator_share_allocated": return null;
+    case "award_approved": return describeAwardApproved(event);
+    case "award_paid": return describeAwardPaid(event);
     // Cash in lieu is a realised result: the P&L tab lists it, the activity log does not.
     case "corporate_cash_in_lieu": return null;
     case "order_accepted": return null;

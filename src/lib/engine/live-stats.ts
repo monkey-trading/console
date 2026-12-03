@@ -3,6 +3,8 @@
 import { EngineError } from "./client";
 import { RefusedAnswer, SupersededAnswer, UntrustedError } from "./trust-errors";
 import type { NamedSigner, OperatorClaim } from "./signer-naming";
+import type { AwardsView } from "./award-types";
+import type { FinancingView } from "./financing-proof";
 import type { DistributionEpochsPage, OperatorList } from "./staking-reads";
 import type { ActivityPage, DistributionProof, MonkeyView, OperatorRoute, PositionsView, SeriesPage, SeriesQuery, StatsReads } from "./stats-types";
 
@@ -69,6 +71,16 @@ export function liveStats(get: (path: string) => Promise<unknown>, heedOperator:
       if (params.before !== undefined) query.set("before", String(params.before));
       return (await get(`/v1/monkey/distributions${query.size > 0 ? `?${query}` : ""}`)) as DistributionEpochsPage;
     },
+    awards: async () => (await get("/v1/awards")) as AwardsView,
+    financing: async (address, seq) => {
+      try {
+        return (await get(`/v1/accounts/${address}/financing/${seq}`)) as FinancingView;
+      } catch (error) {
+        // The command charged nothing, or the server no longer holds its charges.
+        if (error instanceof EngineError && error.status === 404) return null;
+        throw error;
+      }
+    },
   };
 }
 
@@ -82,6 +94,8 @@ export const NO_STATS: StatsReads = {
   operator: () => Promise.reject(new EngineError(404, "not found")),
   operators: () => Promise.reject(new EngineError(404, "not found")),
   distributionEpochs: () => Promise.reject(new EngineError(404, "not found")),
+  awards: () => Promise.reject(new EngineError(404, "not found")),
+  financing: () => Promise.resolve(null),
 };
 
 /**
