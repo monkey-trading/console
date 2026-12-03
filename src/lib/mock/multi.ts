@@ -47,9 +47,12 @@ function bookAfterAll(state: MockState, address: string, plans: readonly FillPla
  */
 export const raisesMargin = ({ after, before, reserveAfter, reserveBefore }: { after: Fixed; before: Fixed; reserveAfter: Fixed; reserveBefore: Fixed }): boolean => after + reserveAfter > before + reserveBefore;
 
-/** Prices every leg and checks the order as a whole, changing nothing. */
+/** Why the legs are not an order, or null: two to ten of them, in distinct markets. */
+const shapeProblem = (legs: readonly Draft[]): string | null => (legs.length < MIN_MULTI_LEGS || legs.length > MAX_MULTI_LEGS ? "a multi-leg order has two to ten legs" : new Set(legs.map((l) => l.market)).size < legs.length ? "a market is named twice" : null);
+
+/** Prices every leg and checks the order as a whole, changing nothing. This is the preview's pass: each leg is priced against the state as it stands, which a leg before it may then change. */
 function plan(state: MockState, address: string, legs: readonly Draft[], reduceOnly: boolean, maxBps?: number): Planned {
-  const shape = legs.length < MIN_MULTI_LEGS || legs.length > MAX_MULTI_LEGS ? "a multi-leg order has two to ten legs" : new Set(legs.map((l) => l.market)).size < legs.length ? "a market is named twice" : null;
+  const shape = shapeProblem(legs);
   if (shape !== null) return { plans: [], refused: reject(null, { kind: "invalid_order", reason: shape }) };
   const plans: FillPlan[] = [];
   for (const [index, leg] of legs.entries()) {
@@ -114,26 +117,42 @@ export function placeMulti(state: MockState, req: MultiOrderRequest): ActionResu
   const account = state.account(req.account);
   if (account.eligibility === null) throw new EngineError(403, "eligibility attestation required", { kind: "access", reason: "eligibility_required" });
   identifySigner(state, req.account, account, req.auth);
-  const planned = plan(state, req.account, req.legs, req.reduce_only ?? false, req.max_slippage_bps);
   const events: EngineEvent[] = [];
-  if ("refused" in planned) events.push({ type: "multi_order_rejected", account: req.account, ...planned.refused });
+  const refuse = (leg: number | null, reason: Reject) => events.push({ type: "multi_order_rejected", account: req.account, ...reject(leg, reason) });
+  const shape = shapeProblem(req.legs);
+  if (shape !== null) refuse(null, { kind: "invalid_order", reason: shape });
   else {
+    // The legs run in list order, each priced and checked against the state the legs before it have left (a shared cap one frees or fills), and the whole order is undone if any is refused.
     const saved = snapshot(state, req.account);
+    const floorBps = marginFloorOf(state, account);
+    const credited = () => requirementOf(state, account, { kind: "initial", floorBps, shutCredited: true }).requirement + reserveOf(state, account);
+    const before = credited();
     const ids: [number, number][] = [];
     const fills: EngineEvent[] = [];
-    // Planning saw every leg against the state before them, so a leg an earlier one has put out of reach (a shared cap) refuses the whole order, which leaves nothing behind.
-    for (const [index, leg] of planned.plans.entries()) {
+    let adds = false;
+    for (const [index, leg] of req.legs.entries()) {
+      const qty = parseFixed(leg.qty);
+      if (qty === null || qty <= 0n || qty > MAX_INPUT) { refuse(index, { kind: "invalid_amount" }); break; }
+      const runtime = state.markets.get(leg.market);
+      const quoted = parseFixed(leg.quoted);
+      const slippage = quoted === null || runtime === undefined ? {} : { slippage: { quoted, maxBps: req.max_slippage_bps ?? runtime.listed.spec.max_slippage_bps } };
+      const checked = checkFill(state, { address: req.account, market: leg.market, side: leg.side, qty, reduceOnly: req.reduce_only ?? false, orderId: 0, closeChecked: true, marginDeferred: true, ...slippage });
+      if (!checked.ok) { refuse(index, checked.reject); break; }
+      adds ||= checked.plan.priced.increases;
       const orderId = state.nextOrderId++;
       ids.push([index, orderId]);
-      const outcome = fillOrder(state, { ...leg.req, orderId, marginDeferred: true });
-      if (outcome.ok) fills.push(...fillEvents(outcome));
-      else {
-        restore(state, req.account, saved);
-        events.push({ type: "multi_order_rejected", account: req.account, ...reject(index, outcome.reject) });
-        break;
-      }
+      const outcome = fillOrder(state, { ...checked.plan.req, orderId, marginDeferred: true });
+      if (!outcome.ok) { refuse(index, outcome.reject); break; }
+      fills.push(...fillEvents(outcome));
     }
+    // Margin once, on what every leg left: an order that adds risk must leave equity at the initial requirement, one that only reduces is checked only if it raised it.
     if (events.length === 0) {
+      const equity = requirementOf(state, account, { kind: "market" }).equity;
+      const required = initialMarginOf(state, account);
+      if ((adds || credited() > before) && equity < required) refuse(null, { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) });
+    }
+    if (events.length > 0) restore(state, req.account, saved);
+    else {
       events.push({ type: "multi_order_accepted", account: req.account, group: state.seq + 1, legs: ids }, ...fills);
       events.push(...checkFilled(state, req.account, events));
     }
