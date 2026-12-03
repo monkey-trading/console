@@ -13,7 +13,7 @@ import { absFixed, fixedFromWire, fixedToWire, formatFixedPlaces, mulFixed, pars
 import type { MarketModel } from "./models";
 import { growthOf } from "./pricing";
 import { formatMark } from "./price-format";
-import { belowMinimum, NO_SIZE, parseSize, startingSize, truncateToStep, usdConverter } from "./ticket";
+import { belowMinimum, NO_FX_PRICE, NO_SIZE, parseSize, startingSize, truncateToStep, usdConverter } from "./ticket";
 import { orderLimitProblem, type TicketLimits } from "./tier-view";
 
 /** The protocol version from which two orders may be placed as a pair (V99). */
@@ -147,6 +147,8 @@ export function checkPair(market: MarketModel, draft: PairDraft, held: Fixed, li
     // A leg that opens or adds to a position must be worth the market's minimum at its price, as a single order is.
     const toUsd = usdConverter(market.view, price);
     const grows = qty > 0n && growthOf(held, leg.side === "buy" ? qty : -qty).grows;
+    // The engine refuses a growing leg it cannot value, as it refuses a single order, while its FX market has no price.
+    if (grows && toUsd === null) return NO_FX_PRICE;
     if (grows && toUsd !== null && toUsd(mulFixed(qty, price)) < fixedFromWire(market.view.min_order_notional)) return belowMinimum(market.view.min_order_notional);
     return null;
   }) as [string | null, string | null];
