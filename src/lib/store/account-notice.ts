@@ -67,14 +67,18 @@ function pairedCancels(message: StreamMessage, viewer: string | undefined, linkO
   const taken = new Set<number>();
   const sentences = message.events.flatMap<Statement>((event, at) => {
     if (event.type !== "order_cancelled" || event.reason !== "linked" || !isMine(event, viewer)) return [];
-    // The partner is the order this one was linked with, from the account as it stood before this message; where that is no longer known, the order
-    // numbered next to it (a pair's two orders are numbered together) whose event no other cancel has taken. Its event is nearest before this
-    // one, else after it: a split lists its cancels in order id order, so a lower leg's linked cancel comes before its partner's.
+    // The partner is the order this one was linked with, from the account as it stood before this message. Where that is no longer known, it is the
+    // order numbered next to it (a pair's two orders are numbered together) whose event no other cancel has taken, and only when exactly one is: two
+    // such events could be its partner or another pair's, and a sentence naming the wrong one would be false. A split lists its cancels in order id
+    // order, so the partner's event may come before or after this one.
     const known = linkOf(event.order_id);
-    const next = (e: EngineEvent, index: number) => (e.type === "fill" || (e.type === "order_cancelled" && e.reason !== "linked")) && (known === undefined ? Math.abs(e.order_id - event.order_id) === 1 && !taken.has(index) : e.order_id === known) && isMine(e, viewer);
-    const earlier = message.events.slice(0, at).findLastIndex(next);
-    const later = message.events.slice(at + 1).findIndex((e, index) => next(e, at + 1 + index));
-    const partner = earlier !== -1 ? earlier : later === -1 ? -1 : at + 1 + later;
+    // A cause comes before its effect, but a split lists its cancels in order id order, so only a split's cancel may come after.
+    const matches = (e: EngineEvent, index: number) => (e.type === "fill" || (e.type === "order_cancelled" && e.reason !== "linked")) && (index < at || (e.type === "order_cancelled" && e.reason === "split")) && (known === undefined ? Math.abs(e.order_id - event.order_id) === 1 && !taken.has(index) : e.order_id === known) && isMine(e, viewer);
+    const found = message.events.flatMap((e, index) => (index !== at && matches(e, index) ? [index] : []));
+    // One order may have two events (a closing slice's fill, then its cancel), so the neighbours are counted by order, and the order's latest earlier event is its cause.
+    const orders = new Set(found.map((index) => (message.events[index] as { order_id: number }).order_id));
+    const earlier = found.filter((index) => index < at).at(-1);
+    const partner = known === undefined ? (orders.size === 1 ? (earlier ?? found[0] ?? -1) : -1) : (earlier ?? found[0] ?? -1);
     if (partner !== -1) taken.add(partner);
     const cause = message.events[partner];
     if (cause?.type === "fill") return [{ text: pairFilledSentence(cause.order_id, event.order_id), tone: "info" as const }];

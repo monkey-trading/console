@@ -69,6 +69,23 @@ describe("the notice when the events are not in the order of cause and effect", 
     expect(notice(events)?.text).toBe("Order 4 was cancelled because of a share split, so the order paired with it, order 3, has been cancelled too. Order 6 was cancelled because of a share split, so the order paired with it, order 5, has been cancelled too.");
   });
 
+  it("names no partner when two unclaimed orders lie next to a linked cancel and the links are unknown, and leaves both as the plain cancels they are", () => {
+    const text = notice([cancelled(ME, 3, "split"), cancelled(ME, 4, "linked"), cancelled(ME, 5, "split")])?.text;
+    expect(text).toBe("Orders 3, 5 were cancelled because of a share split. Order 4 has been cancelled because the order paired with it was cancelled.");
+    // The same events with the links known name the partner.
+    const known = accountNotice(message([cancelled(ME, 3, "split"), cancelled(ME, 4, "linked"), cancelled(ME, 5, "split")]), ME, null, symbolOf, (id) => (id === 4 ? 5 : id === 5 ? 4 : undefined))?.text;
+    expect(known).toBe("Order 3 was cancelled because of a share split. Order 5 was cancelled because of a share split, so the order paired with it, order 4, has been cancelled too.");
+  });
+
+  it("does not take a fill that follows a linked cancel for its cause, so a pair's fill is still named beside another order's", () => {
+    expect(notice([filled(ME, 7), cancelled(ME, 8, "linked"), filled(ME, 9)])).toEqual({ text: "Order 7 was executed, so the order paired with it, order 8, has been cancelled.", tone: "info" });
+    expect(notice([filled(ME, 7), cancelled(ME, 8, "linked"), cancelled(ME, 9, "unfillable")])?.text).toBe("Order 9 could not be filled, so it has been cancelled. Order 7 was executed, so the order paired with it, order 8, has been cancelled.");
+  });
+
+  it("counts the neighbours by order, so a closing slice's fill and its cancel are one cause", () => {
+    expect(notice([filled(ME, 7), cancelled(ME, 7, "unfillable"), cancelled(ME, 8, "linked")])?.text).toBe("Order 7 could not be filled, so it and the order paired with it, order 8, have been cancelled.");
+  });
+
   it("does not pair a linked cancel with an order whose id is not next to it", () => {
     expect(notice([filled(ME, 20), cancelled(ME, 8, "linked")])?.text).toBe("Order 8 has been cancelled because the order paired with it was cancelled.");
   });
