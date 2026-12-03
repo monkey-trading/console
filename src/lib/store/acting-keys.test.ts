@@ -223,3 +223,22 @@ describe("a revocation by another browser", () => {
     expect(store.getSnapshot().sessionRefusal).toBeNull();
   });
 });
+
+describe("replacing the oldest session", () => {
+  it("holds the controls while the history is read, and ends if the account is switched meanwhile", async () => {
+    const { node, store } = await authorized();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const real = node.client.history.bind(node.client);
+    node.client.history = async (address, params) => { await held; return real(address, params); };
+    const first = replaceOldestKey(store, "ticket");
+    await settle();
+    expect(store.getSnapshot().busy).toBe(true);
+    expect(await replaceOldestKey(store, "ticket")).toBe(false); // a second press starts nothing
+    store.patch({ busy: false });
+    chooseAccount(store, sub(1));
+    release();
+    expect(await first).toBe(false);
+    expect(store.subKeys.accounts()).toEqual([sub(0)]); // nothing was registered for the account switched to
+  });
+});
