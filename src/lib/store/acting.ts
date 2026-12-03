@@ -1,11 +1,11 @@
 /**
  * The account the terminal acts for (monkey-trading/console#561): the wallet's main account, or one of
- * its sub-accounts. The selection is remembered per wallet in the browser, the only thing of the
- * sub-accounts that is, and is believed only once a read of the wallet's own account lists the
+ * its sub-accounts. The selection is remembered per wallet in the browser, beside each sub-account's
+ * session key, and is believed only once a read of the wallet's own account lists the
  * sub-account; a sub-account that is gone, or a browser that denies storage, leaves the main account.
  */
 
-import { loadSessionKey, removeSessionKey } from "../engine/session-key-store";
+import { loadSessionKey, removeOwnedKeys, removeSessionKey } from "../engine/session-key-store";
 import type { StreamMessage } from "../engine/types";
 import type { Wallet } from "../engine/wallet";
 import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, type OwnedAccount } from "../sub-accounts";
@@ -20,27 +20,6 @@ import type { ConsoleStore } from "./store";
 const ACCOUNT_SURFACES: readonly NoticeSurface[] = ["ticket", "orders", "positions", "levels", "accountRead", "notesSubscribe", "notesRedeem"];
 
 const choiceName = (store: ConsoleStore, owner: string): string => `monkeytrading.account.${store.deps.client.deployment.chainId}.${store.deps.client.deployment.vault.toLowerCase()}.${owner.toLowerCase()}`;
-
-const ownedName = (store: ConsoleStore, owner: string): string => `monkeytrading.accounts.${store.deps.client.deployment.chainId}.${store.deps.client.deployment.vault.toLowerCase()}.${owner.toLowerCase()}`;
-
-/** The addresses of the wallet's sub-accounts as the last read listed them, kept so that forgetting the connection reaches their keys before any read of this page load; read tolerantly. */
-function ownedStored(store: ConsoleStore, owner: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(store.deps.persistence?.getItem(ownedName(store, owner)) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((a): a is string => typeof a === "string" && /^0x[0-9a-f]{40}$/.test(a)) : [];
-  } catch {
-    return [];
-  }
-}
-
-function rememberOwned(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): void {
-  try {
-    if (owned.length === 0) store.deps.persistence?.removeItem(ownedName(store, owner));
-    else store.deps.persistence?.setItem(ownedName(store, owner), JSON.stringify(owned.map((a) => a.account)));
-  } catch {
-    // storage denied or full: the keys are still found through the connection's own list
-  }
-}
 
 /** The sub-account this browser remembers for `owner`, by lower-case address, or null: none, or storage that cannot be read. */
 function rememberedAccount(store: ConsoleStore, owner: string): string | null {
@@ -72,22 +51,23 @@ export function ownedFrom(listed: readonly { index: number; account: string }[] 
  * browser remembers, when `owned` still holds it; otherwise the main account (null). It changes nothing: `commitSettled` does, once the read
  * is known to be the wallet's and current. `gone` is a wanted account that is not the wallet's any more.
  */
-export function settleActing(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): { acting: string | null; gone: boolean; restorable: boolean } {
+export function settleActing(store: ConsoleStore, owner: string, owned: readonly OwnedAccount[]): { acting: string | null; gone: boolean; restorable: boolean; deferred: boolean } {
   const state = store.getSnapshot();
   const { acting, read } = state.subAccounts;
   // Nothing is restored where no switcher shows it: for a read-only account, which keeps the account named, or before the server is known to run V98.
   const restorable = state.wallet?.readOnly !== true && offersSubAccounts(state.protocolVersion);
   const wanted = acting ?? (read || !restorable ? null : store.subKeys.selection ?? rememberedAccount(store, owner));
   const found = wanted !== null && owned.some((o) => o.account === wanted);
-  return { acting: found ? wanted : null, gone: wanted !== null && !found, restorable };
+  // A first read with a choice remembered and the server's version not yet known waits for it, once, so the main account is not shown for a moment first.
+  const deferred = !restorable && state.wallet?.readOnly !== true && state.protocolVersion === null && !read && !store.subKeys.deferred && (store.subKeys.selection ?? rememberedAccount(store, owner)) !== null;
+  return { acting: found ? wanted : null, gone: wanted !== null && !found, restorable, deferred };
 }
 
 /** What `settleActing` decided, now that the read is current: a vanished choice is forgotten, and a restored one takes up the key this browser stored for it, with no signature. */
-export function commitSettled(store: ConsoleStore, owner: string, settled: { acting: string | null; gone: boolean; restorable: boolean }, owned: readonly OwnedAccount[]): void {
+export function commitSettled(store: ConsoleStore, owner: string, settled: { acting: string | null; gone: boolean; restorable: boolean }): void {
   if (!settled.restorable) return;
   if (settled.gone) remember(store, owner, null);
   store.subKeys.selection = null;
-  rememberOwned(store, owner, owned);
   if (settled.acting !== null && store.liveWallet !== null) adoptSubKey(store, store.liveWallet, settled.acting);
 }
 
@@ -164,12 +144,9 @@ export function forgetAccounts(store: ConsoleStore, wallet: Wallet): void {
   const storage = store.deps.persistence;
   if (storage !== undefined) {
     const { owned } = store.getSnapshot().subAccounts;
-    for (const account of new Set([...store.subKeys.accounts(), ...owned.map((a) => a.account), ...ownedStored(store, wallet.address)])) removeSessionKey(storage, keyScope(store, wallet, account));
-    try {
-      storage.removeItem(ownedName(store, wallet.address));
-    } catch {
-      // storage denied: nothing to remove
-    }
+    for (const account of new Set([...store.subKeys.accounts(), ...owned.map((a) => a.account)])) removeSessionKey(storage, keyScope(store, wallet, account));
+    // Keys this page load never took up name their wallet in the entry.
+    removeOwnedKeys(storage, wallet.address);
   }
   remember(store, wallet.address, null);
   store.subKeys.clear();

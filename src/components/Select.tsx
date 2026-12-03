@@ -25,9 +25,11 @@ interface Props<T extends string> {
   align?: "start" | "end";
   /** Names the control for a screen reader only, for a control whose surroundings already say what it is. */
   hideLabel?: boolean;
+  /** Holds the control while a request that names the selection is out. */
+  disabled?: boolean;
 }
 
-export function Select<T extends string>({ label, value, options, onChange, align = "start", hideLabel = false }: Props<T>) {
+export function Select<T extends string>({ label, value, options, onChange, align = "start", hideLabel = false, disabled = false }: Props<T>) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -116,6 +118,7 @@ export function Select<T extends string>({ label, value, options, onChange, alig
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        disabled={disabled}
         aria-labelledby={`${id}-label ${id}-button`}
         id={`${id}-button`}
         onClick={() => {

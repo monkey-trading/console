@@ -7,6 +7,14 @@ import type { LedgerTotals, Share } from "./ledger-share";
 
 const totals = (monkeyShort: boolean): LedgerTotals => ({ realised: fixedFromInt(1), fees: 0n, monkey: 0n, monkeyShort });
 
+describe("coverageNote for a wallet with sub-accounts", () => {
+  it("leaves out the sentence about losses shown as Pending, Loading or —, since every loss is shown so", () => {
+    expect(coverageNote(3, totals(true), false, false)).toContain("The MONKEY total excludes losses shown as Pending, Loading or —.");
+    expect(coverageNote(3, totals(true), false, false, null, true)).not.toContain("excludes");
+    expect(ledgerHeader({ status: "ready", error: null, scheduleStatus: "ready" }, 3, totals(true), false, false, null, true).status).not.toContain("excludes");
+  });
+});
+
 describe("monkeyCell", () => {
   it("shows a share as a bare figure with the accrual tooltip", () => {
     expect(monkeyCell({ kind: "share", units: monkey(1_234n) + monkey(1n) / 2n }, "ready")).toEqual({ text: "1,234.5", title: ACCRUES });

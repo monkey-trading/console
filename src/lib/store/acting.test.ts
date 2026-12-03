@@ -10,7 +10,7 @@ import { DEMO_ADDRESS } from "../mock/demo";
 import { SIG, MAIN, buy, open, rig, sub, walletOf } from "./acting-kit";
 import { loadAccount } from "./account";
 import { cancelOrder, disconnectWallet, withdraw } from "./actions";
-import { chooseAccount } from "./acting";
+import { chooseAccount, ownedFrom } from "./acting";
 
 describe("the wallet's accounts", () => {
   it("lists the sub-accounts the wallet's own account names, and acts for the main account at first", async () => {
@@ -216,3 +216,13 @@ describe("a restored selection", () => {
     expect(store.getSnapshot().mainAccount?.balance).toBe(fixedFromInt(80_000));
   });
 });
+
+describe("ownedFrom", () => {
+  it("lists the sub-accounts in index order, lower case, and ignores an entry that is not an address and an index", () => {
+    const A = "0x00000000000000000000000000000000000000AA";
+    const B = "0x00000000000000000000000000000000000000bb";
+    expect(ownedFrom([{ index: 2, account: B }, { index: 0, account: A }, { index: -1, account: A }, { index: 1, account: "0x12" }, { index: 1.5, account: A }])).toEqual([{ index: 0, account: A.toLowerCase() }, { index: 2, account: B }]);
+    expect(ownedFrom(undefined)).toEqual([]);
+  });
+});
+

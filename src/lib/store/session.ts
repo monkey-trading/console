@@ -77,7 +77,7 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
       // The connection may have ended while the nonce read waited: its wallet is not asked.
       if (store.liveWallet !== wallet) throw DISCONNECTED;
       const typed = registerSessionKeyTypedData(domainOf(store), account, key.address, sessionExpiresAt, { ...terms, nonce });
-      const signature = await prompting(store, wallet, surface, name === null ? `Confirm the request in your wallet to ${summary}. The authorization covers trading only, so your wallet will still ask you to approve each deposit and withdrawal.` : `${name} trades with an authorization of its own, so your wallet asks for one signature the first time. Confirm the request in your wallet to ${summary}. It covers trading in this sub-account only.`, () => wallet.sign({ summary, typed }));
+      const signature = await prompting(store, wallet, surface, name === null ? `Confirm the request in your wallet to ${summary}. The authorization covers trading only, so your wallet will still ask you to approve each deposit and withdrawal.` : `${name} trades with an authorization of its own, so your wallet asks for one signature. Confirm the request in your wallet to ${summary}. It covers trading in this sub-account only.`, () => wallet.sign({ summary, typed }));
       // Or while the wallet asked: nothing registers for a connection that ended.
       if (store.liveWallet !== wallet) throw DISCONNECTED;
       return store.deps.client.registerSessionKey({ account, session_key: key.address, expires_at: sessionExpiresAt, auth: { nonce, expires_at: terms.expiresAt, signature } });
@@ -105,7 +105,7 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
       store.subKeys.install(account, key, sessionExpiresAt);
       if (isActing(store.getSnapshot(), account)) store.patch({ sessionRefusal: null });
     } else installKey(store, key, sessionExpiresAt);
-    if (store.deps.persistence !== undefined) saveSessionKey(store.deps.persistence, keyScope(store, wallet, account), key, sessionExpiresAt);
+    if (store.deps.persistence !== undefined) saveSessionKey(store.deps.persistence, keyScope(store, wallet, account), key, sessionExpiresAt, sub ? wallet.address : undefined);
     return true;
   } catch (error) {
     if (store.liveWallet !== wallet) return false; // disconnected mid-login: nothing to report

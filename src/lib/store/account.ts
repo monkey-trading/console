@@ -64,7 +64,11 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     if (account === null) quiet?.rest(uncreditedKey(readFor), NOT_CREDITED_MS, mark);
     // The wallet or the selection may have changed while the reads ran: an answer for another account is dropped.
     if (store.getSnapshot().wallet?.address !== wallet.address || actingAddress(store.getSnapshot()) !== acting) return;
-    commitSettled(store, wallet.address, decided, owned);
+    if (decided.deferred) {
+      store.subKeys.deferred = true;
+      return;
+    }
+    commitSettled(store, wallet.address, decided);
     // A selection restored from the browser changes the account as a choice does: what was read for the other is dropped first.
     if (settled !== store.getSnapshot().subAccounts.acting) applyActing(store, settled);
     store.patch({ subAccounts: { acting: settled, owned, read: decided.restorable || store.getSnapshot().subAccounts.read }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });

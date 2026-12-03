@@ -13,6 +13,8 @@ export class SubKeys {
   private readonly candidates = new Map<string, SessionKeySigner>();
   /** The sub-account a move to another server carries, taken up by the successor's first account read once that read lists it. */
   selection: string | null = null;
+  /** Whether a first account read has already waited for the server's version, which it does once: a server that states none must not hold the account unread for good. */
+  deferred = false;
 
   /** The registered key for `account` while the node's clock `now` is before its expiry, or null. */
   live(account: string, now: number): SessionKeySigner | null {
@@ -56,5 +58,7 @@ export class SubKeys {
   clear(): void {
     this.held.clear();
     this.candidates.clear();
+    this.selection = null;
+    this.deferred = false;
   }
 }

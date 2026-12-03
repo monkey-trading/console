@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { NO_SUB_ACCOUNTS } from "../sub-accounts";
 import { sessionKeyName } from "../engine/session-key-store";
 import { settle } from "../engine/test-kit";
 import { memoryStorage } from "../engine/wallet-kit";
@@ -13,7 +14,7 @@ import { moveToNode } from "./node-move";
 import { keyScope } from "./session";
 import { ConsoleStore } from "./store";
 import { followWallet } from "./wallet-follow";
-import { walletSessionEnded } from "./wallet-session";
+import { walletLeft, walletSessionEnded } from "./wallet-session";
 
 /** A store for the node the console moves to, which has read nothing yet. */
 function successor(old: Awaited<ReturnType<typeof rig>>, storage?: ReturnType<typeof memoryStorage>) {
@@ -34,12 +35,31 @@ describe("a move to another server", () => {
     const next = successor(old);
     await moveToNode(old.store, next);
     await settle();
-    await next.refresh(true);
-    await settle();
-    await next.refresh(true);
+    for (let i = 0; i < 3; i += 1) {
+      await next.refresh(true);
+      await settle();
+    }
     expect(next.getSnapshot().subAccounts.acting).toBe(sub(0));
     expect(next.subKeys.live(sub(0), next.getSnapshot().now)).not.toBeNull();
     expect(await buy(next)).toBe(true); // no new signature: the carried key signs
+  });
+
+  it("says a late outcome of the old server only while the successor acts for the account it was for", async () => {
+    const old = await rig(2, 20_000);
+    chooseAccount(old.store, sub(0));
+    await settle();
+    const next = successor(old);
+    await moveToNode(old.store, next);
+    for (let i = 0; i < 3; i += 1) {
+      await settle();
+      await next.refresh(true);
+    }
+    expect(next.getSnapshot().subAccounts.acting).toBe(sub(0));
+    old.store.notify("ticket", "A late refusal of an order of Sub-account 1.");
+    expect(next.getSnapshot().notices.ticket?.text).toBe("A late refusal of an order of Sub-account 1.");
+    chooseAccount(next, null);
+    old.store.notify("orders", "A late refusal on the old server.");
+    expect(next.getSnapshot().notices.orders).toBeUndefined();
   });
 
   it("drops a carried choice that the wallet's own list does not hold", async () => {
@@ -100,5 +120,46 @@ describe("the wallet's own account change", () => {
     change(wallet);
     expect(storage.held.has(name)).toBe(false);
     expect([...storage.held.keys()].filter((k) => k.startsWith("monkeytrading.account"))).toEqual([]);
+  });
+});
+
+describe("leaving a connection", () => {
+  it("forgets the stored sub-account state when the wallet shares no account any more, even for keys this page load never took up", async () => {
+    const storage = memoryStorage();
+    const first = await rig(2, 20_000, storage);
+    chooseAccount(first.store, sub(0));
+    await settle();
+    await buy(first.store);
+    chooseAccount(first.store, null);
+    const again = await open(first.node, storage);
+    const name = sessionKeyName(keyScope(again.store, walletOf(again.store), sub(0)));
+    expect(storage.held.has(name)).toBe(true);
+    again.store.patch({ subAccounts: NO_SUB_ACCOUNTS }); // before any read of this connection has listed them
+    walletLeft(again.store);
+    expect(storage.held.has(name)).toBe(false);
+  });
+
+  it("forgets a selection a move carried but the successor had not settled", async () => {
+    const { store } = await rig();
+    store.subKeys.selection = sub(0);
+    store.subKeys.clear();
+    expect(store.subKeys.selection).toBeNull();
+  });
+});
+
+describe("the main key's death while a sub-account is in use", () => {
+  it("drops the key alone and keeps the connection, where it would otherwise end it", async () => {
+    const { store } = await rig();
+    chooseAccount(store, sub(0));
+    await settle();
+    expect(store.sessionKey).not.toBeNull();
+    store.patch({ sessionExpiresAt: 1, now: 2 }); // the clock passes the main key's expiry
+    await settle();
+    expect(store.getSnapshot().wallet).not.toBeNull();
+    expect(store.sessionKey).toBeNull();
+    chooseAccount(store, null);
+    store.patch({ sessionExpiresAt: 1, now: 3 });
+    await settle();
+    expect(store.getSnapshot().wallet).toBeNull(); // with the main account in use, an expired key still ends the connection
   });
 });

@@ -97,6 +97,7 @@ export function walletLeft(store: ConsoleStore): void {
   const wallet = store.liveWallet;
   if (wallet === null) return;
   if (store.deps.persistence !== undefined) clearChoiceIf(store.deps.persistence, ownChoice(wallet));
+  forgetAccounts(store, wallet);
   dropWallet(store, false);
   store.notify("wallet", WALLET_LEFT, "info");
 }
@@ -135,6 +136,15 @@ export function revocationFreesSlot(store: ConsoleStore): void {
 }
 
 /**
+ * The main account's key is dead, by expiry or revocation. While the terminal acts for a sub-account with a key of its own it does not end
+ * the connection: the key alone is dropped, and the main account's next request authorizes this browser again.
+ */
+function mainKeyDied(store: ConsoleStore, why: string): void {
+  if (store.getSnapshot().subAccounts.acting === null) sessionEnded(store, why);
+  else forgetSessionKey(store);
+}
+
+/**
  * The stream said `session_key_revoked` for this account: a freed key slot clears a cap refusal, and
  * a revocation that names this browser's key disconnects.
  */
@@ -145,7 +155,7 @@ export function noteSessionRevoked(store: ConsoleStore, events: StreamMessage["e
   if (revoked.length === 0) return;
   revocationFreesSlot(store);
   const held = store.sessionKey?.address.toLowerCase();
-  if (held !== undefined && revoked.includes(held)) sessionEnded(store, KEY_REVOKED);
+  if (held !== undefined && revoked.includes(held)) mainKeyDied(store, KEY_REVOKED);
 }
 
 /**
@@ -194,7 +204,7 @@ export function followSessionKey(store: ConsoleStore): () => void {
       swept = true;
       sweepSessionKeys(store.deps.persistence, now);
     }
-    if (sessionExpiresAt > 0 && sessionExpiresAt <= now) sessionEnded(store, KEY_EXPIRED);
+    if (sessionExpiresAt > 0 && sessionExpiresAt <= now) mainKeyDied(store, KEY_EXPIRED);
   });
 }
 

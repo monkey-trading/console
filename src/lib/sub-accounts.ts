@@ -23,7 +23,7 @@ export interface SubAccountsState {
   acting: string | null;
   /** The owner's sub-accounts, in index order; empty until the owner's account is read. */
   owned: OwnedAccount[];
-  /** Whether the owner's account has been read since the wallet connected. */
+  /** Whether a read of the owner's account has settled the selection: the remembered one is restored by the first read that can. */
   read: boolean;
 }
 

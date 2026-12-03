@@ -317,7 +317,7 @@ Run from the repo root, with Node.js from `.nvmrc` and npm, and Python 3 for the
   it or the node shows the account holds nothing at a later snapshot; a proof the vault refuses stays, unused, since a
   mismatch between the app and the vault's contracts refuses a good proof too (monkey-trading/console#481). The sub-account
   the terminal acts for (monkey-trading/console#561, `monkeytrading.account.<chain>.<vault>.<owner>`: the sub-account's
-  address alone, and `monkeytrading.accounts.…` the addresses of the wallet's sub-accounts, kept so that Disconnect, a different wallet or the wallet app ending its session reaches their keys) persists there until the user goes back to the main account or disconnects, and each sub-account's session
+  address alone, and each sub-account's key entry names its wallet so that Disconnect, a different wallet or the wallet app ending its session reaches it) persists there until the user goes back to the main account or disconnects, and each sub-account's session
   key persists under its own name as the main account's does. The engine
   node's origin is the one cross-origin destination the app exists for, approved in
   monkey-trading/engine#292 (rule 6): the build's pinned origin and, by the owner's decision in

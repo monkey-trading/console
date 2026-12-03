@@ -64,7 +64,7 @@ export const isMarginRefusal = (reject: Reject | null | undefined): boolean => r
  */
 export function previewRequest(state: ConsoleState, market: MarketModel, order: { side: Side; qty: Fixed; resting: boolean }): OrderPreviewRequest | null {
   if (order.resting || state.wallet === null || (state.protocolVersion ?? 0) < PREVIEW_PROTOCOL || !concernsHedge(state, market.id, order)) return null;
-  return { account: actingAddress(state) ?? state.wallet.address, market: market.id, side: order.side, qty: fixedToWire(order.qty), reduceOnly: false };
+  return { account: actingAddress(state) ?? "", market: market.id, side: order.side, qty: fixedToWire(order.qty), reduceOnly: false };
 }
 
 /** Whether an order of `qty` on `side` in `market`, of any kind, concerns a hedge of the credited account (`touchesOffset`). */
@@ -136,6 +136,6 @@ export function closeRequests(state: ConsoleState): OrderPreviewRequest[] {
   const { account, wallet } = state;
   if (state.signatures === "checked" || wallet === null || account === null) return [];
   return account.positions.filter((p) => creditedGroupOf(account.portfolio, p.market) !== null).map((p) => ({
-    account: actingAddress(state) ?? wallet.address, market: p.market, side: p.qty > 0n ? "sell" : "buy", qty: fixedToWire(p.qty > 0n ? p.qty : -p.qty), reduceOnly: true,
+    account: actingAddress(state) ?? "", market: p.market, side: p.qty > 0n ? "sell" : "buy", qty: fixedToWire(p.qty > 0n ? p.qty : -p.qty), reduceOnly: true,
   }));
 }

@@ -205,3 +205,17 @@ describe("a read that fails after a switch", () => {
     expect(store.getSnapshot().notices.accountRead).toBeUndefined();
   });
 });
+
+describe("a first read with a remembered choice", () => {
+  it("waits once for the server's version, so the main account is not shown for a moment first, and never holds the account for good", async () => {
+    const first = await rig();
+    chooseAccount(first.store, sub(0));
+    const { store } = await open(first.node, first.storage);
+    store.patch({ protocolVersion: null, accountRead: false, subAccounts: { acting: null, owned: [], read: false } });
+    store.subKeys.deferred = false;
+    await loadAccount(store, true);
+    expect(store.getSnapshot().accountRead).toBe(false);
+    await loadAccount(store, true); // the version is still unknown: this read goes ahead on the main account
+    expect(store.getSnapshot()).toMatchObject({ accountRead: true, subAccounts: { acting: null, read: false } });
+  });
+});

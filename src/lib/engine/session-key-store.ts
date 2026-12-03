@@ -40,6 +40,8 @@ interface Entry {
   chainId: number;
   vault: string;
   expiresAt: number;
+  /** For a sub-account's key, the wallet that owns it, so that forgetting the wallet reaches the key; absent from the main account's. */
+  owner?: string;
 }
 
 /** The storage name of `scope`'s entry. */
@@ -60,7 +62,7 @@ function decode(raw: string | null): Entry | null {
   if (typeof e.address !== "string" || typeof e.account !== "string" || typeof e.vault !== "string") return null;
   if (typeof e.chainId !== "number" || typeof e.expiresAt !== "number" || !Number.isSafeInteger(e.expiresAt) || e.expiresAt <= 0) return null;
   // The pattern above checked the value's form.
-  return { privateKey: e.privateKey as `0x${string}`, address: e.address, account: e.account, chainId: e.chainId, vault: e.vault, expiresAt: e.expiresAt };
+  return { privateKey: e.privateKey as `0x${string}`, address: e.address, account: e.account, chainId: e.chainId, vault: e.vault, expiresAt: e.expiresAt, ...(typeof e.owner === "string" ? { owner: e.owner } : {}) };
 }
 
 /** The signer of `privateKey` when it derives `address`, or null; the error a bad key throws names nothing and goes no further. */
@@ -104,8 +106,8 @@ export function loadSessionKey(storage: ChoiceStorage, scope: KeyScope, nowMs: n
 }
 
 /** Writes `scope`'s key; a quota or permission failure leaves it in memory only, and a reload asks for the signature again. */
-export function saveSessionKey(storage: ChoiceStorage, scope: KeyScope, signer: SessionKeySigner, expiresAt: number): void {
-  const entry: Entry = { privateKey: signer.exportPrivateKey(), address: signer.address, account: scope.account.toLowerCase(), chainId: scope.chainId, vault: scope.vault.toLowerCase(), expiresAt };
+export function saveSessionKey(storage: ChoiceStorage, scope: KeyScope, signer: SessionKeySigner, expiresAt: number, owner?: string): void {
+  const entry: Entry = { privateKey: signer.exportPrivateKey(), address: signer.address, account: scope.account.toLowerCase(), chainId: scope.chainId, vault: scope.vault.toLowerCase(), expiresAt, ...(owner === undefined ? {} : { owner: owner.toLowerCase() }) };
   try {
     storage.setItem(sessionKeyName(scope), JSON.stringify(entry));
   } catch {
@@ -123,6 +125,17 @@ export function removeSessionKey(storage: ChoiceStorage, scope: KeyScope, only?:
     if (only === undefined || decode(storage.getItem(name))?.address.toLowerCase() === only.toLowerCase()) storage.removeItem(name);
   } catch {
     // storage denied: nothing to remove anyway
+  }
+}
+
+/** Removes every stored key that names `owner` as its wallet, the sub-accounts' keys of that wallet, whether or not this page load took them up. */
+export function removeOwnedKeys(storage: KeyStorage, owner: string): void {
+  try {
+    for (const name of storage.keys()) {
+      if (name.startsWith(PREFIX) && decode(storage.getItem(name))?.owner === owner.toLowerCase()) storage.removeItem(name);
+    }
+  } catch {
+    // storage denied: nothing to remove
   }
 }
 

@@ -59,9 +59,12 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
  */
 function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
   const account = old.getSnapshot().wallet?.address.toLowerCase();
+  const acting = old.getSnapshot().subAccounts.acting;
   let carried = carriedNotices(old.getSnapshot().notices);
   let sentOnNext = false;
   const sameAccount = () => next.getSnapshot().wallet?.address.toLowerCase() === account;
+  // An outcome belongs to the account it was for: it is not said while the successor acts for another.
+  const sameActing = () => next.getSnapshot().subAccounts.acting === acting;
   const say = () => {
     const current = next.getSnapshot().notices;
     const missing = Object.entries(carried).filter(([surface, notice]) => current[surface as NoticeSurface]?.id !== notice.id); // the keys are `Notices`' own
@@ -84,7 +87,7 @@ function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
     const later = carriedNotices(old.getSnapshot().notices);
     const fresh = Object.entries(later).filter(([surface, notice]) => carried[surface as NoticeSurface]?.id !== notice.id);
     carried = later;
-    if (fresh.length > 0 && !sentOnNext && (account === undefined || sameAccount())) next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(fresh) } });
+    if (fresh.length > 0 && !sentOnNext && (account === undefined || (sameAccount() && sameActing()))) next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(fresh) } });
   });
 }
 

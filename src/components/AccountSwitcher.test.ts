@@ -35,6 +35,11 @@ describe("the account switcher", () => {
     expect(html).toContain("Main account");
   });
 
+  it("holds the control while a request is out, so no request is left under another account", () => {
+    expect(render({ wallet: WALLET, protocolVersion: 98, busy: true, subAccounts: subAccounts(null) }, AccountSwitcher)).toMatch(/<button[^>]*disabled/);
+    expect(render({ wallet: WALLET, protocolVersion: 98, busy: false, subAccounts: subAccounts(null) }, AccountSwitcher)).not.toMatch(/<button[^>]*disabled/);
+  });
+
   it("names a sub-account by its index plus one", () => {
     const html = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(OWNED[1]?.account ?? null) }, AccountSwitcher);
     expect(html).toContain("Sub-account 3");

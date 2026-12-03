@@ -111,7 +111,7 @@ class Script {
     }
   }
 
-  /** Opens the first sub-account and moves `dollars` to it from the main account's own deposit, so the main account's figures stay as they were. */
+  /** Opens the first sub-account and funds it with `dollars` that the main account has just been deposited, so the main account's figures stay as they were. */
   subAccount(dollars: number): void {
     this.deposit(dollars);
     openSubAccount(this.state, { account: DEMO_ADDRESS, index: 0, auth: this.auth() });
@@ -184,7 +184,7 @@ export function seedDemoAccount(state: MockState, endMs: number): void {
   s.rest(ETH, "sell", "stop", 15_000, -7);
   s.rest(XAU, "sell", "limit", 10_000, 4);
   s.at(t0 + 69 * HOUR);
-  // The first sub-account, funded from a deposit of its own while the main account has room.
+  // The first sub-account, funded from a deposit made for it while the main account has room.
   s.subAccount(5_000);
   const out = s.withdrawable() - fixedFromInt(1_000);
   if (out > 0n) s.withdraw((out / SCALE) * SCALE);
