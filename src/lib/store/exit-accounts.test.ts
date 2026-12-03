@@ -9,6 +9,7 @@ import { exitWatchKit } from "./exit-watch-kit";
 import { claimSubAccountExit, registerSubAccountExit, sweepSubAccount } from "./exit-accounts-actions";
 import { subExitNotice, subExitView } from "./exit-accounts-view";
 import { startVaultExit } from "./exit-actions";
+import { exitView } from "./exit-view";
 
 const SUB = "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc";
 const DUE = 1_000 + 2_592_000;
@@ -135,5 +136,37 @@ describe("the exit of a sub-account", () => {
     await kit.store.exit.refresh();
     await startVaultExit(kit.store);
     expect(kit.exit.sent.map((step) => step.kind)).toEqual(["start"]);
+  });
+
+  it("offers to start the exit from a sub-account's proof alone", async () => {
+    kit.exit.vault = factsAt(100, { chainNow: DUE });
+    await kit.store.exit.refresh();
+    expect(exitView(kit.store.getSnapshot().exit, kit.store.getSnapshot().wallet).canStart).toBe(true);
+  });
+
+  it("asks the node again once it has caught up with the vault", async () => {
+    const other = exitWatchKit();
+    other.client.exitAnswer = subProof(90);
+    other.wallet.exitFor = () => sub;
+    other.exit.vault = factsAt(100);
+    await other.connect();
+    await other.store.exit.refresh();
+    other.store.patch({ subAccounts: { acting: null, owned: [{ index: 0, account: SUB }], read: true } });
+    await other.store.subExits.read();
+    expect(other.store.getSnapshot().exit.subRows[0]?.record).toBeNull();
+    other.client.exitAnswer = subProof(100);
+    await other.store.subExits.readFresh();
+    expect(other.store.getSnapshot().exit.subRows[0]?.record?.proof.seq).toBe(100);
+  });
+
+  it("claims what is registered although the proof could not be checked", async () => {
+    kit.exit.vault = factsAt(100, { chainNow: CLOSED, exitStartedAt: DUE });
+    sub.vault = kit.exit.vault;
+    sub.checkError = new Error("the wallet could not read the vault");
+    sub.claimsHeld = { ...NO_CLAIMS, accountRegistered: true, accountClaimed: 700_000_000n, exitClaim: 700_000_000n };
+    storage.held.clear();
+    await kit.store.exit.refresh();
+    await claimSubAccountExit(kit.store, SUB);
+    expect(sub.sent.map((step) => step.kind)).toEqual(["claim"]);
   });
 });

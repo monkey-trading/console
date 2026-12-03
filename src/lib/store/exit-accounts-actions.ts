@@ -13,7 +13,7 @@ async function fresh(store: ConsoleStore, account: string): Promise<{ row: SubEx
   if (!(await store.exit.readFresh())) return { failed: "The vault could not be reached, so nothing was sent." };
   await store.subExits.readFresh();
   const row = store.getSnapshot().exit.subRows.find((each) => each.account === account.toLowerCase());
-  if (row === undefined || row.problem !== null) return { failed: "The vault's record of this sub-account could not be checked, so nothing was sent." };
+  if (row === undefined) return { failed: "The vault's record of this sub-account could not be checked, so nothing was sent." };
   return { row };
 }
 
@@ -65,7 +65,7 @@ export async function sweepSubAccount(store: ConsoleStore, account: string): Pro
     if (row.standing.balance === 0n) return { did: "No USDC is held at this sub-account's address." };
     const name = subAccountName(row.index);
     try {
-      await prompting(store, wallet, "exit", `Confirm the request in your wallet to move the USDC of ${name} to your wallet.`, (progress) => sweep.sweep(row.account, row.index, progress));
+      await prompting(store, wallet, "exit", `Confirm the request in your wallet to move the USDC of ${name} to your wallet.`, (progress) => sweep.sweep(row.account, row.index, progress, () => store.liveWallet === wallet));
       return { did: `The USDC of ${name} has been moved to your wallet.` };
     } catch (error) {
       return abandoned(store, wallet, error) ? null : { failed: errorText(error) };

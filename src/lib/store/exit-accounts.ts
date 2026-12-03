@@ -20,6 +20,8 @@ export class SubAccountExits {
   private readonly asked = new Map<string, string>();
   /** Why the node's last answer for an account was not kept, said again by each read until the vault's next root. */
   private readonly why = new Map<string, string>();
+  /** Each account's verified proof, held in memory too, so a browser that will not store it does not lose it. */
+  private readonly kept = new Map<string, ExitRecord>();
   private lastOwned = "";
   private reading: Promise<void> | null = null;
   private again = false;
@@ -40,6 +42,7 @@ export class SubAccountExits {
   reset(): void {
     this.asked.clear();
     this.why.clear();
+    this.kept.clear();
     this.lastOwned = "";
   }
 
@@ -96,7 +99,12 @@ export class SubAccountExits {
       const vault = this.store.getSnapshot().exit.vault;
       if (vault === null) return row;
       if (wallet.sweep !== undefined) row.standing = await work(() => wallet.sweep?.standing(account) ?? Promise.resolve(null)).catch(() => null);
-      row.record = await this.proof(wallet, exit, row, vault.latestRoot, vault.latestSeq, vault.lastCheckpointAt);
+      // A proof that could not be read or checked does not hold up what the vault already registered.
+      try {
+        row.record = await this.proof(wallet, exit, row, vault.latestRoot, vault.latestSeq, vault.lastCheckpointAt);
+      } catch (error) {
+        row.problem = errorText(error);
+      }
       if (vault.exitStartedAt !== 0) row.claims = await work(() => exit.claims(row.record?.proof ?? null));
     } catch (error) {
       row.problem = errorText(error);
@@ -122,7 +130,7 @@ export class SubAccountExits {
       if (!holdsAnything(proof, accountClaim, verdict.finalDistributionOwed, verdict.finalPaidApprovals)) return null;
       return { ...scope, proof, checkpointAt, accountClaim, distributionOwed, paidApprovals };
     };
-    const saved = readStoredExit(storage, scope).record;
+    const saved = readStoredExit(storage, scope).record ?? this.kept.get(row.account) ?? null;
     if (saved !== null && saved.proof.root === root) {
       const kept = await take(saved.proof);
       if (kept !== null) return kept;
@@ -138,8 +146,15 @@ export class SubAccountExits {
     this.why.delete(row.account);
     try {
       const answer = await this.store.deps.client.exitProof(row.account);
-      const kept = answer === null ? null : await take(parseExitProof(answer));
-      if (kept !== null) writeStoredExit(storage, kept);
+      const proof = answer === null ? null : parseExitProof(answer);
+      // An answer at another root is the node ahead of the vault or behind it: it is asked again at the next read.
+      if (proof !== null && proof.root !== root) this.asked.delete(row.account);
+      const kept = proof === null ? null : await take(proof);
+      if (kept !== null) {
+        this.kept.set(row.account, kept);
+        const storing = writeStoredExit(storage, kept);
+        if (storing !== null) row.problem = storing;
+      }
       if (row.problem !== null) this.why.set(row.account, row.problem);
       return kept;
     } catch (error) {

@@ -11,18 +11,18 @@ const FACTORY = "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512";
 const chain = (factory: string | null): WalletChain => ({ chainId: 31337, vault: "0x1", usdc: USDC, add: null, subAccountFactory: factory });
 
 function provider(code: string, balance: bigint): Eip1193Provider {
-  return { request: async ({ method }) => (method === "eth_getCode" ? code : method === "eth_call" ? encodeAbiParameters([{ type: "uint256" }], [balance]) : null) };
+  return { request: async ({ method, params }) => (method === "eth_call" ? ((params as readonly { to: string }[])[0]?.to) === USDC ? encodeAbiParameters([{ type: "uint256" }], [balance]) : code : null) };
 }
 
 describe("a sub-account's sweep", () => {
   it("reads the USDC at the address and whether a contract stands there", async () => {
-    expect(await new ProviderSweep(OWNER, chain(null), provider("0x6000", 5n), async () => "0x").standing(SUB)).toEqual({ balance: 5n, deployed: true });
+    expect(await new ProviderSweep(OWNER, chain(null), provider("0x000000000000000000000000000000000000000000000000000000000000dead", 5n), async () => "0x").standing(SUB)).toEqual({ balance: 5n, deployed: true });
     expect(await new ProviderSweep(OWNER, chain(null), provider("0x", 0n), async () => "0x").standing(SUB)).toEqual({ balance: 0n, deployed: false });
   });
 
   it("sweeps USDC at a deployed contract with one transaction to it", async () => {
     const sent: { to: string; data: `0x${string}` }[] = [];
-    await new ProviderSweep(OWNER, chain(null), provider("0x6000", 5n), async (to, data) => { sent.push({ to, data }); return "0x"; }).sweep(SUB, 0, () => undefined);
+    await new ProviderSweep(OWNER, chain(null), provider("0x000000000000000000000000000000000000000000000000000000000000dead", 5n), async (to, data) => { sent.push({ to, data }); return "0x"; }).sweep(SUB, 0, () => undefined);
     expect(sent.map((tx) => tx.to)).toEqual([SUB]);
     const call = decodeFunctionData({ abi: parseAbi(["function sweep(address token)"]), data: sent[0]?.data ?? "0x" });
     expect(call.args?.map((arg) => String(arg).toLowerCase())).toEqual([USDC]);

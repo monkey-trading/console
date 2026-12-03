@@ -11,7 +11,7 @@ import { WALLET_READ_MS, withinMs } from "./serialized-provider";
 import type { Address } from "./types";
 import type { Progress } from "./wallet";
 
-const SUB_ACCOUNT = parseAbi(["function sweep(address token) returns (uint256)"]);
+const SUB_ACCOUNT = parseAbi(["function sweep(address token) returns (uint256)", "function owner() view returns (address)"]);
 const FACTORY = parseAbi(["function deploy(address owner, uint256 index) returns (address account)"]);
 const ERC20 = parseAbi(["function balanceOf(address owner) view returns (uint256)"]);
 
@@ -28,7 +28,7 @@ export interface SweepWallet {
   /** The USDC at `account` and whether a clone stands there; read from the chain, never the node. */
   standing(account: string): Promise<SweepStanding>;
   /** Sweeps `account`'s USDC to the owner, deploying the clone first when none stands there; resolves with the sweep's transaction hash. */
-  sweep(account: string, index: number, progress: Progress): Promise<string>;
+  sweep(account: string, index: number, progress: Progress, current?: () => boolean): Promise<string>;
 }
 
 type Send = (to: string, data: Hex, action: string, progress: Progress) => Promise<string>;
@@ -44,16 +44,18 @@ export class ProviderSweep implements SweepWallet {
   async standing(account: string): Promise<SweepStanding> {
     const read = async (to: string, data: Hex) => hexOf(await withinMs(this.provider, { method: "eth_call", params: [{ to, data }, "latest"] }, WALLET_READ_MS));
     const [balance] = decodeAbiParameters([{ type: "uint256" }], await read(this.usdc(), encodeFunctionData({ abi: ERC20, functionName: "balanceOf", args: [hexOf(account)] })));
-    const code = hexOf(await withinMs(this.provider, { method: "eth_getCode", params: [account, "latest"] }, WALLET_READ_MS));
-    return { balance, deployed: code !== "0x" };
+    // A clone answers `owner()`, an address with no code answers nothing; WalletConnect sessions allow `eth_call` but not `eth_getCode`.
+    const owner = await read(account, encodeFunctionData({ abi: SUB_ACCOUNT, functionName: "owner" }));
+    return { balance, deployed: owner !== "0x" };
   }
 
-  async sweep(account: string, index: number, progress: Progress): Promise<string> {
+  async sweep(account: string, index: number, progress: Progress, current: () => boolean = () => true): Promise<string> {
     const { deployed } = await this.standing(account);
     if (!deployed) {
       const factory = this.chain.subAccountFactory;
       if (factory === null || factory === undefined) throw new Error("This version of the app does not know where sub-accounts are created, so this one cannot be swept.");
       await this.send(factory, encodeFunctionData({ abi: FACTORY, functionName: "deploy", args: [hexOf(this.owner), BigInt(index)] }), "create the sub-account's sweep contract", progress);
+      if (!current()) throw new Error("The wallet connection changed, so the sweep was not sent.");
     }
     return this.send(account, encodeFunctionData({ abi: SUB_ACCOUNT, functionName: "sweep", args: [this.usdc()] }), "move the sub-account's USDC to your wallet", progress);
   }
