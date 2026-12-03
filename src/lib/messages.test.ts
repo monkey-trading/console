@@ -123,8 +123,8 @@ describe("a fill's line", () => {
   });
 
   it("adds the exchange rate a fill in a market quoted in another currency converted at, exactly as the fill gives it", () => {
-    const yen = { ...fill, qty: "10", price: "38500.5", index: "38500", fx_index: "0.006693412" };
-    expect(describeEvent(yen, () => "JP225")).toBe("Bought 10 JP225 at 38,500.5 (spread 0.1 bps, converted to USD at an exchange rate of 0.006693412)");
+    const yen = { ...fill, qty: "10", price: "38500.5", index: "38500", fx_index: "150.123456789" };
+    expect(describeEvent(yen, () => "JP225")).toBe("Bought 10 JP225 at 38,500.5 (spread 0.1 bps, converted to USD at an exchange rate of 150.123456789)");
   });
 
   it("gives no exchange rate for a fill in a market quoted in USD", () => {
