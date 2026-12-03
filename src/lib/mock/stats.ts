@@ -230,6 +230,8 @@ export function mockStats(state: MockState): StatsReads {
     operator: async (params) => operatorRoute(state, params),
     operators: async () => operatorList(state),
     distributionEpochs: async (params) => distributionEpochsPage(state, params),
+    // No vote approves an award in the demo, so it holds none, under the launch cap.
+    awards: async () => ({ cap: { excess_bps: 500, max: "50000000000" }, queue: [], paid: [], paid_total: "0" }),
     contracts: mockContracts(),
   };
 }

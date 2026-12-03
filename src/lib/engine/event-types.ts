@@ -1,5 +1,6 @@
 /** The events the console reads from the log, tagged by `type` as the engine's `Event` is (`engine_core::event`). */
 
+import type { AwardSeverity } from "./award-types";
 import type { LevelEvent } from "./level-types";
 import type { NoteTermsWire } from "./notes-types";
 import type { Address, EligibilityClass, Fill, MarketId, OrderId, Reject } from "./types";
@@ -30,6 +31,10 @@ export type EngineEvent =
   | { type: "distribution_allocated"; account: Address; epoch: number; amount: string }
   /** From the engine's V47, the operator's share of a closed distribution epoch, in USDC base units, to the candidate seated under the key in effect. */
   | { type: "operator_share_allocated"; account: Address; epoch: number; amount: string }
+  /** From V89, a bug bounty award a passed vote approved for `account`, queued under `award`; the amount is in USDC base units. */
+  | { type: "award_approved"; award: number; proposal: number; account: Address; severity: AwardSeverity; advisory: string; amount: string }
+  /** From V89, what the close of `epoch` paid award `award`, added to `account`'s cumulative distribution; `owed` is what is left of it, in USDC base units. */
+  | { type: "award_paid"; award: number; account: Address; epoch: number; amount: string; owed: string }
   | { type: "financing"; account: Address; market: MarketId; amount: string }
   | { type: "bad_debt"; account: Address; amount: string }
   /** Signed USD realised by closing the fraction a split rounded off a position; counts toward emission weight like a fill's result. */

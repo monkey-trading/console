@@ -1,6 +1,6 @@
 "use client";
 
-/** The Staking section's Epochs tab: the distribution's state and every closed epoch, with the distributions' history charts on the Dashboard. */
+/** The Staking section's Epochs tab: the distribution's state, every closed epoch and the bug bounty awards paid ahead of the stakers, with the distributions' history charts on the Dashboard. */
 
 import { readBlock } from "@/lib/engine/attestation";
 
@@ -8,6 +8,7 @@ import { DashboardLink } from "../DashboardLink";
 import { DistributionPanel } from "../monkey/DistributionPanel";
 import { useConsoleSelect } from "../monkey/use-monkey";
 import { useStaking } from "../StakingSection";
+import { AwardsCard } from "./AwardsCard";
 import { EpochHistory } from "./EpochHistory";
 import { useOperatorLabel } from "./use-operator-label";
 
@@ -23,6 +24,7 @@ export function StakingEpochs() {
         <DistributionPanel />
         <EpochHistory epochs={epochs} labelOf={labelOf} />
       </div>
+      <AwardsCard labelOf={labelOf} />
       <DashboardLink href="/dashboard#staking">View the history of distributions on the Dashboard</DashboardLink>
     </div>
   );
