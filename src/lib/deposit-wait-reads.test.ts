@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AccessReject } from "./engine/access-types";
 import type { HistoryEvent, HistoryPage } from "./engine/types";
-import { readWaiting, waitingSummary, type WaitingReads } from "./deposit-wait-reads";
+import { FIRST_READ, STALE_STATUS, readWaiting, waitingAnnouncement, type WaitingReads } from "./deposit-wait-reads";
 
 const ACCOUNT = "0x00000000000000000000000000000000000000a1";
 
@@ -40,19 +40,33 @@ describe("readWaiting", () => {
   it("finds a held deposit behind more than a page of newer screening events, reading the history's pages", async () => {
     const newer = Array.from({ length: 150 }, (_, i) => screened("deposit_pending", `0xp:${i}`, "source_unavailable", 1_000 - i));
     const fake = reads([...newer, screened("deposit_held", "0xh:0", "payer_sanctioned", 10)], {}, 100);
-    const read = await readWaiting(fake, ACCOUNT);
+    const read = await readWaiting(fake, ACCOUNT, FIRST_READ);
     expect(read.deposits.find((deposit) => deposit.chainRef === "0xh:0")).toEqual({ chainRef: "0xh:0", amount: "250", held: true, reason: "payer_sanctioned" });
     expect(fake.asked).toEqual(["deposit_pending:", "deposit_held:", "deposit_pending:100"]);
   });
 
+  it("goes on scanning older events a stretch a read, and keeps a deposit an earlier read found further back", async () => {
+    // Eleven hundred newer waits whose deposits were all credited, and one still waiting behind them: past what one read scans.
+    const newer = Array.from({ length: 1_100 }, (_, i) => screened("deposit_pending", `0xp:${i}`, "source_unavailable", 10_000 - i));
+    const gone = Object.fromEntries(newer.map((event) => [event.type === "deposit_pending" ? event.chain_ref : "", "gone" as const]));
+    const fake = reads([...newer, screened("deposit_pending", "0xold:0", "payer_unknown", 5)], { pending: gone });
+    const first = await readWaiting(fake, ACCOUNT, FIRST_READ);
+    expect([first.deposits, first.carry.resume]).toEqual([[], { deposit_pending: "1000" }]);
+    const second = await readWaiting(fake, ACCOUNT, first.carry);
+    expect(second.deposits).toEqual([{ chainRef: "0xold:0", amount: "250", held: false, reason: "payer_unknown" }]);
+    // The next read finds it in its newest stretch no more, but keeps it while its route still holds it.
+    const third = await readWaiting(fake, ACCOUNT, { ...second.carry, resume: {} });
+    expect(third.deposits).toEqual(second.deposits);
+  });
+
   it("drops a deposit its route no longer holds, as one credited since", async () => {
-    const read = await readWaiting(reads([screened("deposit_pending", "0xa:1", "payer_unknown", 5)], { pending: { "0xa:1": "gone" } }), ACCOUNT);
-    expect(read).toEqual({ deposits: [], unconfirmed: false });
+    const read = await readWaiting(reads([screened("deposit_pending", "0xa:1", "payer_unknown", 5)], { pending: { "0xa:1": "gone" } }), ACCOUNT, FIRST_READ);
+    expect(read).toMatchObject({ deposits: [], unconfirmed: false });
   });
 
   it("takes a waiting deposit's reason from its newest event, and a held one over an older wait", async () => {
     const events = [screened("deposit_held", "0xb:0", "payer_sanctioned", 9), screened("deposit_pending", "0xa:1", "account_unknown", 8), screened("deposit_pending", "0xa:1", "eligibility_required", 4), screened("deposit_pending", "0xb:0", "payer_unknown", 3)];
-    expect((await readWaiting(reads(events), ACCOUNT)).deposits).toEqual([
+    expect((await readWaiting(reads(events), ACCOUNT, FIRST_READ)).deposits).toEqual([
       { chainRef: "0xb:0", amount: "250", held: true, reason: "payer_sanctioned" },
       { chainRef: "0xa:1", amount: "250", held: false, reason: "account_unknown" },
     ]);
@@ -60,22 +74,32 @@ describe("readWaiting", () => {
 
   it("keeps what the newest event says of a deposit whose route fails, and says the status is unconfirmed", async () => {
     const events = [screened("deposit_held", "0xb:0", "payer_missing", 9), screened("deposit_pending", "0xb:0", "payer_unknown", 3)];
-    expect(await readWaiting(reads(events, { held: { "0xb:0": "fail" } }), ACCOUNT)).toEqual({ deposits: [{ chainRef: "0xb:0", amount: "250", held: true, reason: "payer_missing" }], unconfirmed: true });
+    expect(await readWaiting(reads(events, { held: { "0xb:0": "fail" } }), ACCOUNT, FIRST_READ)).toMatchObject({ deposits: [{ chainRef: "0xb:0", amount: "250", held: true, reason: "payer_missing" }], unconfirmed: true });
   });
 
   it("rejects when the history cannot be read, so the page keeps what it showed", async () => {
     const failing: WaitingReads = { ...reads([]), history: () => Promise.reject(new Error("busy")) };
-    await expect(readWaiting(failing, ACCOUNT)).rejects.toThrow("busy");
+    await expect(readWaiting(failing, ACCOUNT, FIRST_READ)).rejects.toThrow("busy");
   });
 });
 
-describe("waitingSummary", () => {
-  const deposit = { chainRef: "0xa:1", amount: "250", reason: "payer_unknown" as const };
+describe("waitingAnnouncement", () => {
+  const waiting = { chainRef: "0xa:1", amount: "250", held: false, reason: "payer_unknown" as const };
+  const state = (deposits: typeof waiting[] | { chainRef: string; amount: string; held: boolean; reason: AccessReject }[], unconfirmed = false) => ({ deposits, unconfirmed });
 
-  it("says nothing while none waits, and counts the waiting and the held", () => {
-    expect(waitingSummary([])).toBe("");
-    expect(waitingSummary([{ ...deposit, held: false }])).toBe("One deposit is waiting for the eligibility check.");
-    expect(waitingSummary([{ ...deposit, held: true }])).toBe("One deposit is held.");
-    expect(waitingSummary([{ ...deposit, held: false }, { ...deposit, held: false }, { ...deposit, held: true }])).toBe("2 deposits are waiting for the eligibility check, and one deposit is held.");
+  it("says nothing for a first read that finds none, or a read that changes nothing", () => {
+    expect(waitingAnnouncement(null, state([]))).toBeNull();
+    expect(waitingAnnouncement(state([waiting]), state([waiting]))).toBeNull();
+  });
+
+  it("announces each deposit's state when one appears, its reason changes or its status can no longer be confirmed", () => {
+    const why = "This deposit is waiting because the eligibility check has not yet been able to confirm the address that paid it.";
+    expect(waitingAnnouncement(null, state([waiting]))).toBe(why);
+    expect(waitingAnnouncement(state([waiting]), state([{ ...waiting, reason: "account_unknown" }]))).toBe("This deposit is waiting because the eligibility check has not yet been able to confirm your account.");
+    expect(waitingAnnouncement(state([waiting]), state([waiting], true))).toBe(`${why} ${STALE_STATUS}`);
+  });
+
+  it("announces that none waits once the last has gone", () => {
+    expect(waitingAnnouncement(state([waiting]), state([]))).toBe("None of your deposits is waiting for the eligibility check any more.");
   });
 });
