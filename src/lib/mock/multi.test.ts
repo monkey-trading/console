@@ -53,11 +53,16 @@ describe("placing a multi-leg order", () => {
   it("checks margin once, on the whole order, and refuses it as a whole without naming a leg", async () => {
     const node = await funded(100);
     const legs = [await leg(node, 1, "buy", "0.1"), await leg(node, 2, "sell", "1")];
+    const { state } = node.client;
+    const account = state.account(ME);
+    // Both legs fill before the margin is judged, so a refusal there must undo all of it: cash, positions, levels, volume, emissions, the house and the order ids.
+    const before = { balance: account.balance, houseCash: state.houseCash, nextOrderId: state.nextOrderId, positions: [...account.positions], levels: [...account.levels], trails: [...account.trailBest], days: [...account.volume.days], emission: [...state.emission.results] };
     const { events } = await send(node, legs);
     const refusal = events[0];
     expect(types(events)).toEqual(["multi_order_rejected"]);
     expect(refusal?.type === "multi_order_rejected" ? [refusal.leg, refusal.reason.kind] : null).toEqual([null, "insufficient_margin"]);
     expect(held(node, 1)).toBe(0n);
+    expect({ balance: account.balance, houseCash: state.houseCash, nextOrderId: state.nextOrderId, positions: [...account.positions], levels: [...account.levels], trails: [...account.trailBest], days: [...account.volume.days], emission: [...state.emission.results] }).toEqual(before);
   });
 
   it("refuses a market named twice and fewer than two legs, spending the nonce", async () => {
@@ -150,5 +155,38 @@ describe("whether a reducing basket raises the requirement", () => {
     expect(raisesMargin({ after: 1_050n, before: 1_000n, reserveAfter: 40n, reserveBefore: 60n })).toBe(true);
     expect(raisesMargin({ after: 1_001n, before: 1_000n, reserveAfter: 0n, reserveBefore: 0n })).toBe(true);
     expect(raisesMargin({ after: 1_000n, before: 1_000n, reserveAfter: 0n, reserveBefore: 0n })).toBe(false);
+  });
+});
+
+describe("legs that see the legs before them", () => {
+  it("fills a basket whose first leg frees what the second needs, as the engine runs the legs in order", async () => {
+    const node = await funded(50_000);
+    await send(node, [await leg(node, 1, "buy", "0.1"), await leg(node, 2, "sell", "1")]);
+    const { state } = node.client;
+    const runtime = state.markets.get(2);
+    if (runtime === undefined) throw new Error("ETH-USD is listed");
+    // ETH-USD takes a trade only once the BTC-USD position is closed: a stand-in for a shared cap that closing it frees.
+    const open = Object.getOwnPropertyDescriptor(runtime, "open");
+    Object.defineProperty(runtime, "open", { configurable: true, get: () => !state.account(ME).positions.has(1), set: () => undefined });
+    const { events } = await send(node, [await leg(node, 1, "sell", "0.1"), await leg(node, 2, "buy", "0.5")]);
+    if (open !== undefined) Object.defineProperty(runtime, "open", open);
+    expect(types(events)).toEqual(["multi_order_accepted", "fill", "fill"]);
+    expect(held(node, 1)).toBe(0n);
+    expect(held(node, 2)).toBeLessThan(0n);
+  });
+
+  it("refuses the same basket in the other order, naming the second leg, and leaves the BTC-USD position as it was", async () => {
+    const node = await funded(50_000);
+    await send(node, [await leg(node, 1, "buy", "0.1"), await leg(node, 2, "sell", "1")]);
+    const { state } = node.client;
+    const runtime = state.markets.get(2);
+    if (runtime === undefined) throw new Error("ETH-USD is listed");
+    const open = Object.getOwnPropertyDescriptor(runtime, "open");
+    Object.defineProperty(runtime, "open", { configurable: true, get: () => !state.account(ME).positions.has(1), set: () => undefined });
+    const before = held(node, 1);
+    const { events } = await send(node, [await leg(node, 2, "buy", "0.5"), await leg(node, 1, "sell", "0.1")]);
+    if (open !== undefined) Object.defineProperty(runtime, "open", open);
+    expect(events[0]?.type === "multi_order_rejected" ? [events[0].leg, events[0].reason.kind] : null).toEqual([0, "market_closed"]);
+    expect(held(node, 1)).toBe(before);
   });
 });
