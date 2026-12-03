@@ -14,6 +14,10 @@ export type EngineEvent =
   | { type: "deposit_pending" | "deposit_held"; chain_ref: string; account: Address | null; payer: Address | null; amount: string; reason: string }
   | { type: "order_accepted"; account: Address; client_id: number; order_id: OrderId }
   | { type: "order_rejected"; account: Address; client_id: number; reason: Reject }
+  /** From V101, a multi-leg order whose legs all filled: `group` is the command's seq and `legs` pairs each leg's index in the request with the order id of its fill. */
+  | { type: "multi_order_accepted"; account: Address; group: number; legs: [number, OrderId][] }
+  /** From V101, a multi-leg order that filled nothing: `leg` is the index of the leg whose refusal it is, or null for the order as a whole. */
+  | { type: "multi_order_rejected"; account: Address; leg: number | null; reason: Reject }
   | { type: "order_cancelled"; account: Address; order_id: OrderId; /** `linked` is the other leg of a pair (from V99): a fill, a cancel or a cancellation of its partner took it off the book; `split` is a share split that cancelled it. */
   reason: "client" | "unfillable" | "split" | "linked" }
   | ({ type: "fill" } & Fill)

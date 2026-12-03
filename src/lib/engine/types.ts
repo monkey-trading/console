@@ -247,7 +247,7 @@ export type EngineCommand =
   | { type: "tick" }
   | ({ type: "admin"; action?: string } & UpsertMarket)
   | { type: "signed_admin"; command?: { action?: string } & UpsertMarket }
-  | { type: "place_order" | "access_place_oco" | "access_open_sub_account" | "access_transfer_funds" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" };
+  | { type: "place_order" | "access_place_oco" | "access_place_multi" | "access_open_sub_account" | "access_transfer_funds" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" };
 
 /** The `set_params` fields of an `AdminCommand::SetParams` as the log serializes them, flat beside `action`. */
 export interface SetParams {

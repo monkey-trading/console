@@ -36,6 +36,8 @@ export interface FillRequest {
   namedStop?: { guaranteed: Fixed | null };
   /** A guaranteed stop's premium, charged beside the fill and before a flat account's loss beyond its balance is written off (V97). */
   premium?: Fixed;
+  /** A leg of a multi-leg order (V101): the account's margin is checked once on what every leg leaves it, not leg by leg, so this fill's own margin check is skipped. */
+  marginDeferred?: boolean;
   /** A guaranteed stop's fill: the level the position closes at exactly, with no spread, whatever the closing price (V97). */
   atLevel?: Fixed;
 }
@@ -84,7 +86,7 @@ export function closeFeeBps(state: MockState, account: AccountState, holding: Ho
  * as the engine rounds them from V5 (`Position::apply`): an averaged entry against the holder, up for a
  * long and down for a short, and realised profit and loss down.
  */
-function applyToHolding(held: Holding, delta: Fixed, price: Fixed): Fixed {
+export function applyToHolding(held: Holding, delta: Fixed, price: Fixed): Fixed {
   if (held.qty === 0n || (held.qty > 0n) === (delta > 0n)) {
     const next = held.qty + delta;
     held.entry += roundDiv((price - held.entry) * absFixed(delta), absFixed(next), next > 0n ? "up" : "down");
@@ -244,6 +246,7 @@ function riskRefusal(state: MockState, plan: FillPlan): Reject | null {
   const reserveAfterFill = reserveAfter(state, account, req.market, heldAfter, kept, req.namedStop);
   const initial = (book: Book, shutCredited: boolean) => requirementOf(state, book, { kind: "initial", floorBps, shutCredited }).requirement + (book === after ? reserveAfterFill : reserveBefore);
   if (!priced.increases) {
+    if (req.marginDeferred === true) return null;
     if (req.closeChecked !== true || initial(after, true) <= initial(account, true)) return null;
     const required = initial(after, false);
     return equity < required ? { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) } : null;
@@ -252,7 +255,7 @@ function riskRefusal(state: MockState, plan: FillPlan): Reject | null {
   const capped = guaranteedCapAfter(state, account, req.market, heldAfter, kept, req.namedStop, houseNav(state));
   if (capped !== null) return capped;
   const required = initial(after, false);
-  if (equity < required) return { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) };
+  if (req.marginDeferred !== true && equity < required) return { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) };
   const spec = state.markets.get(req.market)?.listed.spec;
   const net = houseNetNotional(state, req.market);
   const netAfter = net - mulFixed(delta, plan.mid);

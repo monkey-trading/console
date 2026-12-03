@@ -26,7 +26,7 @@ const keyDied = (error: unknown): boolean =>
 
 /** The nonce the node named when it refused the whole request in the log for losing its nonce, or null. */
 function nonceLostInLog(result: ActionResult): number | null {
-  for (const event of result.events) if (event.type === "order_rejected" && event.reason.kind === "invalid_nonce") return event.reason.expected;
+  for (const event of result.events) if ((event.type === "order_rejected" || event.type === "multi_order_rejected") && event.reason.kind === "invalid_nonce") return event.reason.expected;
   return null;
 }
 

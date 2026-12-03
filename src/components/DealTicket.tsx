@@ -13,6 +13,7 @@ import { ORDER_LABELS, ORDER_TYPES, type OrderType } from "@/lib/prefs";
 import { formatMark } from "@/lib/price-format";
 import { describeSchedule } from "@/lib/schedule";
 import { setupGate } from "@/lib/setup-steps";
+import { offeredBasket } from "@/lib/basket";
 import { checkPair, offeredPairs, pairOrders, PAIRS_PROTOCOL } from "@/lib/pair";
 import { pairTriggerNote, placeVerdict, singleOrderPreview } from "@/lib/pair-ticket";
 import { placeOrder } from "@/lib/store/actions";
@@ -175,7 +176,7 @@ export function DealTicket() {
     <>
       <form ref={form} className="p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); if (setup === "needed") openSetup(store); else if (canPlace) submit(); }}>
         <h2 className="text-label tracking-caps text-fg-3 uppercase">Deal ticket · {market.symbol}</h2>
-        {offeredPairs(state.protocolVersion) ? <PairChoice pair={pairing} onChange={pairDraft.setOn} /> : awaitingVersion && (
+        {offeredPairs(state.protocolVersion) ? <PairChoice pair={pairing} onChange={pairDraft.setOn} basket={offeredBasket(state.protocolVersion)} /> : awaitingVersion && (
           // The version arrives after the ticket first paints; its row is held, unseen and inert, so the controls below stay where they are when it lands.
           <div aria-hidden="true" inert className="invisible"><PairChoice pair={false} onChange={() => undefined} /></div>
         )}
