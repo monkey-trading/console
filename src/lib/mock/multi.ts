@@ -41,6 +41,12 @@ function bookAfterAll(state: MockState, address: string, plans: readonly FillPla
   return { balance, positions };
 }
 
+/**
+ * Whether a reducing basket raises the initial requirement, which is when it is checked: the requirement of the positions plus the premiums
+ * held back for guaranteed stops, on both sides of the comparison, so a premium the basket releases offsets margin it adds.
+ */
+export const raisesMargin = ({ after, before, reserveAfter, reserveBefore }: { after: Fixed; before: Fixed; reserveAfter: Fixed; reserveBefore: Fixed }): boolean => after + reserveAfter > before + reserveBefore;
+
 /** Prices every leg and checks the order as a whole, changing nothing. */
 function plan(state: MockState, address: string, legs: readonly Draft[], reduceOnly: boolean, maxBps?: number): Planned {
   const shape = legs.length < MIN_MULTI_LEGS || legs.length > MAX_MULTI_LEGS ? "a multi-leg order has two to ten legs" : new Set(legs.map((l) => l.market)).size < legs.length ? "a market is named twice" : null;
@@ -71,7 +77,8 @@ function plan(state: MockState, address: string, legs: readonly Draft[], reduceO
   const adds = plans.some((p) => p.priced.increases);
   const required = initial(book);
   // A pair that only reduces is checked only when it raises the requirement, judged with every group's credit kept.
-  const raises = adds || requirementOf(state, book, { kind: "initial", floorBps, shutCredited: true }).requirement > requirementOf(state, account, { kind: "initial", floorBps, shutCredited: true }).requirement;
+  const credited = (b: Book | typeof account) => requirementOf(state, b, { kind: "initial", floorBps, shutCredited: true }).requirement;
+  const raises = adds || raisesMargin({ after: credited(book), before: credited(account), reserveAfter: reserve, reserveBefore });
   if (raises && equity < required) return { plans, refused: reject(null, { kind: "insufficient_margin", equity: fixedToWire(equity), required: fixedToWire(required) }) };
   return { plans, book, reserve };
 }
