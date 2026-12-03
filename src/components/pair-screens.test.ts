@@ -38,6 +38,17 @@ describe("the ticket's choice between one order and a pair", () => {
     for (const version of [98, null]) expect(render(createElement(DealTicket), { protocolVersion: version })).not.toContain("One cancels the other");
   });
 
+  it("holds the choice's row, unseen and inert, while the protocol version is still to be read, so the controls below do not move when it lands", () => {
+    const html = render(createElement(DealTicket), { protocolVersion: null, houseStateStatus: "pending" });
+    expect(html).toMatch(/<div aria-hidden="true" inert="" class="invisible">.*?Single order.*?One cancels the other.*?<\/div>/);
+    // Read and stating no version, or unavailable, the row is not held: nothing will fill it.
+    for (const houseStateStatus of ["read", "unavailable", "failed"] as const) expect(render(createElement(DealTicket), { protocolVersion: null, houseStateStatus })).not.toContain("One cancels the other");
+    // Once the version is read the real row stands in its place, and no hidden copy remains.
+    const shown = render(createElement(DealTicket), { protocolVersion: 99, houseStateStatus: "read" });
+    expect(shown).not.toContain('class="invisible"><fieldset');
+    expect(shown.match(/One cancels the other/g)).toHaveLength(1);
+  });
+
   it("shows the pair as chosen when it is", () => {
     expect(render(createElement(PairChoice, { pair: true, onChange: () => undefined }))).toMatch(/aria-pressed="false"[^>]*>Single order<\/button><button type="button" aria-pressed="true"[^>]*>One cancels the other/);
   });

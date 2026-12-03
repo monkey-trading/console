@@ -166,7 +166,10 @@ export function DealTicket() {
     <>
       <form ref={form} className="p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); if (setup === "needed") openSetup(store); else if (canPlace) submit(); }}>
         <h2 className="text-label tracking-caps text-fg-3 uppercase">Deal ticket · {market.symbol}</h2>
-        {offeredPairs(state.protocolVersion) && <PairChoice pair={pairing} onChange={pairDraft.setOn} />}
+        {offeredPairs(state.protocolVersion) ? <PairChoice pair={pairing} onChange={pairDraft.setOn} /> : state.protocolVersion === null && state.houseStateStatus === "pending" && (
+          // The version arrives after the ticket first paints; its row is held, unseen and inert, so the controls below stay where they are when it lands.
+          <div aria-hidden="true" inert className="invisible"><PairChoice pair={false} onChange={() => undefined} /></div>
+        )}
         {pairing ? (
           <PairShapes shape={pairDraft.draft.shape} onShape={pairDraft.chooseShape} held={held} symbol={market.symbol} />
         ) : (
