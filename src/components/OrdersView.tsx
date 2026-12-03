@@ -45,6 +45,8 @@ export function OrdersView() {
       symbol: String(market?.symbol ?? o.market),
       buy: o.side === "buy",
       type: o.kind.kind,
+      // From V99, the other leg of the pair this order rests with: cancelling either cancels both.
+      linked: o.link ?? null,
       size: formatFixedPlaces(fixedFromWire(o.qty), 6),
       trigger: o.kind.kind === "market" ? "—" : formatFixedPlaces(fixedFromWire(o.kind.price), market?.places ?? 2),
       // From V79, the levels the order attaches to its position when it fills.
@@ -90,7 +92,8 @@ export function OrdersView() {
               {r.takeProfit !== null && <div><dt className="text-label text-fg-3">Take profit</dt><dd>{r.takeProfit}</dd></div>}
               {r.stopLoss !== null && <div><dt className="text-label text-fg-3">Stop loss</dt><dd>{r.stopLoss}</dd></div>}
             </dl>
-            <button type="button" disabled={busy || readOnly.readOnly} className={`${BUTTON} mt-3 w-full`} aria-label={`Cancel order ${r.id}`} aria-describedby={readOnly.describedBy} onClick={r.cancel}>Cancel</button>
+            {r.linked !== null && <p className="mt-2 text-label text-fg-3">Linked with order {r.linked}</p>}
+            <button type="button" disabled={busy || readOnly.readOnly} className={`${BUTTON} mt-3 w-full`} aria-label={cancelName(r.id, r.linked)} aria-describedby={readOnly.describedBy} onClick={r.cancel}>{r.linked === null ? "Cancel" : "Cancel both"}</button>
           </li>
         ))}
       </ul>
@@ -103,13 +106,13 @@ export function OrdersView() {
                 <td className="px-4 py-4 text-fg-3">{r.id}</td>
                 <td className="px-4 py-4 text-fg">{r.symbol}</td>
                 <td className={`px-4 py-4 ${r.buy ? "text-glow" : "text-ember"}`}>{r.buy ? "Buy" : "Sell"}</td>
-                <td className="px-4 py-4 capitalize">{r.type}</td>
+                <td className="px-4 py-4 capitalize">{r.type}{r.linked !== null && <span className="block text-label normal-case text-fg-3">Linked with order {r.linked}</span>}</td>
                 <td className="px-4 py-4">{r.size}</td>
                 <td className="px-4 py-4">{r.trigger}</td>
                 <td className="px-4 py-4">{r.takeProfit ?? "—"}</td>
                 <td className="px-4 py-4">{r.stopLoss ?? "—"}</td>
                 <td className="px-4 py-4 text-right">
-                  <button type="button" disabled={busy || readOnly.readOnly} className={BUTTON} aria-label={`Cancel order ${r.id}`} aria-describedby={readOnly.describedBy} onClick={r.cancel}>Cancel</button>
+                  <button type="button" disabled={busy || readOnly.readOnly} className={BUTTON} aria-label={cancelName(r.id, r.linked)} aria-describedby={readOnly.describedBy} onClick={r.cancel}>{r.linked === null ? "Cancel" : "Cancel both"}</button>
                 </td>
               </tr>
             ))}
@@ -119,6 +122,9 @@ export function OrdersView() {
     </>
   );
 }
+
+/** The name of an order's Cancel button: a leg of a pair cancels its partner too. */
+const cancelName = (id: number, linked: number | null) => (linked === null ? `Cancel order ${id}` : `Cancel both: orders ${id} and ${linked}, which are linked`);
 
 /** The take profit and stop loss a working order attaches when it fills, each null while it names none. */
 function levelsOf(order: RestingOrder, places: number): { takeProfit: string | null; stopLoss: string | null } {

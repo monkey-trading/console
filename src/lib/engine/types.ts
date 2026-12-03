@@ -110,6 +110,8 @@ export interface RestingOrder {
   stop_loss?: string;
   /** From V96, the trailing stop an entry order's fill attaches, in bps, in place of a stop loss. */
   trail_bps?: number;
+  /** From V99, the order id of the other leg of the pair this order rests with. */
+  link?: OrderId;
 }
 
 /** The account's signature, nonce, and expiry. */
@@ -212,6 +214,8 @@ export type Reject =
   | { kind: "too_many_session_keys"; max: number }
   /** A cancel-all or close-all sequenced before the node's protocol reached V44; it used no nonce. */
   | { kind: "batch_unsupported" }
+  /** A pair of linked orders sequenced before the node's protocol reached V99; it used no nonce. */
+  | { kind: "oco_unsupported" }
   | LevelReject
   | NotesReject;
 
@@ -241,7 +245,7 @@ export type EngineCommand =
   | { type: "tick" }
   | ({ type: "admin"; action?: string } & UpsertMarket)
   | { type: "signed_admin"; command?: { action?: string } & UpsertMarket }
-  | { type: "place_order" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" };
+  | { type: "place_order" | "access_place_oco" | "cancel_order" | "cancel_all" | "close_all" | "withdraw" | "deposit" | "attest_eligibility" | "register_session_key" | "revoke_session_key" | "access_set_position_levels" | "access_subscribe_notes" | "access_redeem_notes" };
 
 /** The `set_params` fields of an `AdminCommand::SetParams` as the log serializes them, flat beside `action`. */
 export interface SetParams {
@@ -289,5 +293,6 @@ export interface HistoryPage {
   retained_from_ms: number | null; // when the served history begins, in ms: older events are not served; null while none is held
 }
 export type { CancelAllRequest, CloseAllRequest, CloseEntry } from "./batch-types";
+export type { OcoLeg, OcoRequest } from "./pair-types";
 export type { PayoutEntry, PayoutsPage, QueuedWithdrawal, SignedWithdrawal, WithdrawalAuthorization, WithdrawalPage } from "./withdrawal-types";
 export type { MarketQuote, QuoteStep } from "./quote-types";

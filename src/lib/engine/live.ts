@@ -21,7 +21,7 @@ import { LiveStream, type QuoteRequest, type Scheduler, type Socket } from "./li
 import { VaultReads, VerifierLoader } from "./live-verifier";
 import { SignedTransport } from "./transport";
 import { NodeTrust } from "./trust";
-import type { AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OrderRequest, PayoutsPage, PositionLevelsRequest, PriceRules, SessionKeyRequest, SessionKeyRevocationRequest, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketId, MarketView } from "./types";
+import type { AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OcoRequest, OrderRequest, PayoutsPage, PositionLevelsRequest, PriceRules, SessionKeyRequest, SessionKeyRevocationRequest, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketId, MarketView } from "./types";
 import type { MarkPage, MarkResolution } from "./mark-types";
 import type { Verifier } from "./verifier";
 import { newChallenge } from "./wire";
@@ -207,6 +207,8 @@ export class LiveEngineClient implements EngineClient {
   attestEligibility(request: EligibilityRequest): Promise<ActionResult> { return this.action("POST", "/v1/eligibility", request); }
 
   placeOrder(request: OrderRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders", request); }
+
+  placeOco(request: OcoRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders/oco", request); }
 
   cancelOrder(request: CancelRequest): Promise<ActionResult> { return this.action("POST", "/v1/orders/cancel", request); }
 
