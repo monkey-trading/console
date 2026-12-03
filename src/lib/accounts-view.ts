@@ -1,7 +1,7 @@
 /** What the Accounts page shows of the wallet's accounts, and what it checks before a transfer is signed. */
 
 import { freeCash, withdrawableOf } from "./account-figures";
-import { formatFixedPlaces, type Fixed } from "./fixed";
+import { fixedToWire, formatFixedPlaces, type Fixed } from "./fixed";
 import type { AccountModel } from "./models";
 import { MAIN_NAME, MAX_SUB_ACCOUNTS, subAccountName, type OwnedAccount } from "./sub-accounts";
 
@@ -38,6 +38,9 @@ export function nearCloseout(account: AccountModel | null): boolean {
 
 /** The least a transfer moves, as the engine holds it: 1 USDC. */
 export const MIN_TRANSFER: Fixed = 1_000_000_000n;
+
+/** What the Max button puts in the amount: every place of the cash that may leave. */
+export const maxAmount = (available: Fixed): string => fixedToWire(available);
 
 /** The figures an account's card shows, as label and value; an account the node holds nothing for shows zeros. */
 export function cardFigures(account: AccountModel | null): [string, string][] {

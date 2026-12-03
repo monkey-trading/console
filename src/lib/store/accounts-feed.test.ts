@@ -58,3 +58,15 @@ describe("keeping the page current", () => {
     expect(read[owner.toLowerCase()]?.balance).toBe(fixedFromInt(78_500));
   });
 });
+
+describe("opening waits for the list", () => {
+  it("keeps the opening pending until the wallet's read lists the opened index, and gives up after a few tries", async () => {
+    const { store, node } = await rig(0);
+    const real = node.client.account.bind(node.client);
+    let held = true;
+    node.client.account = async (address) => { const view = await real(address); return held ? { ...view, sub_accounts: undefined } : view; };
+    setTimeout(() => { held = false; }, 700);
+    expect(await openSubAccount(store)).toBe(true);
+    expect(store.getSnapshot().subAccounts.owned).toHaveLength(1);
+  });
+});

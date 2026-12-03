@@ -54,10 +54,12 @@ export function AccountsPage() {
               <h3 className="text-label tracking-caps text-fg-3 uppercase">Your standing</h3>
               <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-caption">
                 <div><dt className="text-fg-3">Volume tier</dt><dd className="mt-0.5 text-data text-fg">{standing === null ? DASH : `Tier ${standing.tier}`}</dd></div>
+                <div><dt className="text-fg-3">Toxicity score</dt><dd className="mt-0.5 text-data text-fg">{toxicity?.score === undefined ? DASH : toxicity.score}</dd></div>
                 <div><dt className="text-fg-3">Extra spread</dt><dd className="mt-0.5 text-data text-fg">{toxicity === undefined ? DASH : toxicity.tier > 0 ? `+${toxicity.addOnBps} ${toxicity.addOnBps === 1 ? "bp" : "bps"} on every trade` : "None"}</dd></div>
               </dl>
               <p className="mt-2 text-label leading-relaxed text-fg-3">{STANDING_NOTE}</p>
             </section>
+            {feed.status === "waiting" && feed.data === null && <p role="status" className="text-label leading-relaxed text-fg-3">Your accounts are not available at the moment. The app will try again automatically.</p>}
             {(feed.status === "failed" || feed.stale) && <p role="alert" className="text-label leading-relaxed text-ember">{feed.data === null ? "Your accounts could not be loaded." : "Your accounts could not be refreshed, so the figures shown may be out of date."} {feed.error ?? ""} The app will try again automatically.</p>}
             <ul aria-label="Your accounts" className="flex flex-col gap-3">
               {rows.map((row) => <AccountCard key={row.address} row={row} inUse={row.address === inUse} read={read} />)}

@@ -4,10 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { accountRows, type AccountRow } from "@/lib/accounts-view";
+import { accountRows, maxAmount, type AccountRow } from "@/lib/accounts-view";
 import { CLOSEOUT_NOTE, TRANSFER_NOTE, UNFUNDED_NOTE } from "@/lib/accounts-words";
 import { withdrawableOf } from "@/lib/account-figures";
-import { fixedFromInt, fixedToWire } from "@/lib/fixed";
+import { fixedFromInt } from "@/lib/fixed";
 import type { AccountModel } from "@/lib/models";
 import type { ConsoleState } from "@/lib/store/state";
 
@@ -127,7 +127,7 @@ describe("the Accounts page's review fixes", () => {
 
   it("fills Max with every decimal place of the cash that may leave", () => {
     const precise = accountRows(OWNER, OWNED, { [OWNER]: { ...account(1_000), requirements: { initialMargin: 0n, maintenanceMargin: 0n, withdrawable: 1_234_567_891n, maxLeverage: new Map() } }, [SUB]: null });
-    expect(fixedToWire(withdrawableOf(precise[0]?.account as AccountModel))).toBe("1.234567891");
+    expect(maxAmount(withdrawableOf(precise[0]?.account as AccountModel))).toBe("1.234567891");
   });
 
   it("tells the transfer's help in two sentences", () => {

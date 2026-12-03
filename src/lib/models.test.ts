@@ -142,7 +142,7 @@ describe("decodeAccount's tier standing", () => {
   it("reads the requirement, withdrawable cash, each market's leverage, the toxicity tier and the volume", () => {
     const account = decodeAccount({ ...view, ...standing });
     expect(account.requirements).toEqual({ initialMargin: fixedFromInt(2_500), maintenanceMargin: fixedFromInt(500), withdrawable: fixedFromInt(7_500), maxLeverage: new Map([[1, fixedFromInt(20)], [2, fixedFromInt(20)]]) });
-    expect(account.toxicity).toEqual({ tier: 1, addOnBps: 2 });
+    expect(account.toxicity).toEqual({ tier: 1, addOnBps: 2, score: "5.5" });
     expect(account.volume).toMatchObject({ tier: 1, matured: fixedFromInt(1_000_000), maxRestingOrders: 50 });
   });
 

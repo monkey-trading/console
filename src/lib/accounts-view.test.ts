@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { accountRows, cardFigures, MIN_TRANSFER, nearCloseout, nextIndex, transferProblem, type AccountRow } from "./accounts-view";
 import { fixedFromInt } from "./fixed";
+import { decodeAccount } from "./models";
 import type { AccountModel } from "./models";
 import { pagesFor, PAGES } from "./nav";
 
@@ -94,5 +95,13 @@ describe("the navigation", () => {
   it("links Accounts after Funding only where the server takes sub-accounts", () => {
     expect(pagesFor(true).map((p) => p.label)).toEqual(["Trade", "House", "MONKEY", "Staking", "Notes", "Dashboard", "Funding", "Accounts", "Settings"]);
     expect(pagesFor(false)).toBe(PAGES);
+  });
+});
+
+describe("the owner's toxicity score", () => {
+  it("is kept by the account decode, and absent when the node states none", () => {
+    const view = { balance: "0", equity: "0", margin: "0", positions: {}, orders: {}, toxicity_bps: 0 } as never;
+    expect(decodeAccount({ ...(view as object), toxicity: { score: "2.5", fills: "3", tier: 0, add_on_bps: 0 } } as never).toxicity).toEqual({ tier: 0, addOnBps: 0, score: "2.5" });
+    expect(decodeAccount(view).toxicity).toBeUndefined();
   });
 });

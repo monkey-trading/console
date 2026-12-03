@@ -37,8 +37,11 @@ export function AccountCard({ row, inUse, read }: { row: AccountRow; inUse: bool
           </div>
         ))}
       </dl>
-      {read && row.account === null && row.name !== MAIN_NAME && <p className="bg-ink-1 px-4 pb-3 text-label leading-relaxed text-fg-3">{UNFUNDED_NOTE}</p>}
-      {warn && <p role="status" className="bg-ink-1 px-4 pb-3 text-label leading-relaxed text-ember">{CLOSEOUT_NOTE}</p>}
+      {/* Its place is held while the figures load, so the notes arriving moves nothing below. */}
+      <div className="min-h-12 bg-ink-1 px-4 pb-3 sm:min-h-8">
+        {read && row.account === null && row.name !== MAIN_NAME && <p className="text-label leading-relaxed text-fg-3">{UNFUNDED_NOTE}</p>}
+        {warn && <p role="status" className="text-label leading-relaxed text-ember">{CLOSEOUT_NOTE}</p>}
+      </div>
     </li>
   );
 }

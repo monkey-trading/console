@@ -2,12 +2,12 @@
 
 /** Moves cash between two of the wallet's accounts, chosen by name, in one wallet signature. */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { transferProblem, type AccountRow } from "@/lib/accounts-view";
+import { maxAmount, transferProblem, type AccountRow } from "@/lib/accounts-view";
 import { TRANSFER_NOTE } from "@/lib/accounts-words";
 import { withdrawableOf } from "@/lib/account-figures";
-import { fixedToWire, formatFixedPlaces } from "@/lib/fixed";
+import { formatFixedPlaces } from "@/lib/fixed";
 import { parseAmount } from "@/lib/store/actions";
 import { transferCash } from "@/lib/store/sub-account-actions";
 
@@ -30,6 +30,10 @@ export function TransferForm({ rows, read }: { rows: readonly AccountRow[]; read
   const [toPick, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [done, setDone] = useState("");
+  // The whole draft, accounts and amount, as last seen: a transfer's completion clears it only if nothing has been changed since it was sent.
+  const draft = useRef("");
+  const current = `${fromPick}|${toPick}|${amount}`;
+  useEffect(() => { draft.current = current; }, [current]);
   // The main account to begin with, and the first sub-account; a choice that is no longer an account of the wallet falls back to them.
   const source = rows.find((r) => r.address === fromPick) ?? rows[0];
   const target = rows.find((r) => r.address === toPick) ?? rows[1];
@@ -43,14 +47,14 @@ export function TransferForm({ rows, read }: { rows: readonly AccountRow[]; read
   return (
     <section id="transfer" aria-labelledby={`${id}-title`} className="rounded-xl border border-line-2 bg-ink-1 p-4">
       <h3 id={`${id}-title`} className="text-label tracking-caps text-fg-3 uppercase">Transfer</h3>
-      <form onSubmit={(event) => { event.preventDefault(); if (ready && value !== null && source !== undefined && target !== undefined) { const sent = amount; void transferCash(store, source.address, target.address, value).then((moved) => { if (moved) { setAmount((now) => (now === sent ? "" : now)); setDone(`Transferred ${sent} USDC from ${source.name} to ${target.name}.`); } }); } }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (ready && value !== null && source !== undefined && target !== undefined) { const sent = `${fromPick}|${toPick}|${amount}`; setDone(""); void transferCash(store, source.address, target.address, value).then((moved) => { if (moved) { if (draft.current === sent) setAmount(""); setDone(`Transferred ${sent} USDC from ${source.name} to ${target.name}.`); } }); } }}>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Select label="From" value={from} options={options} onChange={setFrom} />
           <Select label="To" value={to} options={options} onChange={setTo} />
         </div>
         <div className="mt-3 flex items-center justify-between text-caption text-fg-2">
           <label htmlFor={id}>Amount (USDC)</label>
-          <button type="button" onClick={() => available !== null && setAmount(fixedToWire(available))} className="inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0">Max {available === null ? "—" : `$${formatFixedPlaces(available, 2)}`}</button>
+          <button type="button" onClick={() => available !== null && setAmount(maxAmount(available))} className="inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0">Max {available === null ? "—" : `$${formatFixedPlaces(available, 2)}`}</button>
         </div>
         <div className="mt-1 flex flex-col gap-2 sm:flex-row">
           <input {...AMOUNT_INPUT} id={id} value={amount} inputMode="decimal" maxLength={24} onChange={(event) => setAmount(event.target.value)} className={INPUT} />

@@ -33,8 +33,12 @@ export async function openSubAccount(store: ConsoleStore): Promise<boolean> {
   if (!out.ok) return false;
   const refused = out.result.events.find((e): e is Extract<EngineEvent, { type: "sub_account_rejected" }> => e.type === "sub_account_rejected");
   if (refused !== undefined) store.notify("accounts", describeOpenReject(refused.reason));
-  // The next index comes from this read, so it is waited for: a second press must not ask for the index just opened.
+  // The next index comes from the wallet's account read, so it is waited for until it lists what opened (a few tries, since a failed read is swallowed by the store): a second press must not ask for the index just opened.
   await store.refresh(true);
+  for (let tries = 0; refused === undefined && tries < 8 && store.getSnapshot().subAccounts.owned.length <= index; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await store.refresh(true);
+  }
   store.houseStats.refresh(accountsKey(store.getSnapshot()));
   return refused === undefined;
 }
