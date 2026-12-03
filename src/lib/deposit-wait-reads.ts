@@ -20,11 +20,16 @@ export interface WaitingReads {
 }
 
 /**
- * What one read carries to the next: the deposits it confirmed, where each kind's scan of older events resumes, and the
- * kinds whose scan has reached their oldest event at least once.
+ * What one read carries to the next: the deposits it shows, the references whose route it asked and those it failed to read,
+ * the deposits still to be checked, the references whose route answered that it holds nothing (with the newest event it was
+ * asked for), where each kind's scan of older events resumes, and the kinds whose scan has reached its oldest event once.
  */
 export interface WaitingCarry {
   known: WaitingDeposit[];
+  asked: string[];
+  failed: string[];
+  queue: WaitingDeposit[];
+  gone: Record<string, string>;
   resume: Partial<Record<ScreeningKind, string>>;
   reached: Partial<Record<ScreeningKind, true>>;
 }
@@ -33,7 +38,7 @@ export interface WaitingCarry {
 export interface WaitingRead {
   deposits: WaitingDeposit[];
   unconfirmed: boolean;
-  /** Whether every kind's events have been read to the oldest the server holds, so no deposit can be missing but by age. */
+  /** Whether every kind's events have been read to the oldest the server holds and each deposit found checked, so none can be missing but by age. */
   complete: boolean;
   carry: WaitingCarry;
   /** From when the server's history of the account begins, or null while it holds the whole of it. */
@@ -43,11 +48,14 @@ export interface WaitingRead {
 type ScreeningKind = "deposit_pending" | "deposit_held";
 
 /** What the first read carries: nothing known and no older scan under way. */
-export const FIRST_READ: WaitingCarry = { known: [], resume: {}, reached: {} };
+export const FIRST_READ: WaitingCarry = { known: [], asked: [], failed: [], queue: [], gone: {}, resume: {}, reached: {} };
 
 /** Events a page of one kind holds, and the most pages read of each kind: a bound far above the deposits an account makes. */
 const PAGE = 100;
 const MAX_PAGES = 5;
+/** The most routes one read asks, and how many at once: well within the server's limit for one client beside the console's other reads. */
+const CHECKS = 20;
+const AT_ONCE = 4;
 
 /**
  * Up to the bound of `kind`'s events in `account`'s history, newest first, from `before` (the newest without it), and where
@@ -79,9 +87,16 @@ function newerCursor(a: string, b: string): boolean {
   return seqA > seqB || (seqA === seqB && indexA > indexB);
 }
 
-/** Newest first: a later command, or a later event in one command, comes first. */
-function newestFirst(a: HistoryEvent, b: HistoryEvent): number {
+/** Newest first by cursor: a later command, or a later event in one command, comes first. */
+function newestFirst(a: { cursor: string }, b: { cursor: string }): number {
   return newerCursor(a.cursor, b.cursor) ? -1 : newerCursor(b.cursor, a.cursor) ? 1 : 0;
+}
+
+/** `deposit` as its route reads now (null once the route holds nothing under it); rejects when the route cannot be read. */
+function check(reads: WaitingReads, deposit: WaitingDeposit): Promise<WaitingDeposit | null> {
+  return deposit.held
+    ? reads.heldDeposit(deposit.chainRef).then((hold) => confirmed(deposit, hold === null ? null : { held: true, reason: hold.reason }))
+    : reads.pendingDeposit(deposit.chainRef).then((waiting) => confirmed(deposit, waiting === null ? null : { held: false }));
 }
 
 /** `kind`'s newest events, and, while an older scan is under way, the next bounded stretch of it, with where it resumes. */
@@ -94,29 +109,41 @@ async function scan(reads: WaitingReads, account: string, kind: ScreeningKind, r
 
 /**
  * The deposits `account`'s screening events last left waiting or held, each confirmed by its route, with those an earlier
- * read found further back still confirmed. A failed history read rejects, so the caller keeps what it last showed.
+ * read found further back still confirmed. A route that held nothing is not asked again until a newer event of its deposit;
+ * a read asks at most `CHECKS` routes, those that failed first, then those shown but not asked last read, then those never
+ * checked, then the rest, each newest first, and leaves the rest to the next read, still shown if shown before, so every
+ * deposit is checked in turn. A failed history read rejects, so the caller keeps what it last showed.
  */
 export async function readWaiting(reads: WaitingReads, account: string, carry: WaitingCarry): Promise<WaitingRead> {
   const [pending, held] = await Promise.all([scan(reads, account, "deposit_pending", carry.resume.deposit_pending), scan(reads, account, "deposit_held", carry.resume.deposit_held)]);
-  // What this read found and what earlier reads kept, merged by reference: the newer event of a deposit wins, newest first.
+  // What this read found and what earlier reads kept, merged by reference: the newer event of a deposit wins.
   const merged = new Map<string, WaitingDeposit>();
-  for (const deposit of [...waitingDeposits([...pending.events, ...held.events].sort(newestFirst)), ...carry.known]) {
+  for (const deposit of [...waitingDeposits([...pending.events, ...held.events].sort(newestFirst)), ...carry.known, ...carry.queue]) {
+    const gone = carry.gone[deposit.chainRef];
+    if (gone !== undefined && !newerCursor(deposit.cursor, gone)) continue;
     const kept = merged.get(deposit.chainRef);
     if (kept === undefined || newerCursor(deposit.cursor, kept.cursor)) merged.set(deposit.chainRef, deposit);
   }
-  const candidates = [...merged.values()].sort((a, b) => (newerCursor(a.cursor, b.cursor) ? -1 : newerCursor(b.cursor, a.cursor) ? 1 : 0));
-  const routes = await Promise.allSettled(
-    candidates.map((deposit) =>
-      deposit.held
-        ? reads.heldDeposit(deposit.chainRef).then((hold) => confirmed(deposit, hold === null ? null : { held: true, reason: hold.reason }))
-        : reads.pendingDeposit(deposit.chainRef).then((waiting) => confirmed(deposit, waiting === null ? null : { held: false })),
-    ),
-  );
-  const deposits = candidates.flatMap((deposit, index) => {
+  const [failedBefore, askedBefore, shownBefore] = [new Set(carry.failed), new Set(carry.asked), new Set(carry.known.map((deposit) => deposit.chainRef))];
+  const rank = ({ chainRef }: WaitingDeposit) => (failedBefore.has(chainRef) ? 0 : !shownBefore.has(chainRef) ? 2 : askedBefore.has(chainRef) ? 3 : 1);
+  const candidates = [...merged.values()].sort((a, b) => rank(a) - rank(b) || newestFirst(a, b));
+  const asked = candidates.slice(0, CHECKS);
+  const routes: PromiseSettledResult<WaitingDeposit | null>[] = [];
+  for (let at = 0; at < asked.length; at += AT_ONCE) routes.push(...(await Promise.allSettled(asked.slice(at, at + AT_ONCE).map((deposit) => check(reads, deposit)))));
+  const gone = { ...carry.gone };
+  const deposits: WaitingDeposit[] = [];
+  const failed: string[] = [];
+  asked.forEach((deposit, index) => {
     const route = routes[index];
-    if (route === undefined || route.status === "rejected") return [deposit];
-    return route.value === null ? [] : [route.value];
+    if (route === undefined || route.status === "rejected") {
+      deposits.push(deposit);
+      failed.push(deposit.chainRef);
+    } else if (route.value === null) gone[deposit.chainRef] = deposit.cursor;
+    else deposits.push(route.value);
   });
+  const queue: WaitingDeposit[] = [];
+  for (const deposit of candidates.slice(CHECKS)) (shownBefore.has(deposit.chainRef) ? deposits : queue).push(deposit);
+  deposits.sort(newestFirst);
   const resume: WaitingCarry["resume"] = {};
   const reached: WaitingCarry["reached"] = { ...carry.reached };
   if (pending.resume !== undefined) resume.deposit_pending = pending.resume;
@@ -126,9 +153,9 @@ export async function readWaiting(reads: WaitingReads, account: string, carry: W
   const bounds = [pending.retainedFromMs, held.retainedFromMs].filter((ms) => ms !== null);
   return {
     deposits,
-    unconfirmed: routes.some((route) => route.status === "rejected"),
-    complete: reached.deposit_pending === true && reached.deposit_held === true,
-    carry: { known: deposits, resume, reached },
+    unconfirmed: failed.length > 0,
+    complete: reached.deposit_pending === true && reached.deposit_held === true && queue.length === 0,
+    carry: { known: deposits, asked: asked.map((deposit) => deposit.chainRef), failed, queue, gone, resume, reached },
     retainedFromMs: bounds.length === 0 ? null : Math.max(...bounds),
   };
 }

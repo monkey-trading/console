@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AccessReject } from "./engine/access-types";
 import type { HistoryEvent, HistoryPage } from "./engine/types";
 import type { WaitingDeposit } from "./deposit-wait";
-import { FIRST_READ, SCANNING_STATUS, STALE_STATUS, UNCHECKED_STATUS, afterRead, readWaiting, retentionNote, waitingAnnouncement, type WaitingRead, type WaitingReads } from "./deposit-wait-reads";
+import { FIRST_READ, SCANNING_STATUS, STALE_STATUS, UNCHECKED_STATUS, afterRead, readWaiting, retentionNote, waitingAnnouncement, type WaitingCarry, type WaitingRead, type WaitingReads } from "./deposit-wait-reads";
 
 const ACCOUNT = "0x00000000000000000000000000000000000000a1";
 
@@ -12,11 +12,16 @@ function screened(type: "deposit_pending" | "deposit_held", chainRef: string, re
   return { type, chain_ref: chainRef, account: ACCOUNT, payer: ACCOUNT, amount, reason, cursor: `${seq}:0`, ts: seq };
 }
 
-/** Reads over `events`, newest first, paged `size` at a time as the history route pages them, with routes that answer `routes` by reference. */
-function reads(events: HistoryEvent[], routes: { pending?: Record<string, "held" | "gone" | "fail">; held?: Record<string, "gone" | "fail"> } = {}, size = 100, retained: number | null = null): WaitingReads & { asked: string[] } {
+/**
+ * Reads over `events`, newest first, paged `size` at a time as the history route pages them, with routes that answer
+ * `routes` by reference; `asked` records the history pages read and `checked` the routes asked.
+ */
+function reads(events: HistoryEvent[], routes: { pending?: Record<string, "held" | "gone" | "fail">; held?: Record<string, "gone" | "fail"> } = {}, size = 100, retained: number | null = null): WaitingReads & { asked: string[]; checked: string[] } {
   const asked: string[] = [];
+  const checked: string[] = [];
   return {
     asked,
+    checked,
     history: async (_address, params) => {
       asked.push(`${params.kind}:${params.before ?? ""}`);
       const ofKind = events.filter((event) => event.type === params.kind);
@@ -25,11 +30,13 @@ function reads(events: HistoryEvent[], routes: { pending?: Record<string, "held"
       return { events: page, next: start + size < ofKind.length ? String(start + size) : null, retained_from_ms: retained } satisfies HistoryPage;
     },
     pendingDeposit: async (chainRef) => {
+      checked.push(chainRef);
       const route = routes.pending?.[chainRef];
       if (route === "fail") throw new Error("busy");
       return route === "gone" ? null : { account: ACCOUNT, payer: ACCOUNT, amount: "250", chain_ref: chainRef };
     },
     heldDeposit: async (chainRef) => {
+      checked.push(chainRef);
       const route = routes.held?.[chainRef];
       if (route === "fail") throw new Error("busy");
       return route === "gone" ? null : { deposit: { account: ACCOUNT, payer: ACCOUNT, amount: "250", chain_ref: chainRef }, reason: "payer_sanctioned" };
@@ -37,13 +44,20 @@ function reads(events: HistoryEvent[], routes: { pending?: Record<string, "held"
   };
 }
 
+/** Reads on from `carry` until every deposit found has been checked and the scans have reached the oldest events, as the page's reads do. */
+async function readAll(fake: WaitingReads, carry: WaitingCarry): Promise<WaitingRead> {
+  let read = await readWaiting(fake, ACCOUNT, carry);
+  for (let reads = 1; !read.complete && reads < 200; reads++) read = await readWaiting(fake, ACCOUNT, read.carry);
+  return read;
+}
+
 describe("readWaiting", () => {
   it("finds a held deposit behind more than a page of newer screening events, reading the history's pages", async () => {
-    const newer = Array.from({ length: 150 }, (_, i) => screened("deposit_pending", `0xp:${i}`, "source_unavailable", 1_000 - i));
-    const fake = reads([...newer, screened("deposit_held", "0xh:0", "payer_sanctioned", 10)], {}, 100);
+    const newer = Array.from({ length: 15 }, (_, i) => screened("deposit_pending", `0xp:${i}`, "source_unavailable", 1_000 - i));
+    const fake = reads([...newer, screened("deposit_held", "0xh:0", "payer_sanctioned", 10)], {}, 10);
     const read = await readWaiting(fake, ACCOUNT, FIRST_READ);
     expect(read.deposits.find((deposit) => deposit.chainRef === "0xh:0")).toEqual({ chainRef: "0xh:0", cursor: "10:0", amount: "250", held: true, reason: "payer_sanctioned" });
-    expect(fake.asked).toEqual(["deposit_pending:", "deposit_held:", "deposit_pending:100"]);
+    expect(fake.asked).toEqual(["deposit_pending:", "deposit_held:", "deposit_pending:10"]);
   });
 
   it("goes on scanning older events a stretch a read, and keeps a deposit an earlier read found further back", async () => {
@@ -53,7 +67,8 @@ describe("readWaiting", () => {
     const fake = reads([...newer, screened("deposit_pending", "0xold:0", "payer_unknown", 5)], { pending: gone });
     const first = await readWaiting(fake, ACCOUNT, FIRST_READ);
     expect([first.deposits, first.carry.resume, first.complete]).toEqual([[], { deposit_pending: "1000" }, false]);
-    const second = await readWaiting(fake, ACCOUNT, first.carry);
+    // Its routes asked twenty a read, the credited waits are passed over, and the wait behind them is found.
+    const second = await readAll(fake, first.carry);
     expect(second.deposits).toEqual([{ chainRef: "0xold:0", cursor: "5:0", amount: "250", held: false, reason: "payer_unknown" }]);
     expect(second.complete).toBe(true);
     // The next read finds it in its newest stretch no more, but keeps it while its route still holds it, and stays complete as its scan starts again.
@@ -88,12 +103,51 @@ describe("readWaiting", () => {
     const gone = Object.fromEntries(Array.from({ length: 1_500 }, (_, i) => [`0xp:${i}`, "gone" as const]));
     const fake = reads(events, { pending: gone });
     const first = await readWaiting(fake, ACCOUNT, FIRST_READ);
-    expect(first.deposits.map((deposit) => deposit.chainRef)).toEqual(["0xa:0"]);
-    const second = await readWaiting(fake, ACCOUNT, first.carry);
+    expect(first.carry.queue.some((deposit) => deposit.chainRef === "0xa:0")).toBe(true);
+    const second = await readAll(fake, first.carry);
     expect(second.deposits).toEqual([
       { chainRef: "0xa:0", cursor: "99300:0", amount: "250", held: false, reason: "account_unknown" },
       { chainRef: "0xb:0", cursor: "98800:0", amount: "250", held: false, reason: "payer_unknown" },
     ]);
+  });
+
+  it("asks at most twenty routes a read, and asks no route again that held nothing until a newer event of its deposit", async () => {
+    // Thirty waits since credited, newest first, and a hold behind them.
+    const events = [...Array.from({ length: 30 }, (_, i) => screened("deposit_pending", `0xp:${i}`, "source_unavailable", 1_000 - i)), screened("deposit_held", "0xh:0", "payer_sanctioned", 10)];
+    const pending: Record<string, "held" | "gone" | "fail"> = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`0xp:${i}`, "gone" as const]));
+    const fake = reads(events, { pending });
+    const first = await readWaiting(fake, ACCOUNT, FIRST_READ);
+    expect([fake.checked.length, first.deposits, first.complete]).toEqual([20, [], false]);
+    fake.checked.length = 0;
+    const second = await readWaiting(fake, ACCOUNT, first.carry);
+    expect([fake.checked.length, second.deposits.map((deposit) => deposit.chainRef), second.complete]).toEqual([11, ["0xh:0"], true]);
+    fake.checked.length = 0;
+    const third = await readWaiting(fake, ACCOUNT, second.carry);
+    expect([fake.checked, third.deposits]).toEqual([["0xh:0"], second.deposits]);
+    // A newer event of a deposit whose route held nothing is checked again.
+    events.unshift(screened("deposit_pending", "0xp:3", "payer_unknown", 2_000));
+    pending["0xp:3"] = "held";
+    fake.checked.length = 0;
+    const fourth = await readWaiting(fake, ACCOUNT, third.carry);
+    expect([fake.checked.sort(), fourth.deposits.map((deposit) => deposit.chainRef)]).toEqual([["0xh:0", "0xp:3"], ["0xp:3", "0xh:0"]]);
+  });
+
+  it("checks every shown deposit in turn past twenty, and a route that failed first", async () => {
+    const events = Array.from({ length: 25 }, (_, i) => screened("deposit_pending", `0xp:${i}`, "payer_unknown", 1_000 - i));
+    const pending: Record<string, "held" | "gone" | "fail"> = { "0xp:24": "fail" };
+    const fake = reads(events, { pending });
+    const first = await readWaiting(fake, ACCOUNT, FIRST_READ);
+    expect([first.deposits.length, first.carry.queue.length, first.complete]).toEqual([20, 5, false]);
+    fake.checked.length = 0;
+    // The five never checked come first, then fifteen of those shown; the oldest's route fails, and it shows unconfirmed.
+    const second = await readWaiting(fake, ACCOUNT, first.carry);
+    expect(fake.checked.slice(0, 5)).toEqual(["0xp:20", "0xp:21", "0xp:22", "0xp:23", "0xp:24"]);
+    expect([second.deposits.length, second.unconfirmed, second.complete]).toEqual([25, true, true]);
+    fake.checked.length = 0;
+    // The failed route first, then the five shown deposits the last read left unasked.
+    const third = await readWaiting(fake, ACCOUNT, second.carry);
+    expect(fake.checked.slice(0, 6)).toEqual(["0xp:24", "0xp:15", "0xp:16", "0xp:17", "0xp:18", "0xp:19"]);
+    expect(third.deposits.map((deposit) => deposit.chainRef)).toEqual(events.map((event) => (event.type === "deposit_pending" ? event.chain_ref : "")));
   });
 
   it("states from when the history is held, or null while the server holds the whole of it", async () => {
@@ -148,7 +202,7 @@ describe("waitingAnnouncement", () => {
 });
 
 describe("afterRead", () => {
-  const read = (deposits: WaitingDeposit[], complete = true): WaitingRead => ({ deposits, unconfirmed: false, complete, carry: { known: deposits, resume: {}, reached: {} }, retainedFromMs: null });
+  const read = (deposits: WaitingDeposit[], complete = true): WaitingRead => ({ deposits, unconfirmed: false, complete, carry: { ...FIRST_READ, known: deposits }, retainedFromMs: null });
   const RECOVERED = "Your deposits have been checked again, and none is waiting for the eligibility check.";
 
   it("announces a failure once, keeping the deposits, and the deposits' state again on the success after it", () => {

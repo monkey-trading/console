@@ -2,12 +2,12 @@
 
 /**
  * The deposits the server has not credited because of their eligibility check (monkey-trading/console#582): each one the
- * wallet's own account's screening events last left waiting or held, confirmed by its access route, with why it waits and
- * what the trader can do. It is read on open and every 15 seconds while the page is on screen and the tab visible, a failed
- * read backing off (5 s doubling to 2 minutes) and keeping what it showed, said to be possibly out of date, or that nothing
- * could be checked before anything was read; a status region announces each change, and the recovery after a failure. What
- * a waiting deposit needs follows whether the account has declared its eligibility now, and a line says from when the
- * server's history lets deposits be checked.
+ * wallet's own account's screening events last left waiting or held, confirmed by its access route at a bounded pace, with
+ * why it waits and what the trader can do. It is read on open and every 15 seconds while the page is on screen and the tab
+ * visible, a failed read backing off (5 s doubling to 2 minutes) and keeping what it showed, said to be possibly out of
+ * date, or that nothing could be checked before anything was read; a status region announces each change, and the recovery
+ * after a failure. What a waiting deposit needs follows whether the account has declared its eligibility now, and lines say
+ * while older deposits are still being checked and from when the server's history lets deposits be checked.
  */
 
 import { useEffect, useEffectEvent, useState } from "react";
