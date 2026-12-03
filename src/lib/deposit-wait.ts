@@ -10,6 +10,8 @@ import type { HistoryEvent } from "./engine/types";
 /** A deposit the history last left waiting or held, under its custody reference. */
 export interface WaitingDeposit {
   chainRef: string;
+  /** Where the newest event of the deposit sits in the history, `<seq>:<index>`. */
+  cursor: string;
   /** In USD, the engine's nine-place decimal. */
   amount: string;
   held: boolean;
@@ -38,7 +40,7 @@ export function waitingDeposits(history: readonly HistoryEvent[]): WaitingDeposi
   for (const event of history) {
     if ((event.type !== "deposit_pending" && event.type !== "deposit_held") || seen.has(event.chain_ref)) continue;
     seen.add(event.chain_ref);
-    waiting.push({ chainRef: event.chain_ref, amount: event.amount, held: event.type === "deposit_held", reason: event.reason as AccessReject });
+    waiting.push({ chainRef: event.chain_ref, cursor: event.cursor, amount: event.amount, held: event.type === "deposit_held", reason: event.reason as AccessReject });
   }
   return waiting;
 }
@@ -69,7 +71,17 @@ export function confirmed(deposit: WaitingDeposit, route: { held: boolean; reaso
   return route.reason === undefined ? deposit : { ...deposit, reason: route.reason };
 }
 
-/** What the Funding page says of a deposit that waits or is held for `reason`. */
-export function waitText(held: boolean, reason: AccessReject): WaitText {
-  return held ? heldText(reason) : pendingText(reason);
+/** What releases a waiting deposit of an account that has not declared, whatever else it waits for. */
+const DECLARE = "The deposit will be credited only once you sign the eligibility declaration in the account setup.";
+
+/**
+ * What the Funding page says of a deposit that waits or is held for `reason`, given whether the account has declared its
+ * eligibility now (null while that is not known): an account that has not declared must declare whatever else the deposit
+ * waits for, and a deposit that waited for a declaration since recorded is credited at the next check.
+ */
+export function waitText(held: boolean, reason: AccessReject, declared: boolean | null = null): WaitText {
+  if (held) return heldText(reason);
+  if (declared === false) return { why: pendingText(reason).why, action: DECLARE };
+  if (declared === true && reason === "eligibility_required") return { why: "This deposit was waiting for your eligibility declaration, which has now been recorded.", action: AUTOMATIC };
+  return pendingText(reason);
 }

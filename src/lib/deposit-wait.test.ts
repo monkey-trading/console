@@ -20,8 +20,8 @@ describe("waitingDeposits", () => {
       screened("deposit_pending", "0xabc:1", "payer_unknown", "6:0"),
     ];
     expect(waitingDeposits(history)).toEqual([
-      { chainRef: "0xabc:1", amount: "250", held: true, reason: "payer_sanctioned" },
-      { chainRef: "0xdef:0", amount: "250", held: false, reason: "eligibility_required" },
+      { chainRef: "0xabc:1", cursor: "9:0", amount: "250", held: true, reason: "payer_sanctioned" },
+      { chainRef: "0xdef:0", cursor: "7:0", amount: "250", held: false, reason: "eligibility_required" },
     ]);
   });
 
@@ -31,7 +31,7 @@ describe("waitingDeposits", () => {
 });
 
 describe("confirmed", () => {
-  const waiting = { chainRef: "0xabc:1", amount: "250", held: true, reason: "account_unknown" as const };
+  const waiting = { chainRef: "0xabc:1", cursor: "9:0", amount: "250", held: true, reason: "account_unknown" as const };
 
   it("drops a deposit its route no longer holds, and takes a hold's reason from its route", () => {
     expect(confirmed(waiting, null)).toBeNull();
@@ -67,5 +67,22 @@ describe("waitText", () => {
 
   it("says any other waiting reason waits for the check", () => {
     expect(waitText(false, "united_states")).toEqual({ why: "This deposit is waiting for its eligibility check to be completed.", action: AUTOMATIC });
+  });
+
+  it("tells an account that has not declared to declare, whatever else its deposit waits for", () => {
+    const DECLARE = "The deposit will be credited only once you sign the eligibility declaration in the account setup.";
+    const reasons: AccessReject[] = ["payer_unknown", "account_unknown", "source_unavailable", "evidence_stale", "united_states"];
+    for (const reason of reasons) expect(waitText(false, reason, false)).toEqual({ why: waitText(false, reason).why, action: DECLARE });
+    expect(waitText(false, "eligibility_required", false)).toEqual({ why: "This deposit is waiting because your eligibility has not yet been declared.", action: DECLARE });
+  });
+
+  it("says a deposit that waited for a declaration since recorded is credited at the next check", () => {
+    expect(waitText(false, "eligibility_required", true)).toEqual({ why: "This deposit was waiting for your eligibility declaration, which has now been recorded.", action: AUTOMATIC });
+    expect(waitText(false, "payer_unknown", true)).toEqual(waitText(false, "payer_unknown"));
+  });
+
+  it("says the same of a held deposit whether or not the account has declared", () => {
+    expect(waitText(true, "payer_sanctioned", false)).toEqual(waitText(true, "payer_sanctioned"));
+    expect(waitText(true, "payer_sanctioned", true)).toEqual(waitText(true, "payer_sanctioned"));
   });
 });

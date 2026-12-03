@@ -8,6 +8,9 @@
 import type { AccessDepositWire, HeldDepositWire } from "./engine/access-types";
 import type { HistoryEvent, HistoryPage } from "./engine/types";
 import { confirmed, waitText, waitingDeposits, type WaitingDeposit } from "./deposit-wait";
+import { parseFixed } from "./fixed";
+import { historyStart } from "./store/history-begins";
+import { formatUsdc } from "./vault";
 
 /** The reads this needs of the client. */
 export interface WaitingReads {
@@ -27,6 +30,8 @@ export interface WaitingRead {
   deposits: WaitingDeposit[];
   unconfirmed: boolean;
   carry: WaitingCarry;
+  /** From when the server's history of the account begins, or null while it holds the whole of it. */
+  retainedFromMs: number | null;
 }
 
 type ScreeningKind = "deposit_pending" | "deposit_held";
@@ -42,16 +47,18 @@ const MAX_PAGES = 5;
  * Up to the bound of `kind`'s events in `account`'s history, newest first, from `before` (the newest without it), and where
  * the scan resumes, or undefined once it has reached the oldest.
  */
-async function eventsOf(reads: WaitingReads, account: string, kind: ScreeningKind, before?: string): Promise<{ events: HistoryEvent[]; resume?: string }> {
+async function eventsOf(reads: WaitingReads, account: string, kind: ScreeningKind, before?: string): Promise<{ events: HistoryEvent[]; resume?: string; retainedFromMs: number | null }> {
   const events: HistoryEvent[] = [];
   let next = before;
+  let retainedFromMs: number | null = null;
   for (let page = 0; page < MAX_PAGES; page++) {
     const read = await reads.history(account, { kind, limit: PAGE, ...(next === undefined ? {} : { before: next }) });
     events.push(...read.events);
-    if (read.next === null) return { events };
+    retainedFromMs = read.retained_from_ms;
+    if (read.next === null) return { events, retainedFromMs };
     next = read.next;
   }
-  return { events, resume: next };
+  return { events, resume: next, retainedFromMs };
 }
 
 /** `<seq>:<index>` as a pair to order by, newest first. */
@@ -60,18 +67,23 @@ const order = (cursor: string): [number, number] => {
   return [seq, index];
 };
 
+/** Whether cursor `a` sits later in the log than `b`. */
+function newerCursor(a: string, b: string): boolean {
+  const [[seqA, indexA], [seqB, indexB]] = [order(a), order(b)];
+  return seqA > seqB || (seqA === seqB && indexA > indexB);
+}
+
 /** Newest first: a later command, or a later event in one command, comes first. */
 function newestFirst(a: HistoryEvent, b: HistoryEvent): number {
-  const [[seqA, indexA], [seqB, indexB]] = [order(a.cursor), order(b.cursor)];
-  return seqB - seqA || indexB - indexA;
+  return newerCursor(a.cursor, b.cursor) ? -1 : newerCursor(b.cursor, a.cursor) ? 1 : 0;
 }
 
 /** `kind`'s newest events, and, while an older scan is under way, the next bounded stretch of it, with where it resumes. */
 async function scan(reads: WaitingReads, account: string, kind: ScreeningKind, resume: string | undefined) {
   const newest = await eventsOf(reads, account, kind);
   // The scan of older events starts where the newest stretch ends, and goes on a stretch a read until it reaches the oldest.
-  const older = newest.resume === undefined ? { events: [] } : await eventsOf(reads, account, kind, resume ?? newest.resume);
-  return { events: [...newest.events, ...older.events], resume: newest.resume === undefined ? undefined : older.resume };
+  const older = newest.resume === undefined ? { events: [], resume: undefined } : await eventsOf(reads, account, kind, resume ?? newest.resume);
+  return { events: [...newest.events, ...older.events], resume: older.resume, retainedFromMs: newest.retainedFromMs };
 }
 
 /**
@@ -80,9 +92,13 @@ async function scan(reads: WaitingReads, account: string, kind: ScreeningKind, r
  */
 export async function readWaiting(reads: WaitingReads, account: string, carry: WaitingCarry): Promise<WaitingRead> {
   const [pending, held] = await Promise.all([scan(reads, account, "deposit_pending", carry.resume.deposit_pending), scan(reads, account, "deposit_held", carry.resume.deposit_held)]);
-  const found = waitingDeposits([...pending.events, ...held.events].sort(newestFirst));
-  const seen = new Set(found.map((deposit) => deposit.chainRef));
-  const candidates = [...found, ...carry.known.filter((deposit) => !seen.has(deposit.chainRef))];
+  // What this read found and what earlier reads kept, merged by reference: the newer event of a deposit wins, newest first.
+  const merged = new Map<string, WaitingDeposit>();
+  for (const deposit of [...waitingDeposits([...pending.events, ...held.events].sort(newestFirst)), ...carry.known]) {
+    const kept = merged.get(deposit.chainRef);
+    if (kept === undefined || newerCursor(deposit.cursor, kept.cursor)) merged.set(deposit.chainRef, deposit);
+  }
+  const candidates = [...merged.values()].sort((a, b) => (newerCursor(a.cursor, b.cursor) ? -1 : newerCursor(b.cursor, a.cursor) ? 1 : 0));
   const routes = await Promise.allSettled(
     candidates.map((deposit) =>
       deposit.held
@@ -98,22 +114,60 @@ export async function readWaiting(reads: WaitingReads, account: string, carry: W
   const resume: WaitingCarry["resume"] = {};
   if (pending.resume !== undefined) resume.deposit_pending = pending.resume;
   if (held.resume !== undefined) resume.deposit_held = held.resume;
-  return { deposits, unconfirmed: routes.some((route) => route.status === "rejected"), carry: { known: deposits, resume } };
+  const bounds = [pending.retainedFromMs, held.retainedFromMs].filter((ms) => ms !== null);
+  return { deposits, unconfirmed: routes.some((route) => route.status === "rejected"), carry: { known: deposits, resume }, retainedFromMs: bounds.length === 0 ? null : Math.max(...bounds) };
 }
 
 /** The deposits' state as it is announced: each one's reference, whether it is held and why, and whether it is confirmed. */
 const stateOf = (deposits: readonly WaitingDeposit[], unconfirmed: boolean): string => `${deposits.map((d) => `${d.chainRef}:${d.held}:${d.reason}`).join(",")}|${unconfirmed}`;
 
 /**
- * What a polite status region announces when the deposits go from `previous` to `next`: each deposit's state in a sentence
- * once anything about them changes, that none waits once the last has gone, and nothing for a first read that finds none or
- * a read that changes nothing (null keeps the text announced before).
+ * What a polite status region announces when the deposits go from `previous` to `next`: each deposit's amount and state in
+ * sentences once anything about them changes, that none waits once the last has gone, and nothing for a first read that
+ * finds none or a read that changes nothing (null keeps the text announced before). Two deposits of one amount held or
+ * waiting for one reason read alike, as they do in the list.
  */
-export function waitingAnnouncement(previous: { deposits: readonly WaitingDeposit[]; unconfirmed: boolean } | null, next: { deposits: readonly WaitingDeposit[]; unconfirmed: boolean }): string | null {
+export function waitingAnnouncement(previous: { deposits: readonly WaitingDeposit[]; unconfirmed: boolean } | null, next: { deposits: readonly WaitingDeposit[]; unconfirmed: boolean }, declared: boolean | null = null): string | null {
   if (previous !== null && stateOf(previous.deposits, previous.unconfirmed) === stateOf(next.deposits, next.unconfirmed)) return null;
   if (next.deposits.length === 0) return previous === null || previous.deposits.length === 0 ? null : "None of your deposits is waiting for the eligibility check any more.";
-  const lines = next.deposits.map((deposit) => waitText(deposit.held, deposit.reason).why);
+  const lines = next.deposits.map((deposit) => `Your deposit of ${usdcOf(deposit.amount)} is ${deposit.held ? "held" : "waiting"}. ${waitText(deposit.held, deposit.reason, declared).why}`);
   return [...lines, ...(next.unconfirmed ? [STALE_STATUS] : [])].join(" ");
+}
+
+/** What the status region says once a read succeeds after a failure: the deposits' state again, or that none waits. */
+function recoveredAnnouncement(next: { deposits: readonly WaitingDeposit[]; unconfirmed: boolean }, declared: boolean | null = null): string {
+  return waitingAnnouncement(null, next, declared) ?? "Your deposits have been checked again, and none is waiting for the eligibility check.";
+}
+
+/** What the list shows and has announced: the last read that succeeded, whether the latest failed, and the region's text. */
+export interface WaitingShown {
+  read: WaitingRead | null;
+  failed: boolean;
+  announced: string;
+}
+
+/**
+ * What the list shows after a read that found `next`, or failed (null), given what it showed before: a failure keeps the
+ * deposits and is announced once, and the first success after it announces the deposits' state afresh.
+ */
+export function afterRead(previous: WaitingShown | null, next: WaitingRead | null, declared: boolean | null = null): WaitingShown {
+  if (next === null) {
+    const failure = (previous?.read?.deposits.length ?? 0) > 0 ? STALE_STATUS : UNCHECKED_STATUS;
+    return { read: previous?.read ?? null, failed: true, announced: previous?.failed === true ? previous.announced : failure };
+  }
+  const announced = previous?.failed === true ? recoveredAnnouncement(next, declared) : (waitingAnnouncement(previous?.read ?? null, next, declared) ?? previous?.announced ?? "");
+  return { read: next, failed: false, announced };
+}
+
+/** A deposit's USD amount as the list shows it. */
+function usdcOf(amount: string): string {
+  const fixed = parseFixed(amount);
+  return fixed === null ? "an amount that cannot be shown" : formatUsdc(fixed);
+}
+
+/** The line that says from when deposits are checked, since one older than the server's history may be waiting or held unseen. */
+export function retentionNote(retainedFromMs: number): string {
+  return `Deposits made before ${historyStart(retainedFromMs)} are not checked here, so one of them that is still waiting or held would not be shown.`;
 }
 
 /** What the list says when the latest status could not be read. */
