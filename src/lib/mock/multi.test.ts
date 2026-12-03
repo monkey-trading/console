@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { MultiLeg, MultiOrderRequest } from "../engine/multi-types";
 import { offeredBasket } from "../basket";
+import { raisesMargin } from "./multi";
 import { createMockNode, type MockNode } from "./index";
 import { auth, funded, ME, START, types } from "./test-helpers";
 
@@ -137,5 +138,17 @@ describe("a leg that an earlier leg puts out of reach", () => {
     expect(types(events)).toEqual(["multi_order_rejected"]);
     expect(held(node, 1)).toBe(0n);
     expect({ balance: state.account(ME).balance, houseCash: state.houseCash, orderId: state.nextOrderId }).toEqual(before);
+  });
+});
+
+describe("whether a reducing basket raises the requirement", () => {
+  it("counts the premiums it releases, so margin added is offset by a larger premium freed", () => {
+    expect(raisesMargin({ after: 1_010n, before: 1_000n, reserveAfter: 40n, reserveBefore: 80n })).toBe(false);
+  });
+
+  it("is raised when the margin added is more than the premium freed, and when nothing is held back", () => {
+    expect(raisesMargin({ after: 1_050n, before: 1_000n, reserveAfter: 40n, reserveBefore: 60n })).toBe(true);
+    expect(raisesMargin({ after: 1_001n, before: 1_000n, reserveAfter: 0n, reserveBefore: 0n })).toBe(true);
+    expect(raisesMargin({ after: 1_000n, before: 1_000n, reserveAfter: 0n, reserveBefore: 0n })).toBe(false);
   });
 });
