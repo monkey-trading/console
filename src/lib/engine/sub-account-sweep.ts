@@ -6,6 +6,7 @@
 
 import { decodeAbiParameters, encodeFunctionData, parseAbi, type Hex } from "viem";
 
+import { derivedSubAccounts } from "./sub-account-address";
 import { hexOf, type Eip1193Provider, type WalletChain } from "./provider-wallet";
 import { WALLET_READ_MS, withinMs } from "./serialized-provider";
 import type { Address } from "./types";
@@ -25,6 +26,8 @@ export interface SweepStanding {
 
 /** Sweeps the sub-accounts of one owner. */
 export interface SweepWallet {
+  /** The addresses the wallet's sub-accounts take, by index, derived with no node; null when the build names no factory. */
+  derived(): { index: number; account: string }[] | null;
   /** The USDC at `account` and whether a clone stands there; read from the chain, never the node. */
   standing(account: string): Promise<SweepStanding>;
   /** Sweeps `account`'s USDC to the owner, deploying the clone first when none stands there; resolves with the sweep's transaction hash. */
@@ -39,6 +42,11 @@ export class ProviderSweep implements SweepWallet {
   private usdc(): Hex {
     if (this.chain.usdc === null) throw new Error("This version of the app names no USDC token, so a sub-account's funds cannot be read.");
     return hexOf(this.chain.usdc);
+  }
+
+  derived(): { index: number; account: string }[] | null {
+    const factory = this.chain.subAccountFactory;
+    return factory === null || factory === undefined ? null : derivedSubAccounts(factory, this.owner);
   }
 
   async standing(account: string): Promise<SweepStanding> {

@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { readStoredExit } from "../engine/exit-file";
+import { readStoredExit, writeStoredExit } from "../engine/exit-file";
 import { accepts, emptyProof, exitStorage, factsAt, FakeExitWallet, fullProof, NO_CLAIMS, VAULT } from "../engine/exit-kit";
 import type { ExitProof } from "../engine/exit-types";
 import { settle } from "../engine/test-kit";
 import type { SweepStanding, SweepWallet } from "../engine/sub-account-sweep";
 import { exitWatchKit } from "./exit-watch-kit";
+import { subExitUnfound } from "./exit-accounts-view";
 import { claimSubAccountExit, registerSubAccountExit, sweepSubAccount } from "./exit-accounts-actions";
 import { subExitNotice, subExitView } from "./exit-accounts-view";
 import { startVaultExit } from "./exit-actions";
@@ -21,6 +22,8 @@ const subProof = (seq: number): ExitProof => ({ ...emptyProof(seq), account: ful
 
 class FakeSweep implements SweepWallet {
   standingOf: SweepStanding = { balance: 0n, deployed: true };
+  list: { index: number; account: string }[] | null = null;
+  derived() { return this.list; }
   swept: { account: string; index: number }[] = [];
   async standing(): Promise<SweepStanding> { return this.standingOf; }
   async sweep(account: string, index: number): Promise<string> { this.swept.push({ account, index }); this.standingOf = { ...this.standingOf, balance: 0n }; return "0x1"; }
@@ -185,5 +188,41 @@ describe("the exit of a sub-account", () => {
     await other.store.exit.refresh();
     await other.store.subExits.readFresh();
     expect(other.store.getSnapshot().exit.subRows[0]?.record?.proof.seq).toBe(101);
+  });
+
+  describe("with the node gone", () => {
+    const OTHER = "0x90f79bf6eb2c4f870365e785982e1f101e93b906";
+    const reload = async (list: { index: number; account: string }[] | null) => {
+      const fresh = exitWatchKit();
+      fresh.client.exitError = new Error("the node is gone");
+      const fakeSweep = new FakeSweep();
+      fakeSweep.list = list;
+      fakeSweep.standingOf = { balance: 0n, deployed: true };
+      fresh.wallet.exitFor = () => sub;
+      fresh.wallet.sweep = fakeSweep;
+      fresh.exit.vault = factsAt(100, { chainNow: DUE });
+      writeStoredExit(() => fresh.storage, { chainId: 31337, vault: VAULT, account: SUB, proof: subProof(100), checkpointAt: 1_000, accountClaim: 700_000_000n, distributionOwed: 0n, paidApprovals: [] });
+      await fresh.connect();
+      await fresh.store.exit.refresh();
+      await fresh.store.subExits.readFresh();
+      return { fresh, fakeSweep };
+    };
+
+    it("lists the sub-accounts derived from the owner, each with what it holds, and none that holds nothing", async () => {
+      const { fresh, fakeSweep } = await reload([{ index: 0, account: OTHER }, { index: 1, account: SUB }]);
+      expect(fresh.store.getSnapshot().subAccounts.owned).toEqual([]);
+      const entries = subExitView(fresh.store.getSnapshot().exit);
+      expect(entries.map((entry) => entry.account)).toEqual([SUB]);
+      expect(entries[0]?.name).toBe("Sub-account 2");
+      fakeSweep.standingOf = { balance: 5_000_000n, deployed: true };
+      await fresh.store.subExits.readFresh();
+      expect(subExitView(fresh.store.getSnapshot().exit).map((entry) => entry.account)).toEqual([OTHER, SUB]);
+    });
+
+    it("says it cannot find sub-accounts when the build names no factory", async () => {
+      const { fresh } = await reload(null);
+      expect(fresh.store.getSnapshot().exit.subUnfound).toBe(true);
+      expect(subExitUnfound(fresh.store.getSnapshot().exit)).toContain("cannot be found");
+    });
   });
 });

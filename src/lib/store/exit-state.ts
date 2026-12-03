@@ -45,6 +45,8 @@ export type ExitResult = { ok: boolean; text: string } | null;
 export interface ExitState {
   /** Each sub-account's own proof, claim and balance, which the exit recovers beside the main account's. */
   subRows: SubExitRow[];
+  /** That the wallet's sub-accounts cannot be found: the node has not listed them and the build names no factory to derive them from. */
+  subUnfound: boolean;
   /** The vault's last read; null before one answers. */
   vault: VaultExitFacts | null;
   /** Why the last read of the vault failed; null once one answers. */
@@ -90,7 +92,7 @@ export interface ExitState {
 }
 
 /** The state for a connection nothing has been read for. */
-export const NO_EXIT: ExitState = { subRows: [], vault: null, vaultProblem: null, vaultFailures: 0, missingSince: null, record: null, checked: null, refused: null, refusedReason: null, checkFailures: 0, terms: null, storageProblem: null, attempt: null, reading: false, importing: false, nothing: false, claims: null, claimsProblem: null, claimsFailures: 0, paid: null, claimed: false, announced: "" };
+export const NO_EXIT: ExitState = { subRows: [], subUnfound: false, vault: null, vaultProblem: null, vaultFailures: 0, missingSince: null, record: null, checked: null, refused: null, refusedReason: null, checkFailures: 0, terms: null, storageProblem: null, attempt: null, reading: false, importing: false, nothing: false, claims: null, claimsProblem: null, claimsFailures: 0, paid: null, claimed: false, announced: "" };
 
 /** `exit`'s record once this connection's verifier has accepted it at the vault's latest root: only then does anything in it count for a claim, a refund or a figure. */
 export function acceptedRecord(exit: Pick<ExitState, "vault" | "record" | "checked">): ExitRecord | null {
