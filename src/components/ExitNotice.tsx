@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { isCurrentPage } from "@/lib/nav";
+import { subExitNotice } from "@/lib/store/exit-accounts-view";
 import { exitView } from "@/lib/store/exit-view";
 
 import { useConsoleValue } from "./ConsoleProvider";
@@ -17,7 +18,9 @@ export function ExitNotice() {
   const exit = useConsoleValue((state) => state.exit);
   const wallet = useConsoleValue((state) => state.wallet);
   const pathname = usePathname();
-  const { notice } = exitView(exit, wallet);
+  const main = exitView(exit, wallet).notice;
+  const subs = subExitNotice(exit);
+  const notice = main ?? (subs === null ? null : { tone: "warn" as const, text: subs });
   if (notice === null || isCurrentPage(pathname, "/funding")) return null;
   return (
     <div role="status" className={TONE[notice.tone]}>

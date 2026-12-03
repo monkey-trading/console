@@ -16,6 +16,7 @@ import { claimEmissionsTx, emissionsClaimedRead, suggestMonkeyToken, suggestToke
 import { unknownChain, walletError } from "./provider-errors";
 import { usdcBalanceRead, vaultDepositsRead } from "./provider-balance";
 import { ProviderExit } from "./provider-exit";
+import { ProviderSweep } from "./sub-account-sweep";
 import { ProviderDeployment } from "./provider-registry";
 import { ProviderGovernance } from "./provider-governance";
 import { ProviderStaking } from "./provider-staking";
@@ -44,6 +45,7 @@ export interface WalletChain {
   registry?: string | null;
   /** The MONKEY minter, which takes emissions claims and names the token; null or absent when the build names none, and then MONKEY claims are refused. */
   minter?: string | null;
+  subAccountFactory?: string | null; // creates the clone a sweep needs when none stands at the address; null or absent when the build names none
 }
 
 export interface ProviderWalletDeps {
@@ -101,6 +103,7 @@ export class ProviderWallet implements Wallet {
   readonly governance: ProviderGovernance;
   readonly chainReads: ProviderDeployment; // the vault's and the operator registry's reads
   readonly exit: ProviderExit; // the vault's exit, which needs no node
+  readonly sweep: ProviderSweep; // a sub-account's USDC to this wallet after the exit paid it there
 
   /** The wallet's provider, asked one request at a time. */
   private readonly provider: Eip1193Provider;
@@ -117,7 +120,10 @@ export class ProviderWallet implements Wallet {
     this.governance = new ProviderGovernance(chain.chainId, this.provider, (to, data, action, progress) => this.send(to, data, action, progress));
     this.chainReads = new ProviderDeployment(chain, this.provider);
     this.exit = new ProviderExit(address, chain, this.provider, (data, action, progress) => this.send(chain.vault, data, action, progress));
+    this.sweep = new ProviderSweep(address, chain, this.provider, (to, data, action, progress) => this.send(to, data, action, progress));
   }
+
+  /** The exit for another account of this wallet, such as a sub-account. */ exitFor(account: Address): ProviderExit { return new ProviderExit(account, this.chain, this.provider, (data, action, progress) => this.send(this.chain.vault, data, action, progress)); }
 
   /**
    * Puts the wallet on the deployment's chain, offering to add a chain it does not know when the

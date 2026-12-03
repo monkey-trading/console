@@ -32,6 +32,8 @@ export interface Deploy {
   walletConnectProjectId: string | null;
   /** The operator registry that elects the operator, lowercase `0x` hex; null leaves delegation and following the operator out. */
   registry: string | null;
+  /** The sub-account factory, lowercase `0x` hex; null leaves a sub-account's sweep to one whose contract already stands. */
+  subAccountFactory: string | null;
   /** The origins of the timelock-approved candidates' registered hostnames: the nodes this build can follow, beside `origin`. */
   candidateOrigins: readonly string[];
   /** A `live-dev` build's stand-ins for the launch digest a mock quote cannot measure; empty leaves its mock node unchecked against the vault. */
@@ -53,6 +55,7 @@ export interface RawDeploy {
   rpcUrl?: string | undefined;
   walletConnectProjectId?: string | undefined;
   registry?: string | undefined;
+  subAccountFactory?: string | undefined;
   candidateOrigins?: string | undefined;
   devLaunchDigests?: string | undefined;
 }
@@ -81,6 +84,7 @@ export function rawDeploy(): RawDeploy {
     rpcUrl: process.env.NEXT_PUBLIC_ENGINE_RPC_URL,
     walletConnectProjectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID,
     registry: process.env.NEXT_PUBLIC_ENGINE_REGISTRY,
+    subAccountFactory: process.env.NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY,
     candidateOrigins: process.env.NEXT_PUBLIC_ENGINE_CANDIDATE_ORIGINS,
     devLaunchDigests: process.env.NEXT_PUBLIC_ENGINE_DEV_LAUNCH_DIGESTS,
   };
@@ -151,7 +155,7 @@ function address(value: string | undefined, name: string): string {
 export function parseDeploy(raw: RawDeploy): Deploy {
   const mode = raw.mode === undefined || raw.mode === "" ? "mock" : raw.mode;
   if (mode !== "mock" && mode !== "live-dev" && mode !== "live") throw new Error(`NEXT_PUBLIC_ENGINE_MODE must be mock, live-dev or live: ${mode}`);
-  if (mode === "mock") return { mode, origin: null, chainId: null, vault: null, usdc: null, staking: null, minter: null, monkey: null, heartbeatMs: DEFAULT_HEARTBEAT_MS, devOrigins: [], rpcUrl: null, walletConnectProjectId: null, registry: null, candidateOrigins: [], devLaunchDigests: [] };
+  if (mode === "mock") return { mode, origin: null, chainId: null, vault: null, usdc: null, staking: null, minter: null, monkey: null, heartbeatMs: DEFAULT_HEARTBEAT_MS, devOrigins: [], rpcUrl: null, walletConnectProjectId: null, registry: null, subAccountFactory: null, candidateOrigins: [], devLaunchDigests: [] };
   if (raw.origin === undefined) throw new Error(`NEXT_PUBLIC_ENGINE_ORIGIN is required in ${mode} mode`);
   const origin = httpsOrigin(raw.origin, "NEXT_PUBLIC_ENGINE_ORIGIN");
   const chain = Number(raw.chainId);
@@ -171,7 +175,8 @@ export function parseDeploy(raw: RawDeploy): Deploy {
     staking: raw.staking === undefined ? null : address(raw.staking, "NEXT_PUBLIC_ENGINE_STAKING"),
     minter: address(raw.minter, "NEXT_PUBLIC_ENGINE_MINTER"), monkey: raw.monkey === undefined ? null : address(raw.monkey, "NEXT_PUBLIC_ENGINE_MONKEY"), heartbeatMs, devOrigins,
     rpcUrl: raw.rpcUrl === undefined || raw.rpcUrl === "" ? null : httpUrl(raw.rpcUrl, "NEXT_PUBLIC_ENGINE_RPC_URL"), walletConnectProjectId: projectId,
-    registry: raw.registry === undefined || raw.registry === "" ? null : address(raw.registry, "NEXT_PUBLIC_ENGINE_REGISTRY"), candidateOrigins: listOf(raw.candidateOrigins).map(candidateOrigin), devLaunchDigests,
+    registry: raw.registry === undefined || raw.registry === "" ? null : address(raw.registry, "NEXT_PUBLIC_ENGINE_REGISTRY"), subAccountFactory: raw.subAccountFactory === undefined || raw.subAccountFactory === "" ? null : address(raw.subAccountFactory, "NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY"),
+    candidateOrigins: listOf(raw.candidateOrigins).map(candidateOrigin), devLaunchDigests,
   };
 }
 

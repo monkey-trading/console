@@ -39,7 +39,7 @@ async function onChain(wallet: Wallet): Promise<string | null> {
 }
 
 /** What an action came to: why it failed, or what it did, which the panel shows by itself once it has read the vault; null when there is nothing to tell. */
-type Ended = { failed: string } | { did: string } | null;
+export type Ended = { failed: string } | { did: string } | null;
 
 /** Reads and checks an imported file; a refusal says why, and leaves the saved proof as it was. */
 export async function importExitFile(store: ConsoleStore, text: string): Promise<void> {
@@ -102,7 +102,7 @@ export async function importChosenFile(store: ConsoleStore, file: Pick<File, "si
 }
 
 /** Runs `action` holding the page's buttons from the first moment to the end of the read after it, so nothing can join it or come between. That read runs whatever it came to. The panel says why it failed, if it did; what it did shows once that read answers, and is said outright if the read does not. */
-async function holding(store: ConsoleStore, wallet: Wallet, action: () => Promise<Ended>): Promise<void> {
+export async function holding(store: ConsoleStore, wallet: Wallet, action: () => Promise<Ended>): Promise<void> {
   store.patch({ busy: true });
   store.exit.note(null);
   const current = () => store.liveWallet === wallet;
@@ -121,7 +121,7 @@ async function holding(store: ConsoleStore, wallet: Wallet, action: () => Promis
 }
 
 /** Runs `steps` in order, one wallet prompt each, while the connection that asked lasts; a step that fails or is declined stops them, and the vault's record says how far they got. */
-async function sendSteps(store: ConsoleStore, wallet: Wallet, exit: ExitWallet, steps: readonly ExitStep[], prompt: (step: ExitStep) => string): Promise<{ ended: (did: string) => Ended; done: boolean; paid: bigint | null }> {
+export async function sendSteps(store: ConsoleStore, wallet: Wallet, exit: ExitWallet, steps: readonly ExitStep[], prompt: (step: ExitStep) => string): Promise<{ ended: (did: string) => Ended; done: boolean; paid: bigint | null }> {
   let paid: bigint | null = null;
   try {
     for (const step of steps) {
@@ -144,7 +144,9 @@ export async function startVaultExit(store: ConsoleStore): Promise<void> {
   const { wallet, exit } = held;
   await holding(store, wallet, async () => {
     if (!(await store.exit.readFresh())) return { failed: "The vault could not be reached, so nothing was sent." };
-    const { vault, terms: accepted } = store.getSnapshot().exit;
+    const { vault, terms: held, subRows } = store.getSnapshot().exit;
+    // Every account's proof at a root carries that root's terms, so a sub-account's accepted proof serves when the main account has none.
+    const accepted = held?.root === vault?.latestRoot ? held : (subRows.find((row) => row.record?.proof.terms.root === vault?.latestRoot)?.record?.proof.terms ?? held);
     if (vault === null || exitPhase(vault) !== "due") return { failed: "The vault's exit cannot be started yet, so nothing was sent." };
     const terms = !vault.hasCheckpoint ? NO_TERMS : accepted?.root === vault.latestRoot ? accepted : null;
     if (terms === null) return { failed: "Starting the exit requires a proof that the vault accepts for its latest snapshot, so nothing was sent." };
