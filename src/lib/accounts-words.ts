@@ -13,4 +13,4 @@ export const CLOSEOUT_NOTE = "This account is close to its close-out level. Its 
 export const UNFUNDED_NOTE = "No cash has been transferred to this account yet.";
 
 /** What the transfer control says of what it moves. */
-export const TRANSFER_NOTE = "A transfer moves cash between two of your accounts at once. It cannot move cash that backs open positions or a deposit that is not yet final.";
+export const TRANSFER_NOTE = "A transfer moves cash between two of your accounts at once, but not cash that backs open positions or a deposit that is not yet final. To add cash to a sub-account, deposit to your main account on the Funding page, then transfer it here.";

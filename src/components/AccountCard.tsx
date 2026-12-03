@@ -2,6 +2,8 @@
 
 /** One of the wallet's accounts on the Accounts page: its figures, a close-out warning when it is near its level, and the button that makes the terminal act for it. */
 
+import { useRef } from "react";
+
 import { cardFigures, nearCloseout, type AccountRow } from "@/lib/accounts-view";
 import { CLOSEOUT_NOTE, UNFUNDED_NOTE } from "@/lib/accounts-words";
 import { shortHex } from "@/lib/format";
@@ -14,14 +16,15 @@ import { useSession } from "./ConsoleProvider";
 export function AccountCard({ row, inUse, read }: { row: AccountRow; inUse: boolean; read: boolean }) {
   const { store } = useSession();
   const warn = nearCloseout(row.account);
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <li className="overflow-hidden rounded-xl border border-line-2 bg-line">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-ink-1 px-4 py-3">
-        <h4 className="text-label tracking-caps text-fg uppercase">{row.name} <span className="ml-1 text-fg-3 normal-case tracking-normal">{row.name === MAIN_NAME ? "" : shortHex(row.address)}</span></h4>
+        <h4 ref={heading} tabIndex={-1} className="text-label tracking-caps text-fg uppercase focus-visible:outline-2 focus-visible:outline-glow">{row.name} <span className="ml-1 text-fg-3 normal-case tracking-normal">{row.name === MAIN_NAME ? "" : shortHex(row.address)}</span></h4>
         {inUse ? (
           <span className="text-caption text-glow">In use</span>
         ) : (
-          <button type="button" onClick={() => chooseAccount(store, row.name === MAIN_NAME ? null : row.address)} className="min-h-11 rounded border border-edge px-3 py-2 text-caption text-fg hover:border-glow hover:text-glow focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0">
+          <button type="button" onClick={() => { chooseAccount(store, row.name === MAIN_NAME ? null : row.address); heading.current?.focus(); }} className="min-h-11 rounded border border-edge px-3 py-2 text-caption text-fg hover:border-glow hover:text-glow focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0">
             Use<span className="sr-only"> {row.name}</span>
           </button>
         )}

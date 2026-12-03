@@ -89,6 +89,13 @@ describe("opening a sub-account", () => {
     expect(client.marketReads).toBeGreaterThan(reads);
   });
 
+  it("words the 403 of an owner never credited as the deposit it needs", async () => {
+    const { client, store } = await setup(0, []);
+    client.answer = () => { throw new EngineError(403, "account has never been credited"); };
+    await openSubAccount(store);
+    expect(store.getSnapshot().notices.accounts?.text).toBe("Your main account needs a deposit before you can open a sub-account.");
+  });
+
   it("words the server's answer of 501 and of a sub-account asking, and reports a request that went out", async () => {
     const { client, store } = await setup(0, []);
     client.answer = () => { throw new EngineError(501, "sub-accounts are not available"); };
@@ -144,6 +151,13 @@ describe("a transfer", () => {
     client.answer = () => { throw new EngineError(501, "sub-accounts are not available"); };
     await transferCash(store, ME, SUB0, fixedFromInt(10));
     expect(store.getSnapshot().notices.transfer?.text).toBe(SUB_ACCOUNTS_UNAVAILABLE);
+  });
+
+  it("keeps the 501 of another route's own meaning: only the sub-account route's answer is told as unavailable", async () => {
+    const { client, store } = await setup(1, []);
+    client.answer = () => { throw new EngineError(501, "withdrawals are not available"); };
+    await transferCash(store, ME, SUB0, fixedFromInt(10));
+    expect(store.getSnapshot().notices.transfer?.text).toBe("withdrawals are not available");
   });
 
   it("is reported, not signed again, when its nonce was taken: a copy may have run", async () => {

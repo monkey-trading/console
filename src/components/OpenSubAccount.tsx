@@ -2,7 +2,7 @@
 
 /** Opens the wallet's next sub-account with one wallet signature, naming the one it opens. */
 
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 
 import { nextIndex } from "@/lib/accounts-view";
 import { openSubAccount } from "@/lib/store/sub-account-actions";
@@ -20,19 +20,24 @@ export function OpenSubAccount() {
   const id = useId();
   const gate = useSignGate(`${id}-gate`);
   const index = nextIndex(subAccounts.owned);
+  // Held from the press until the accounts read again lists what opened, so the next press asks for the next index.
+  const [pending, setPending] = useState(false);
+  const [done, setDone] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <section aria-labelledby={`${id}-title`} className="rounded-xl border border-line-2 bg-ink-1 p-4">
-      <h3 id={`${id}-title`} className="text-label tracking-caps text-fg-3 uppercase">Open a sub-account</h3>
+      <h3 ref={heading} tabIndex={-1} id={`${id}-title`} className="text-label tracking-caps text-fg-3 uppercase">Open a sub-account</h3>
       {index === null ? (
         <p className="mt-3 text-caption leading-relaxed text-fg-2">You have {MAX_SUB_ACCOUNTS} sub-accounts, which is the most you can open.</p>
       ) : (
         <>
           <p className="mt-3 text-caption leading-relaxed text-fg-2">This opens {subAccountName(index)}. Your wallet asks for one signature.</p>
-          <button type="button" aria-disabled={busy || gate.blocked} aria-describedby={gate.describedBy} onClick={() => { if (!busy && !gate.blocked) void openSubAccount(store); }} className={`mt-3 ${BUTTON}`}>Open sub-account<span className="sr-only"> {subAccountName(index)}</span></button>
+          <button type="button" aria-disabled={busy || pending || !subAccounts.read || gate.blocked} aria-describedby={gate.describedBy} onClick={() => { if (busy || pending || !subAccounts.read || gate.blocked || index === null) return; setPending(true); void openSubAccount(store).then((opened) => { setPending(false); if (opened) { setDone(`${subAccountName(index)} opened.`); if (index + 1 >= MAX_SUB_ACCOUNTS) heading.current?.focus(); } }); }} className={`mt-3 ${BUTTON}`}>Open sub-account<span className="sr-only"> {subAccountName(index)}</span></button>
         </>
       )}
       {gate.note}
       <Notice surface="accounts" />
+      <p role="status" className="sr-only">{done}</p>
     </section>
   );
 }

@@ -31,7 +31,8 @@ export function AccountsPage() {
   // The feed follows the wallet's accounts, so it reads again, at once, when a sub-account opens.
   const spec = useMemo(() => (wallet === null || !offered ? null : accountsFeed(store, { wallet, subAccounts })), [store, wallet, offered, subAccounts]);
   const feed = useFeed(spec);
-  const read = feed.data !== null;
+  // Figures are current only while the last read succeeded: after a failure the ones held are marked, and no transfer limit is taken from them.
+  const read = feed.data !== null && feed.status === "ready" && !feed.stale;
   const rows = wallet === null ? [] : accountRows(wallet.address, subAccounts.owned, feed.data);
   const inUse = actingAddress(state)?.toLowerCase();
   // The owner's standing is the main account's, which every account of the wallet shares.
@@ -57,6 +58,7 @@ export function AccountsPage() {
               </dl>
               <p className="mt-2 text-label leading-relaxed text-fg-3">{STANDING_NOTE}</p>
             </section>
+            {(feed.status === "failed" || feed.stale) && <p role="alert" className="text-label leading-relaxed text-ember">{feed.data === null ? "Your accounts could not be loaded." : "Your accounts could not be refreshed, so the figures shown may be out of date."} {feed.error ?? ""} The app will try again automatically.</p>}
             <ul aria-label="Your accounts" className="flex flex-col gap-3">
               {rows.map((row) => <AccountCard key={row.address} row={row} inUse={row.address === inUse} read={read} />)}
             </ul>

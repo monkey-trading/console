@@ -5,9 +5,9 @@
 import { useId, useState } from "react";
 
 import { transferProblem, type AccountRow } from "@/lib/accounts-view";
-import { FUNDING_NOTE, TRANSFER_NOTE } from "@/lib/accounts-words";
+import { TRANSFER_NOTE } from "@/lib/accounts-words";
 import { withdrawableOf } from "@/lib/account-figures";
-import { formatFixedPlaces } from "@/lib/fixed";
+import { fixedToWire, formatFixedPlaces } from "@/lib/fixed";
 import { parseAmount } from "@/lib/store/actions";
 import { transferCash } from "@/lib/store/sub-account-actions";
 
@@ -29,6 +29,7 @@ export function TransferForm({ rows, read }: { rows: readonly AccountRow[]; read
   const [fromPick, setFrom] = useState("");
   const [toPick, setTo] = useState("");
   const [amount, setAmount] = useState("");
+  const [done, setDone] = useState("");
   // The main account to begin with, and the first sub-account; a choice that is no longer an account of the wallet falls back to them.
   const source = rows.find((r) => r.address === fromPick) ?? rows[0];
   const target = rows.find((r) => r.address === toPick) ?? rows[1];
@@ -37,27 +38,28 @@ export function TransferForm({ rows, read }: { rows: readonly AccountRow[]; read
   const available = !read ? null : source?.account == null ? 0n : withdrawableOf(source.account);
   const value = parseAmount(amount);
   const problem = transferProblem(source, target, value, available);
-  const ready = value !== null && problem === null && !busy && !gate.blocked;
+  const ready = value !== null && available !== null && problem === null && !busy && !gate.blocked;
   const options = rows.map((r) => ({ value: r.address, label: r.name }));
   return (
     <section id="transfer" aria-labelledby={`${id}-title`} className="rounded-xl border border-line-2 bg-ink-1 p-4">
       <h3 id={`${id}-title`} className="text-label tracking-caps text-fg-3 uppercase">Transfer</h3>
-      <form onSubmit={(event) => { event.preventDefault(); if (ready && value !== null && source !== undefined && target !== undefined) void transferCash(store, source.address, target.address, value).then((moved) => moved && setAmount("")); }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (ready && value !== null && source !== undefined && target !== undefined) { const sent = amount; void transferCash(store, source.address, target.address, value).then((moved) => { if (moved) { setAmount((now) => (now === sent ? "" : now)); setDone(`Transferred ${sent} USDC from ${source.name} to ${target.name}.`); } }); } }}>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Select label="From" value={from} options={options} onChange={setFrom} />
           <Select label="To" value={to} options={options} onChange={setTo} />
         </div>
         <div className="mt-3 flex items-center justify-between text-caption text-fg-2">
           <label htmlFor={id}>Amount (USDC)</label>
-          <button type="button" onClick={() => available !== null && setAmount(formatFixedPlaces(available, 6).replaceAll(",", "").replace(/\.?0+$/, ""))} className="inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0">Max {available === null ? "—" : `$${formatFixedPlaces(available, 2)}`}</button>
+          <button type="button" onClick={() => available !== null && setAmount(fixedToWire(available))} className="inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0">Max {available === null ? "—" : `$${formatFixedPlaces(available, 2)}`}</button>
         </div>
         <div className="mt-1 flex flex-col gap-2 sm:flex-row">
           <input {...AMOUNT_INPUT} id={id} value={amount} inputMode="decimal" maxLength={24} onChange={(event) => setAmount(event.target.value)} className={INPUT} />
           <button type="submit" aria-disabled={!ready} aria-describedby={gate.describedBy} className={SUBMIT}>Transfer</button>
         </div>
-        <p className="mt-2 text-label leading-relaxed text-fg-3">{TRANSFER_NOTE} {FUNDING_NOTE}</p>
+        <p className="mt-2 text-label leading-relaxed text-fg-3">{TRANSFER_NOTE}</p>
         {gate.note}
         <Notice surface="transfer" />
+        <p role="status" className="sr-only">{done}</p>
         {amount.trim() !== "" && value === null && <p className="mt-2 text-label text-ember">Enter the amount in digits, using a decimal point if needed, for example 1250.50.</p>}
         {problem !== null && (value !== null || source?.address === target?.address) && <p className="mt-2 text-label text-ember">{problem}</p>}
       </form>

@@ -36,7 +36,9 @@ export function describeSubAccountReject(reject: SubAccountReject): string {
  */
 export function describeSubAccountError(error: unknown): string | null {
   if (!(error instanceof EngineError)) return null;
-  if (error.status === 501) return SUB_ACCOUNTS_UNAVAILABLE;
+  // The node uses 501 for other things too (a withdrawal without its checkpoint service): only this route's own answer is told as this.
+  if (error.status === 501 && error.message === "sub-accounts are not available") return SUB_ACCOUNTS_UNAVAILABLE;
+  if (error.status === 403 && error.message === "account has never been credited") return describeSubAccountReject({ kind: "not_credited" });
   if (error.status === 400 && error.message === "a transfer moves cash between two accounts of one owner") return describeSubAccountReject({ kind: "transfer_target" });
   if (error.status === 403 && error.message === "a sub-account cannot open sub-accounts") return OPEN_FROM_MAIN;
   return null;
