@@ -56,6 +56,11 @@ function FundingLink() {
   return <Link href="/funding" className="-my-3.5 inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow lg:my-0 lg:min-h-0">Go to Funding</Link>;
 }
 
+/** Links to the Transfer form on the Accounts page. */
+function TransferLink() {
+  return <Link href="/accounts#transfer" className="-my-3.5 inline-flex min-h-11 items-center text-glow underline focus-visible:outline-2 focus-visible:outline-glow lg:my-0 lg:min-h-0">Go to Transfer</Link>;
+}
+
 /** The deal ticket for the selected market; `OrderTicket` remounts it per market so no typed value carries over. */
 export function DealTicket() {
   const state = useConsole();
@@ -270,7 +275,7 @@ export function DealTicket() {
         <div aria-live="polite" className="mt-3 space-y-1 text-label leading-relaxed text-ember">
           {gate && <p className="text-fg-2">{gate}</p>}
           {!gate && <SessionRefusalNote />}
-          {!gate && listedProblems.map((p) => (p === NO_FUNDS && state.subAccounts.acting !== null ? <p key={p}>{NO_FUNDS_SUB_ACCOUNT}</p> : <p key={p}>{p}{p === NO_FUNDS && <> <FundingLink /></>}</p>))}
+          {!gate && listedProblems.map((p) => (p === NO_FUNDS && state.subAccounts.acting !== null ? <p key={p}>{NO_FUNDS_SUB_ACCOUNT} <TransferLink /></p> : <p key={p}>{p}{p === NO_FUNDS && <> <FundingLink /></>}</p>))}
         </div>
       </form>
       <MarketInfo market={market} spreadTiers={spreadTiers} ownBands={ownBands} preview={preview} side={side} price={kind === "market" ? prices.price : null} slippageBps={slippage} stress={terms?.stressLevels[market.stress] ?? null} closeoutBps={terms?.closeoutLevelBps ?? null} notice={terms === null ? null : (state.listingNotices[market.id] ?? null)} paramsNote={houseTermsNote(state)} levelDistance={pairing ? null : offeredLevelDistance(market.view, state.protocolVersion)} forOrder={!pairing} />

@@ -12,6 +12,9 @@ function never(value: never): never {
   throw new Error(`Unhandled sub-account refusal: ${JSON.stringify(value)}`);
 }
 
+/** What a sub-account that asks to open another is told. */
+export const OPEN_FROM_MAIN = "A sub-account cannot open another sub-account. Open it from your main account.";
+
 /** One sentence for a refusal of a sub-account request. */
 export function describeSubAccountReject(reject: SubAccountReject): string {
   switch (reject.kind) {
@@ -35,6 +38,6 @@ export function describeSubAccountError(error: unknown): string | null {
   if (!(error instanceof EngineError)) return null;
   if (error.status === 501) return SUB_ACCOUNTS_UNAVAILABLE;
   if (error.status === 400 && error.message === "a transfer moves cash between two accounts of one owner") return describeSubAccountReject({ kind: "transfer_target" });
-  if (error.status === 403 && error.message === "a sub-account cannot open sub-accounts") return describeSubAccountReject({ kind: "sub_account_refused" });
+  if (error.status === 403 && error.message === "a sub-account cannot open sub-accounts") return OPEN_FROM_MAIN;
   return null;
 }

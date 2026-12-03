@@ -96,6 +96,7 @@ describe("the deal ticket for a sub-account no cash has reached", () => {
   it("says to transfer cash from the main account, not to deposit", () => {
     const html = render(0, 0, patch("0x0000000000000000000000000000000000000011"));
     expect(html).toContain("Transfer cash to this sub-account from your main account to start trading.");
+    expect(html).toContain('href="/accounts#transfer"');
     expect(html).not.toContain("Deposit funds to start trading.");
   });
 

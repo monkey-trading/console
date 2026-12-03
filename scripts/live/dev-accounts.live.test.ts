@@ -20,7 +20,7 @@ import { accountsFeed } from "../../src/lib/store/accounts-feed";
 import { attestEligibility, authorizeBrowser } from "../../src/lib/store/actions";
 import { chooseAccount } from "../../src/lib/store/acting";
 import { openSubAccount, transferCash } from "../../src/lib/store/sub-account-actions";
-import { actingName } from "../../src/lib/sub-accounts";
+import { accountNameOf, actingAddress } from "../../src/lib/sub-accounts";
 import { curl, startRig, until, VAULT, type Rig } from "./trading-kit";
 import { concat, encodeAbiParameters, keccak256, type Hex } from "viem";
 
@@ -143,9 +143,9 @@ describe("the Accounts page against a dev node", () => {
   it("makes the terminal act for the account chosen on the page", async () => {
     chooseAccount(rig.store, derived(0));
     await wait(() => snapshot().account?.balance === fixedFromInt(20_000), 30_000, "Sub-account 1's figures");
-    expect(actingName(snapshot())).toBe("Sub-account 1");
+    expect(accountNameOf(snapshot(), actingAddress(snapshot()) ?? "")).toBe("Sub-account 1");
     chooseAccount(rig.store, null);
     await wait(() => snapshot().account?.balance === fixedFromInt(40_000), 30_000, "the main account's figures");
-    expect(actingName(snapshot())).toBe("Main account");
+    expect(accountNameOf(snapshot(), actingAddress(snapshot()) ?? "")).toBe("Main account");
   });
 });

@@ -40,7 +40,7 @@ export function TransferForm({ rows, read }: { rows: readonly AccountRow[]; read
   const ready = value !== null && problem === null && !busy && !gate.blocked;
   const options = rows.map((r) => ({ value: r.address, label: r.name }));
   return (
-    <section aria-labelledby={`${id}-title`} className="rounded-xl border border-line-2 bg-ink-1 p-4">
+    <section id="transfer" aria-labelledby={`${id}-title`} className="rounded-xl border border-line-2 bg-ink-1 p-4">
       <h3 id={`${id}-title`} className="text-label tracking-caps text-fg-3 uppercase">Transfer</h3>
       <form onSubmit={(event) => { event.preventDefault(); if (ready && value !== null && source !== undefined && target !== undefined) void transferCash(store, source.address, target.address, value).then((moved) => moved && setAmount("")); }}>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
