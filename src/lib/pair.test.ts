@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { fixedFromInt } from "./fixed";
 import { afterSend, checkPair, offeredPairs, pairLegs, pairOrders, PAIRS_PROTOCOL, reachedFromBelow, startingPairSize, type PairDraft, type PairTyped } from "./pair";
+import { NO_FX_PRICE } from "./ticket";
 import { btcAt, q, quotedIn } from "./ticket-fixtures";
 import type { TicketLimits } from "./tier-view";
 
@@ -108,6 +109,16 @@ describe("a breakout", () => {
   it("is judged against the minimum in USD for a market quoted in another currency", async () => {
     const eur = await quotedIn("eur", 100, "1.2");
     expect(checkPair(eur, draft({ size: "0.01", prices: ["101", "99"] }), 0n, null)?.priceProblems).toEqual([expect.stringContaining("minimum order value"), expect.stringContaining("minimum order value")]);
+  });
+
+  it("is stopped for a growing leg in a market quoted in another currency whose exchange rate is missing, saying so, and not for a leg that only reduces", async () => {
+    const jpy = await quotedIn("jpy", 100, null);
+    const check = checkPair(jpy, draft({ size: "10", prices: ["101", "99"] }), 0n, null);
+    expect(check?.ready).toBe(false);
+    expect(check?.priceProblems).toEqual([NO_FX_PRICE, NO_FX_PRICE]);
+    // Short 20: the buy stop only reduces, so it needs no value; the sell stop grows and does.
+    const mixed = checkPair(jpy, draft({ size: "10", prices: ["101", "99"] }), fixedFromInt(-20), null);
+    expect(mixed?.priceProblems).toEqual([null, NO_FX_PRICE]);
   });
 
   it("asks for what is missing, saying nothing wrong of an empty field, and refuses a price that is not digits or not above zero", () => {
