@@ -51,6 +51,7 @@ export class ProviderSweep implements SweepWallet {
 
   async sweep(account: string, index: number, progress: Progress, current: () => boolean = () => true): Promise<string> {
     const { deployed } = await this.standing(account);
+    if (!current()) throw new Error("The wallet connection changed, so the sweep was not sent.");
     if (!deployed) {
       const factory = this.chain.subAccountFactory;
       if (factory === null || factory === undefined) throw new Error("This version of the app does not know where sub-accounts are created, so this one cannot be swept.");

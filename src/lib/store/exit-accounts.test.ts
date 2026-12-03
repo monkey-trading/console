@@ -169,4 +169,21 @@ describe("the exit of a sub-account", () => {
     await claimSubAccountExit(kit.store, SUB);
     expect(sub.sent.map((step) => step.kind)).toEqual(["claim"]);
   });
+
+  it("keeps the node's answer one root ahead and takes it when the vault reaches it", async () => {
+    const other = exitWatchKit();
+    other.client.exitAnswer = subProof(101);
+    other.wallet.exitFor = () => sub;
+    other.exit.vault = factsAt(100);
+    await other.connect();
+    await other.store.exit.refresh();
+    other.store.patch({ subAccounts: { acting: null, owned: [{ index: 0, account: SUB }], read: true } });
+    await other.store.subExits.read();
+    expect(other.store.getSnapshot().exit.subRows[0]?.record).toBeNull();
+    other.client.exitError = new Error("the node is gone");
+    other.exit.vault = factsAt(101);
+    await other.store.exit.refresh();
+    await other.store.subExits.readFresh();
+    expect(other.store.getSnapshot().exit.subRows[0]?.record?.proof.seq).toBe(101);
+  });
 });
