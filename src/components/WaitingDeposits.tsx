@@ -13,7 +13,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { waitText } from "@/lib/deposit-wait";
-import { FIRST_READ, STALE_STATUS, UNCHECKED_STATUS, afterRead, readWaiting, retentionNote, type WaitingShown } from "@/lib/deposit-wait-reads";
+import { FIRST_READ, SCANNING_STATUS, STALE_STATUS, UNCHECKED_STATUS, afterRead, readWaiting, retentionNote, type WaitingShown } from "@/lib/deposit-wait-reads";
 import { parseFixed } from "@/lib/fixed";
 import { formatUsdc } from "@/lib/vault";
 
@@ -70,6 +70,7 @@ export function WaitingDeposits() {
     <>
       <p role="status" className="sr-only">{mine?.announced ?? ""}</p>
       {deposits.length === 0 && mine?.failed === true && <p className="p-4 text-label text-fg-3">{UNCHECKED_STATUS}</p>}
+      {deposits.length === 0 && mine?.failed === false && mine.read?.complete === false && <p className="p-4 text-label text-fg-3">{SCANNING_STATUS}</p>}
       {deposits.length === 0 && mine?.failed === false && retained !== null && <p className="p-4 text-label text-fg-3">{retentionNote(retained)}</p>}
       {deposits.length > 0 && (
         <section aria-labelledby="waiting-deposits-title" className="p-4">
@@ -91,6 +92,7 @@ export function WaitingDeposits() {
             })}
           </ul>
           {stale && <p className="mt-2 text-label text-fg-3">{STALE_STATUS}</p>}
+          {mine?.read?.complete === false && <p className="mt-2 text-label text-fg-3">{SCANNING_STATUS}</p>}
           {retained !== null && <p className="mt-2 text-label text-fg-3">{retentionNote(retained)}</p>}
         </section>
       )}

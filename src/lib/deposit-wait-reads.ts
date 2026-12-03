@@ -19,16 +19,22 @@ export interface WaitingReads {
   heldDeposit(chainRef: string): Promise<HeldDepositWire | null>;
 }
 
-/** What one read carries to the next: the deposits it confirmed, and where each kind's scan of older events resumes. */
+/**
+ * What one read carries to the next: the deposits it confirmed, where each kind's scan of older events resumes, and the
+ * kinds whose scan has reached their oldest event at least once.
+ */
 export interface WaitingCarry {
   known: WaitingDeposit[];
   resume: Partial<Record<ScreeningKind, string>>;
+  reached: Partial<Record<ScreeningKind, true>>;
 }
 
 /** The deposits that wait or are held, whether any could not be confirmed by its route, and what the next read carries. */
 export interface WaitingRead {
   deposits: WaitingDeposit[];
   unconfirmed: boolean;
+  /** Whether every kind's events have been read to the oldest the server holds, so no deposit can be missing but by age. */
+  complete: boolean;
   carry: WaitingCarry;
   /** From when the server's history of the account begins, or null while it holds the whole of it. */
   retainedFromMs: number | null;
@@ -37,7 +43,7 @@ export interface WaitingRead {
 type ScreeningKind = "deposit_pending" | "deposit_held";
 
 /** What the first read carries: nothing known and no older scan under way. */
-export const FIRST_READ: WaitingCarry = { known: [], resume: {} };
+export const FIRST_READ: WaitingCarry = { known: [], resume: {}, reached: {} };
 
 /** Events a page of one kind holds, and the most pages read of each kind: a bound far above the deposits an account makes. */
 const PAGE = 100;
@@ -112,14 +118,37 @@ export async function readWaiting(reads: WaitingReads, account: string, carry: W
     return route.value === null ? [] : [route.value];
   });
   const resume: WaitingCarry["resume"] = {};
+  const reached: WaitingCarry["reached"] = { ...carry.reached };
   if (pending.resume !== undefined) resume.deposit_pending = pending.resume;
+  else reached.deposit_pending = true;
   if (held.resume !== undefined) resume.deposit_held = held.resume;
+  else reached.deposit_held = true;
   const bounds = [pending.retainedFromMs, held.retainedFromMs].filter((ms) => ms !== null);
-  return { deposits, unconfirmed: routes.some((route) => route.status === "rejected"), carry: { known: deposits, resume }, retainedFromMs: bounds.length === 0 ? null : Math.max(...bounds) };
+  return {
+    deposits,
+    unconfirmed: routes.some((route) => route.status === "rejected"),
+    complete: reached.deposit_pending === true && reached.deposit_held === true,
+    carry: { known: deposits, resume, reached },
+    retainedFromMs: bounds.length === 0 ? null : Math.max(...bounds),
+  };
 }
 
-/** The deposits' state as it is announced: each one's reference, whether it is held and why, and whether it is confirmed. */
-const stateOf = (deposits: readonly WaitingDeposit[], unconfirmed: boolean): string => `${deposits.map((d) => `${d.chainRef}:${d.held}:${d.reason}`).join(",")}|${unconfirmed}`;
+/** What the region and the list are built from: the deposits, whether any is unconfirmed, and whether the scan is complete. */
+type Waiting = Pick<WaitingRead, "deposits" | "unconfirmed" | "complete">;
+
+/** The deposits' state as it is announced: each one's reference, whether it is held and why, and whether it is confirmed and complete. */
+const stateOf = (waiting: Waiting): string => `${waiting.deposits.map((d) => `${d.chainRef}:${d.held}:${d.reason}`).join(",")}|${waiting.unconfirmed}|${waiting.complete}`;
+
+/** Each deposit's amount and state in sentences, then whether that is unconfirmed or older events are still being read; null for none. */
+function described(waiting: Waiting, declared: boolean | null): string | null {
+  const lines = waiting.deposits.map((deposit) => `Your deposit of ${usdcOf(deposit.amount)} is ${deposit.held ? "held" : "waiting"}. ${waitText(deposit.held, deposit.reason, declared).why}`);
+  if (waiting.unconfirmed) lines.push(STALE_STATUS);
+  if (!waiting.complete) lines.push(SCANNING_STATUS);
+  return lines.length === 0 ? null : lines.join(" ");
+}
+
+/** What the region says once the last waiting deposit has gone, or an empty list's scan has reached the oldest events. */
+const NONE_WAITING = "None of your deposits is waiting for the eligibility check.";
 
 /**
  * What a polite status region announces when the deposits go from `previous` to `next`: each deposit's amount and state in
@@ -127,36 +156,33 @@ const stateOf = (deposits: readonly WaitingDeposit[], unconfirmed: boolean): str
  * finds none or a read that changes nothing (null keeps the text announced before). Two deposits of one amount held or
  * waiting for one reason read alike, as they do in the list.
  */
-export function waitingAnnouncement(previous: { deposits: readonly WaitingDeposit[]; unconfirmed: boolean } | null, next: { deposits: readonly WaitingDeposit[]; unconfirmed: boolean }, declared: boolean | null = null): string | null {
-  if (previous !== null && stateOf(previous.deposits, previous.unconfirmed) === stateOf(next.deposits, next.unconfirmed)) return null;
-  if (next.deposits.length === 0) return previous === null || previous.deposits.length === 0 ? null : "None of your deposits is waiting for the eligibility check any more.";
-  const lines = next.deposits.map((deposit) => `Your deposit of ${usdcOf(deposit.amount)} is ${deposit.held ? "held" : "waiting"}. ${waitText(deposit.held, deposit.reason, declared).why}`);
-  return [...lines, ...(next.unconfirmed ? [STALE_STATUS] : [])].join(" ");
+export function waitingAnnouncement(previous: Waiting | null, next: Waiting, declared: boolean | null = null): string | null {
+  if (previous !== null && stateOf(previous) === stateOf(next)) return null;
+  return described(next, declared) ?? (previous === null || (previous.deposits.length === 0 && previous.complete && !previous.unconfirmed) ? null : NONE_WAITING);
 }
 
-/** What the status region says once a read succeeds after a failure: the deposits' state again, or that none waits. */
-function recoveredAnnouncement(next: { deposits: readonly WaitingDeposit[]; unconfirmed: boolean }, declared: boolean | null = null): string {
-  return waitingAnnouncement(null, next, declared) ?? "Your deposits have been checked again, and none is waiting for the eligibility check.";
-}
-
-/** What the list shows and has announced: the last read that succeeded, whether the latest failed, and the region's text. */
+/** What the list shows and has announced: the last read that succeeded, whether the latest failed, the region's text, and the declaration it was worded for. */
 export interface WaitingShown {
   read: WaitingRead | null;
   failed: boolean;
   announced: string;
+  declared: boolean | null;
 }
 
 /**
- * What the list shows after a read that found `next`, or failed (null), given what it showed before: a failure keeps the
- * deposits and is announced once, and the first success after it announces the deposits' state afresh.
+ * What the list shows after a read that found `next`, or failed (null), given what it showed before and whether the account
+ * has declared now: a failure keeps the deposits and is announced once, the first success after it announces the deposits'
+ * state afresh, and so does a read after the declaration has changed the words.
  */
 export function afterRead(previous: WaitingShown | null, next: WaitingRead | null, declared: boolean | null = null): WaitingShown {
   if (next === null) {
     const failure = (previous?.read?.deposits.length ?? 0) > 0 ? STALE_STATUS : UNCHECKED_STATUS;
-    return { read: previous?.read ?? null, failed: true, announced: previous?.failed === true ? previous.announced : failure };
+    return { read: previous?.read ?? null, failed: true, announced: previous?.failed === true ? previous.announced : failure, declared: previous?.declared ?? declared };
   }
-  const announced = previous?.failed === true ? recoveredAnnouncement(next, declared) : (waitingAnnouncement(previous?.read ?? null, next, declared) ?? previous?.announced ?? "");
-  return { read: next, failed: false, announced };
+  if (previous?.failed === true) return { read: next, failed: false, announced: described(next, declared) ?? "Your deposits have been checked again, and none is waiting for the eligibility check.", declared };
+  const changed = waitingAnnouncement(previous?.read ?? null, next, declared);
+  const reworded = previous !== null && previous.declared !== declared ? described(next, declared) : null;
+  return { read: next, failed: false, announced: changed ?? reworded ?? previous?.announced ?? "", declared };
 }
 
 /** A deposit's USD amount as the list shows it. */
@@ -172,5 +198,7 @@ export function retentionNote(retainedFromMs: number): string {
 
 /** What the list says when the latest status could not be read. */
 export const STALE_STATUS = "The status of these deposits could not be refreshed, so it may be out of date. The page will try again automatically.";
+/** What the list and the region say while older screening events are still being read, a stretch each read. */
+export const SCANNING_STATUS = "Your older deposits are still being checked, so a deposit that is not yet credited may not be listed yet.";
 /** What the page says when no deposit could be checked at all. */
 export const UNCHECKED_STATUS = "The status of your deposits could not be checked, so a deposit that is not yet credited may not be listed here. The page will try again automatically.";
