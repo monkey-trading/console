@@ -163,7 +163,9 @@ if scenario == "notes":
     cfg["genesis"]["notes"] = {"coupon_bps": 500, "tier_boosts_bps": [0, 500, 1000], "coverage_bps": 30000, "redemption_notice_ms": 2419200000, "cut_notice_ms": 3024000000}
 if scenario == "subaccounts":
     # Mock custody reads no factory from a chain, so the config names one (a dev build only; a production build refuses the section).
-    cfg["custody"]["sub_accounts"] = {"factory": "0x00000000000000000000000000000000000000f1", "init_code_hash": "0x" + "5a" * 32}
+    cfg["custody"]["sub_accounts"] = {"factory": "0x00000000000000000000000000000000000000f1", "init_code_hash": "0x" + "5a" * 32,
+                               # Read from the chain by a node with EVM custody; mock custody reads none, but the section names them.
+                               "factory_code_hash": "0x" + "5b" * 32, "implementation_code_hash": "0x" + "5c" * 32}
 cfg["metrics"]["listen"] = f"127.0.0.1:{metrics}"
 # Anvil account 0, the published access-source test authority the fixture signs with.
 cfg["access"] = {"source": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", "endpoint": f"http://127.0.0.1:{access}",
