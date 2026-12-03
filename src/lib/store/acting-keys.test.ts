@@ -7,7 +7,7 @@ import { sessionKeySigner } from "../engine/session-key-class";
 import { sessionKeyName } from "../engine/session-key-store";
 import { settle } from "../engine/test-kit";
 import { buy, open, rig, sub, walletOf } from "./acting-kit";
-import { chooseAccount } from "./acting";
+import { chooseAccount, noteSubKeysRevoked } from "./acting";
 import { disconnectWallet, placeOrder } from "./actions";
 import { replaceOldestKey } from "./key-slot";
 import { keyScope } from "./session";
@@ -210,5 +210,16 @@ describe("another tab ending the sub-account's key", () => {
     storage.held.delete(name);
     storedKeyChanged(store, name);
     expect(store.getSnapshot().wallet).toBeNull();
+  });
+});
+
+describe("a revocation by another browser", () => {
+  it("frees the cap refusal of the sub-account in use though this browser holds no key", async () => {
+    const { store } = await rig();
+    chooseAccount(store, sub(0));
+    await settle();
+    store.patch({ sessionRefusal: { kind: "too_many_session_keys", max: 10 } });
+    noteSubKeysRevoked(store, [{ type: "session_key_revoked", account: sub(0), session_key: `0x${"77".repeat(20)}` }]);
+    expect(store.getSnapshot().sessionRefusal).toBeNull();
   });
 });

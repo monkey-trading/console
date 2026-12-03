@@ -13,7 +13,7 @@ import type { AccountView, EngineEvent, Reject } from "../engine/types";
 import { fixedToWire, parseFixed } from "../fixed";
 import { MAX_SUB_ACCOUNTS } from "../sub-accounts";
 import { withdrawable } from "./funds";
-import { checkAccess, identifySigner } from "./orders";
+import { checkAccess, identifySigner, MAX_INPUT } from "./orders";
 import type { MockState } from "./state";
 
 /** One USDC, the least a transfer moves. */
@@ -90,7 +90,7 @@ export function transferFunds(state: MockState, req: TransferRequest): ActionRes
   identifySigner(state, req.account, source, req.auth);
   const refuse = (reason: Reject) => logged(state, "access_transfer_funds", { type: "transfer_rejected", account: req.account, to: req.to, amount: req.amount, reason });
   const amount = parseFixed(req.amount);
-  if (amount === null || amount <= 0n) return refuse({ kind: "invalid_amount" });
+  if (amount === null || amount <= 0n || amount > MAX_INPUT) return refuse({ kind: "invalid_amount" });
   if (amount < MIN_TRANSFER) return refuse({ kind: "below_minimum_transfer", minimum: "1" });
   const available = withdrawable(state, req.account);
   if (amount > available) return refuse({ kind: "insufficient_funds", available: fixedToWire(available) });

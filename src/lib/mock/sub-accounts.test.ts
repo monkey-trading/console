@@ -234,3 +234,13 @@ describe("one tier across the owner's accounts", () => {
   });
 });
 
+
+describe("a transfer past the engine's input limit", () => {
+  it("is refused as an invalid amount, though the cash is there", async () => {
+    const node = await funded(1_000);
+    await open(node, 0);
+    node.client.state.account(ME).balance = fixedFromInt(2_000_000_000);
+    node.client.state.credited.add(ME);
+    expect((await transfer(node, subAccountAddress(ME, 0), "1000000001")).events[0]).toMatchObject({ type: "transfer_rejected", reason: { kind: "invalid_amount" } });
+  });
+});

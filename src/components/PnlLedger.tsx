@@ -32,7 +32,8 @@ export function PnlLedger() {
   const subscribe = store.subscribe;
   // Each is a slice of the store whose value holds still across price patches, so only a ledger change redraws this.
   const ledger = useSyncExternalStore(subscribe, () => store.getSnapshot().ledger, () => store.getSnapshot().ledger);
-  const address = useSyncExternalStore(subscribe, () => store.getSnapshot().wallet === null ? "" : actingAddress(store.getSnapshot()) ?? "", () => "");
+  // Held until the account read has settled which account is in use, so a remembered sub-account is not preceded by the main account's rows.
+  const address = useSyncExternalStore(subscribe, () => (store.getSnapshot().wallet === null || !store.getSnapshot().accountRead ? "" : actingAddress(store.getSnapshot()) ?? ""), () => "");
   const markets = useSyncExternalStore(subscribe, () => marketKey(store), () => marketKey(store));
   useEffect(() => (address === "" ? undefined : store.ledger.open(address)), [store, address]);
   const names = useMemo(() => new Map(markets.split(";").filter(Boolean).map((entry) => {

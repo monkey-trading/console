@@ -134,10 +134,11 @@ export function subKeyEnded(store: ConsoleStore, account: string, surface: Notic
 export function noteSubKeysRevoked(store: ConsoleStore, events: StreamMessage["events"]): void {
   const wallet = store.liveWallet;
   for (const e of events) {
-    if (e.type !== "session_key_revoked" || store.subKeys.addressOf(e.account) !== e.session_key.toLowerCase()) continue;
-    // A freed slot of the account in use lets it ask for a key again.
+    if (e.type !== "session_key_revoked") continue;
+    // A freed slot of the account in use lets it ask for a key again, whichever key was revoked.
     const refusal = store.getSnapshot().sessionRefusal;
-    if (isActing(store.getSnapshot(), e.account) && refusal !== null && revokeClears(refusal)) store.patch({ sessionRefusal: null });
+    if (isActing(store.getSnapshot(), e.account) && store.getSnapshot().subAccounts.acting !== null && refusal !== null && revokeClears(refusal)) store.patch({ sessionRefusal: null });
+    if (store.subKeys.addressOf(e.account) !== e.session_key.toLowerCase()) continue;
     store.subKeys.drop(e.account);
     if (wallet !== null && store.deps.persistence !== undefined) removeSessionKey(store.deps.persistence, keyScope(store, wallet, e.account), e.session_key);
   }
