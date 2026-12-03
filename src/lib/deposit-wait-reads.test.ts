@@ -191,6 +191,8 @@ describe("waitingStatus", () => {
 
   it("says that none waits of the deposits made in the window the server's history covers, when it begins anywhere", () => {
     expect(waitingStatus(view([], { hadRows: true, retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }), null)).toBe("None of your deposits made since 2026-11-03 04:00 UTC is waiting for the eligibility check.");
+    // A start within a minute is named at the next minute, so the sentence claims no time the history does not hold.
+    expect(waitingStatus(view([], { hadRows: true, retainedFromMs: Date.UTC(2026, 10, 3, 4, 0, 45) }), null)).toBe("None of your deposits made since 2026-11-03 04:01 UTC is waiting for the eligibility check.");
   });
 
   it("says each deposit's amount, state and what releases it, and whether that may be out of date", () => {
@@ -219,6 +221,7 @@ describe("the list's window", () => {
   it("names where the server's history begins in the heading, and no window while it holds the whole of it", () => {
     expect(waitingHeading(view([row("0xa:1", 5)], { retainedFromMs: Date.UTC(2026, 10, 3, 4, 0) }))).toBe("Deposits not yet credited since 2026-11-03 04:00 UTC");
     expect(waitingHeading(view([row("0xa:1", 5)]))).toBe("Deposits not yet credited");
+    expect(waitingHeading(view([row("0xa:1", 5)], { retainedFromMs: Date.UTC(2026, 10, 3, 4, 0, 0, 1) }))).toBe("Deposits not yet credited since 2026-11-03 04:01 UTC");
   });
 
   it("keeps a separate line only for older deposits a load left unchecked, never for where the history begins", () => {

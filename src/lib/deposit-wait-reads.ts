@@ -184,9 +184,12 @@ function usdcOf(amount: string): string {
   return fixed === null ? "an amount that cannot be shown" : formatUsdc(fixed);
 }
 
+/** Where the server's history begins, as the list names its window: rounded up to the minute, so the window never claims time the history does not hold. */
+const windowStart = (retainedFromMs: number): string => historyStart(Math.ceil(retainedFromMs / 60_000) * 60_000);
+
 /** The list's heading, naming the window its history covers, from where the server's history begins, when it begins anywhere. */
 export function waitingHeading(view: Pick<WaitingView, "retainedFromMs">): string {
-  return view.retainedFromMs === null ? "Deposits not yet credited" : `Deposits not yet credited since ${historyStart(view.retainedFromMs)}`;
+  return view.retainedFromMs === null ? "Deposits not yet credited" : `Deposits not yet credited since ${windowStart(view.retainedFromMs)}`;
 }
 
 /**
@@ -201,7 +204,7 @@ export function waitingStatus(view: WaitingView, declared: boolean | null): stri
     if (!view.hadRows) return "";
     const note = coverageNote(view);
     if (note !== null) return `None of the deposits checked here is waiting for the eligibility check. ${note}`;
-    return view.retainedFromMs === null ? "None of your deposits is waiting for the eligibility check." : `None of your deposits made since ${historyStart(view.retainedFromMs)} is waiting for the eligibility check.`;
+    return view.retainedFromMs === null ? "None of your deposits is waiting for the eligibility check." : `None of your deposits made since ${windowStart(view.retainedFromMs)} is waiting for the eligibility check.`;
   }
   const lines = view.rows.map((row) => {
     const text = waitText(row.held, row.reason, declared);
