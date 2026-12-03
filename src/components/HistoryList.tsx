@@ -16,6 +16,7 @@ const KIND: Partial<Record<EngineEvent["type"], string>> = {
   position_levels_set: "Position", position_level_triggered: "Position", position_levels_removed: "Position", guaranteed_stop_filled: "Position",
   notes_subscribed: "Senior notes", notes_redemption_queued: "Senior notes", notes_redeemed: "Senior notes", notes_rejected: "Senior notes",
   sub_account_opened: "Sub-account", sub_account_rejected: "Sub-account", funds_transferred: "Transfer", funds_received: "Transfer", transfer_rejected: "Transfer",
+  award_approved: "Bug bounty", award_paid: "Bug bounty",
 };
 
 export function HistoryList() {
