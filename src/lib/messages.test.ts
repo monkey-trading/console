@@ -122,6 +122,15 @@ describe("a fill's line", () => {
     expect(describeEvent(fill, () => "EUR-USD")).toBe("Bought 1,000,000 EUR-USD at 1.08004 (spread 0.4 bps)");
   });
 
+  it("adds the exchange rate a fill in a market quoted in another currency converted at, exactly as the fill gives it", () => {
+    const yen = { ...fill, qty: "10", price: "38500.5", index: "38500", fx_index: "0.006693412" };
+    expect(describeEvent(yen, () => "JP225")).toBe("Bought 10 JP225 at 38,500.5 (spread 0.1 bps, converted to USD at an exchange rate of 0.006693412)");
+  });
+
+  it("gives no exchange rate for a fill in a market quoted in USD", () => {
+    expect(describeEvent(fill, () => "EUR-USD")).not.toContain("exchange rate");
+  });
+
   it("adds a close's hold and fee rate, and marks a close-out", () => {
     const close = { ...fill, side: "sell" as const, price: "1.0799568", hold_ms: 65_000, profit_fee_bps: 6_301, position: "0", liquidation: true };
     expect(describeEvent(close, () => "EUR-USD")).toBe("Close-out: Sold 1,000,000 EUR-USD at 1.07995 (spread 0.4 bps, held 1m 05s, profit fee 63.01%)");
