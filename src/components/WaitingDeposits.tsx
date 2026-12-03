@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 
 import { waitText } from "@/lib/deposit-wait";
 import { WaitingFollower } from "@/lib/deposit-wait-follow";
-import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, coverageNote, waitingStatus, type WaitingView } from "@/lib/deposit-wait-reads";
+import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, coverageNote, waitingHeading, waitingStatus, type WaitingView } from "@/lib/deposit-wait-reads";
 import { parseFixed } from "@/lib/fixed";
 import { formatUsdc } from "@/lib/vault";
 
@@ -55,7 +55,7 @@ export function WaitingDeposits() {
       {view.rows.length === 0 && !view.stale && view.loaded && note !== null && <p className="p-4 text-label text-fg-3">{note}</p>}
       {view.rows.length > 0 && (
         <section aria-labelledby="waiting-deposits-title" className="p-4">
-          <h4 id="waiting-deposits-title" className="text-label tracking-caps text-fg-3 uppercase">Deposits not yet credited</h4>
+          <h4 id="waiting-deposits-title" className="text-label tracking-caps text-fg-3 uppercase">{waitingHeading(view)}</h4>
           <ul className="mt-3 space-y-2">
             {view.rows.map((deposit) => {
               const text = waitText(deposit.held, deposit.reason, declared);
