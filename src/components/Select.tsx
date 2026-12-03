@@ -119,13 +119,13 @@ export function Select<T extends string>({ label, value, options, onChange, alig
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
-        aria-labelledby={`${id}-label ${id}-button`}
+        aria-labelledby={hideLabel ? `${id}-button ${id}-label` : `${id}-label ${id}-button`}
         id={`${id}-button`}
         onClick={() => {
           setActive(Math.max(selected, 0));
           setOpen(!open);
         }}
-        className={`${hideLabel ? "" : "mt-1 "}flex min-h-11 w-full items-center justify-between gap-2 rounded border border-edge bg-ink px-2 py-2 text-left text-data text-fg hover:border-glow focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0`}
+        className={`${hideLabel ? "" : "mt-1 "}flex min-h-11 w-full items-center justify-between gap-2 rounded border border-edge bg-ink px-2 py-2 text-left text-data text-fg hover:border-glow focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0 disabled:cursor-not-allowed disabled:border-line-2 disabled:text-fg-3 disabled:hover:border-line-2`}
       >
         <span className="truncate">{options[selected]?.label ?? ""}</span>
         <span aria-hidden="true" className="text-fg-3">▾</span>

@@ -17,7 +17,7 @@ import { shortHex } from "../format";
 import { liveSessionKey } from "./session";
 import { domainOf, errorText, signed } from "./signing";
 import type { ConsoleStore } from "./store";
-import { revocationFreesSlot, sessionEnded } from "./wallet-session";
+import { mainKeyDied, revocationFreesSlot } from "./wallet-session";
 
 /** How often the list is read when nothing tells the page it changed: the node signs every answer, so this is slow. */
 export const SESSION_REFRESH_MS = 60_000;
@@ -130,7 +130,7 @@ export class SessionList {
         revocationFreesSlot(store);
         // Worked out after the signature: a login in another tab may have replaced the key meanwhile, and then only the old one was revoked.
         // The stream's copy of this revocation may already have ended the session, in which case this does nothing.
-        if (store.sessionKey?.address.toLowerCase() === address.toLowerCase()) return sessionEnded(store, null);
+        if (store.sessionKey?.address.toLowerCase() === address.toLowerCase()) return mainKeyDied(store, null);
       }
       if (this.mayRead()) void this.read();
     } finally {

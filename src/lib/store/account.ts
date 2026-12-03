@@ -68,9 +68,11 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
       store.subKeys.deferred = true;
       return;
     }
+    // A choice a move to another server carried is the account the outcomes it carried belong to, so they stay.
+    const carried = settled !== null && store.subKeys.selection === settled;
     commitSettled(store, wallet.address, decided);
     // A selection restored from the browser changes the account as a choice does: what was read for the other is dropped first.
-    if (settled !== store.getSnapshot().subAccounts.acting) applyActing(store, settled);
+    if (settled !== store.getSnapshot().subAccounts.acting) applyActing(store, settled, carried);
     store.patch({ subAccounts: { acting: settled, owned, read: decided.restorable || store.getSnapshot().subAccounts.read }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
     decideSetup(store, keyAtRead);
     if (withHistory || (store.getSnapshot().history.length === 0 && quiet?.resting(emptyHistory) !== true)) {

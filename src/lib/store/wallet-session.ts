@@ -132,6 +132,8 @@ export function adoptStoredKey(store: ConsoleStore, wallet: Wallet): StoredKey["
 /** A key of this account was revoked: a refusal for the live-key cap no longer holds, so setup asks for a key again. Another kind of refusal stays. */
 export function revocationFreesSlot(store: ConsoleStore): void {
   const refusal = store.getSnapshot().sessionRefusal;
+  // The wallet's own keys count against the main account's cap; a sub-account's refusal is its own.
+  if (store.getSnapshot().subAccounts.acting !== null) return;
   if (refusal !== null && revokeClears(refusal)) store.patch({ sessionRefusal: null });
 }
 
@@ -139,7 +141,7 @@ export function revocationFreesSlot(store: ConsoleStore): void {
  * The main account's key is dead, by expiry or revocation. While the terminal acts for a sub-account with a key of its own it does not end
  * the connection: the key alone is dropped, and the main account's next request authorizes this browser again.
  */
-function mainKeyDied(store: ConsoleStore, why: string): void {
+export function mainKeyDied(store: ConsoleStore, why: string | null): void {
   if (store.getSnapshot().subAccounts.acting === null) sessionEnded(store, why);
   else forgetSessionKey(store);
 }
@@ -185,6 +187,8 @@ export function storedKeyChanged(store: ConsoleStore, name: string | null): void
     return;
   }
   if (sessionExpiresAt === 0) return; // this tab holds no key, so nothing of it has ended
+  // With a sub-account in use and its own key, the main key's end is this tab's to take quietly, as its own expiry would be.
+  if (store.getSnapshot().subAccounts.acting !== null) return forgetSessionKey(store);
   clearChoiceIf(storage, ownChoice(wallet));
   dropWallet(store, false);
   store.notify("wallet", KEY_ENDED_ELSEWHERE, "info");

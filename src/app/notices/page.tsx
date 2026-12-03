@@ -37,7 +37,7 @@ export default function Page() {
           expires, which is within a day. The session key can never move funds, so your wallet still asks you to
           approve each deposit, withdrawal and claim. The session key is removed when you disconnect, when it
           expires or is revoked, when your wallet app ends the WalletConnect session, or when the server stops
-          accepting it, and your wallet is then disconnected in every tab. Disconnecting in the app also asks your
+          accepting it, and your wallet is then disconnected in every tab, except in a tab acting for a sub-account with a session key of its own, which drops only the main account's key. Disconnecting in the app also asks your
           wallet to revoke the session key, and a key that is not revoked expires on its own. A key for an account
           that no open tab is using remains stored until a wallet next connects in this browser and finds that the
           key has expired. The app never stores your wallet&apos;s own keys.

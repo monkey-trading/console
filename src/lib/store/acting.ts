@@ -96,7 +96,7 @@ export function chooseAccount(store: ConsoleStore, target: string | null): void 
 }
 
 /** Switches the held state of the account to `acting` (null for the main account); screens show the account as not read until its read lands: what was read or streamed for the other is dropped, as for another wallet. */
-export function applyActing(store: ConsoleStore, acting: string | null): void {
+export function applyActing(store: ConsoleStore, acting: string | null, keepOutcomes = false): void {
   const state = store.getSnapshot();
   if (state.wallet === null) return;
   const address = (acting ?? state.wallet.address).toLowerCase();
@@ -106,7 +106,7 @@ export function applyActing(store: ConsoleStore, acting: string | null): void {
     subAccounts: { ...state.subAccounts, acting },
     account: null, accountRead: false, history: [], historyBegins: null, accountHistory: "waiting", quotes: {}, quoteError: null, quoted: [], sessionRefusal: null,
     // Only what belongs to the account goes: the wallet's own notices (an account's close-out, Funding, the exit, staking) stay.
-    notices: Object.fromEntries(Object.entries(state.notices).filter(([surface]) => !ACCOUNT_SURFACES.includes(surface as NoticeSurface))),
+    notices: keepOutcomes ? state.notices : Object.fromEntries(Object.entries(state.notices).filter(([surface]) => !ACCOUNT_SURFACES.includes(surface as NoticeSurface))),
     feed: state.feed.filter((line) => line.account === undefined || line.account === address),
   });
 }

@@ -163,7 +163,7 @@ describe("a login that lands after a switch", () => {
 });
 
 describe("where no switcher shows a selection", () => {
-  it("does not restore the remembered sub-account for a read-only account, nor store its sub-account list", async () => {
+  it("does not restore the remembered sub-account for a read-only account", async () => {
     const first = await rig();
     chooseAccount(first.store, sub(0));
     const watching = await openWatching(first.node, first.storage, DEMO_ADDRESS);

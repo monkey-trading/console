@@ -38,8 +38,8 @@ function accountNoticeOf(message: StreamMessage, viewer: string | readonly strin
   const closedOutEvents = message.events.filter((event) => event.type === "close_out" && isMine(event, viewer));
   if (closedOutEvents.length > 0) return failure(`Your positions were closed out because your equity fell below the close-out level${params === null ? "" : ` of ${params.closeoutLevelBps / 100}% of your margin requirement`}. They were closed at the market price, and the details are shown in History.`, ...closedOutEvents);
   // A trailing stop an order named that its fill could not attach: the order was executed without it.
-  const unattachedEvents = message.events.filter((event) => event.type === "position_levels_removed" && isMine(event, viewer) && event.trail_bps !== undefined && (event.reason === "too_many_trails" || event.reason === "trail_unpriceable"));
-  const unattached = unattachedEvents.flatMap((event) => (event.type === "position_levels_removed" && event.trail_bps !== undefined && (event.reason === "too_many_trails" || event.reason === "trail_unpriceable") ? [trailNotAttachedSentence(symbolOf(event.market), event.trail_bps, event.reason)] : []));
+  const unattachedEvents = message.events.filter((event): event is Extract<StreamMessage["events"][number], { type: "position_levels_removed" }> & { trail_bps: number } => event.type === "position_levels_removed" && isMine(event, viewer) && event.trail_bps !== undefined && (event.reason === "too_many_trails" || event.reason === "trail_unpriceable"));
+  const unattached = unattachedEvents.map((event) => trailNotAttachedSentence(symbolOf(event.market), event.trail_bps, event.reason as "too_many_trails" | "trail_unpriceable"));
   if (unattached.length > 0) return failure(unattached.join(" "), ...unattachedEvents);
   const triggers: StreamMessage["events"] = [];
   const reached = message.events.flatMap((event, at) => {

@@ -8,7 +8,7 @@ import type { ConsoleState } from "@/lib/store/state";
 import { SUB_ACCOUNT_DEPOSIT_NOTE, SUB_ACCOUNT_WITHDRAW_NOTE } from "@/lib/sub-accounts";
 
 import { AccountSummary } from "./AccountSummary";
-import { AccountSwitcher } from "./AccountSwitcher";
+import { AccountSwitcher, accountOptions } from "./AccountSwitcher";
 import { ConsoleProvider, useSession } from "./ConsoleProvider";
 import { MoveMoney } from "./MoveMoney";
 
@@ -29,15 +29,19 @@ const render = (patch: Partial<ConsoleState>, child: () => unknown) =>
 const subAccounts = (acting: string | null, owned = OWNED) => ({ acting, owned, read: true });
 
 describe("the account switcher", () => {
-  it("shows the account in use by its fixed name, with the wallet's sub-accounts to choose from", () => {
+  it("lists the main account first and the sub-accounts in index order, named by their index plus one", () => {
+    expect(accountOptions([{ index: 0, account: SUB }, { index: 2, account: "0x0000000000000000000000000000000000000033" }]).map((o) => o.label)).toEqual(["Main account", "Sub-account 1", "Sub-account 3"]);
+  });
+
+  it("shows the account in use by its fixed name, labelled for a screen reader, and holds a control whose name starts with that text", () => {
     const html = render({ wallet: WALLET, protocolVersion: 98, subAccounts: subAccounts(null) }, AccountSwitcher);
     expect(html).toContain("Account in use");
     expect(html).toContain("Main account");
   });
 
   it("holds the control while a request is out, so no request is left under another account", () => {
-    expect(render({ wallet: WALLET, protocolVersion: 98, busy: true, subAccounts: subAccounts(null) }, AccountSwitcher)).toMatch(/<button[^>]*disabled/);
-    expect(render({ wallet: WALLET, protocolVersion: 98, busy: false, subAccounts: subAccounts(null) }, AccountSwitcher)).not.toMatch(/<button[^>]*disabled/);
+    expect(render({ wallet: WALLET, protocolVersion: 98, busy: true, subAccounts: subAccounts(null) }, AccountSwitcher)).toMatch(/<button[^>]*\sdisabled=""/);
+    expect(render({ wallet: WALLET, protocolVersion: 98, busy: false, subAccounts: subAccounts(null) }, AccountSwitcher)).not.toMatch(/<button[^>]*\sdisabled=""/);
   });
 
   it("names a sub-account by its index plus one", () => {

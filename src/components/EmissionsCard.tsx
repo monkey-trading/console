@@ -42,7 +42,8 @@ export function EmissionsCard({ claim, pending = { kind: "none" } }: { claim: ()
   };
   const idle = !state.busy;
   // From V68 the account's tier adds a share to its emission weight: undefined while the account is read, null from a node that does not serve it.
-  const volume = state.account?.volume;
+  // The boost is the owner's tier's: a sub-account no cash has reached has no read of its own, so the main account's stands in.
+  const volume = (state.account ?? (state.subAccounts.acting === null ? null : state.mainAccount))?.volume;
   const boost = volume === undefined ? (state.accountRead ? null : undefined) : volume.emissionsBoostBps === null ? null : { bps: volume.emissionsBoostBps, tier: volume.tier };
   const accrued = formatMonkey(position.accrued);
   // Not read yet: no wallet the page load may still connect, a connected one whose account, or whose closed periods, have not been read. The card then holds its claimable layout with a dash, as it does while the vault's record that decides the claim is read.

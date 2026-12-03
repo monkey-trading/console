@@ -14,7 +14,7 @@ import { moveToNode } from "./node-move";
 import { keyScope } from "./session";
 import { ConsoleStore } from "./store";
 import { followWallet } from "./wallet-follow";
-import { walletLeft, walletSessionEnded } from "./wallet-session";
+import { storedKeyChanged, walletLeft, walletSessionEnded } from "./wallet-session";
 
 /** A store for the node the console moves to, which has read nothing yet. */
 function successor(old: Awaited<ReturnType<typeof rig>>, storage?: ReturnType<typeof memoryStorage>) {
@@ -139,10 +139,10 @@ describe("leaving a connection", () => {
     expect(storage.held.has(name)).toBe(false);
   });
 
-  it("forgets a selection a move carried but the successor had not settled", async () => {
+  it("forgets a selection a move carried but the successor had not settled, when the connection ends", async () => {
     const { store } = await rig();
     store.subKeys.selection = sub(0);
-    store.subKeys.clear();
+    walletLeft(store);
     expect(store.subKeys.selection).toBeNull();
   });
 });
@@ -161,5 +161,36 @@ describe("the main key's death while a sub-account is in use", () => {
     store.patch({ sessionExpiresAt: 1, now: 3 });
     await settle();
     expect(store.getSnapshot().wallet).toBeNull(); // with the main account in use, an expired key still ends the connection
+  });
+});
+
+describe("what a move carries for the sub-account in use", () => {
+  it("keeps the outcomes it carried through the restore of the account they belong to", async () => {
+    const old = await rig(2, 20_000);
+    chooseAccount(old.store, sub(0));
+    await settle();
+    old.store.notify("ticket", "The server did not respond. The request may still have been executed.");
+    const next = successor(old);
+    await moveToNode(old.store, next);
+    for (let i = 0; i < 4; i += 1) {
+      await settle();
+      await next.refresh(true);
+    }
+    expect(next.getSnapshot().subAccounts.acting).toBe(sub(0));
+    expect(next.getSnapshot().notices.ticket?.text).toContain("did not respond");
+  });
+});
+
+describe("the main key's end seen in another tab while a sub-account is in use", () => {
+  it("drops the key alone, as its own expiry would", async () => {
+    const storage = memoryStorage();
+    const { store } = await rig(2, 20_000, storage);
+    chooseAccount(store, sub(0));
+    await settle();
+    const name = sessionKeyName(keyScope(store, walletOf(store), walletOf(store).address));
+    storage.held.delete(name);
+    storedKeyChanged(store, name);
+    expect(store.getSnapshot().wallet).not.toBeNull();
+    expect(store.sessionKey).toBeNull();
   });
 });
