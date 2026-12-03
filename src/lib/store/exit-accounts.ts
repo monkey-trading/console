@@ -133,15 +133,17 @@ export class SubAccountExits {
       if (!holdsAnything(proof, accountClaim, verdict.finalDistributionOwed, verdict.finalPaidApprovals)) return null;
       return { ...scope, proof, checkpointAt, accountClaim, distributionOwed, paidApprovals };
     };
-    const saved = readStoredExit(storage, scope).record ?? this.kept.get(row.account) ?? null;
+    const held = this.kept.get(row.account);
+    const stored = readStoredExit(storage, scope).record;
+    const saved = held?.proof.root === root ? held : (stored ?? held ?? null);
     if (saved !== null && saved.proof.root === root) {
       const kept = await take(saved.proof);
       if (kept !== null) return kept;
     }
     const waiting = this.ahead.get(row.account);
     if (waiting !== undefined && waiting.root === root) {
+      const kept = await take(waiting); // a check that fails to run keeps it for the next read
       this.ahead.delete(row.account);
-      const kept = await take(waiting);
       if (kept !== null) {
         this.kept.set(row.account, kept);
         const storing = writeStoredExit(storage, kept);
