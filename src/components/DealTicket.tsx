@@ -13,7 +13,7 @@ import { ORDER_LABELS, ORDER_TYPES, type OrderType } from "@/lib/prefs";
 import { formatMark } from "@/lib/price-format";
 import { describeSchedule } from "@/lib/schedule";
 import { setupGate } from "@/lib/setup-steps";
-import { checkPair, offeredPairs, pairOrders } from "@/lib/pair";
+import { checkPair, offeredPairs, pairOrders, PAIRS_PROTOCOL } from "@/lib/pair";
 import { placeOrder } from "@/lib/store/actions";
 import { placePair } from "@/lib/store/pair-actions";
 import { AMOUNT_INPUT } from "./amount-input";
@@ -105,6 +105,9 @@ export function DealTicket() {
   const { preview, prices, limits, spreadTiers, ownBands, orderProblem, close, closing, closeWithheld, offset } = ticketFigures(state, market, order, hedgeRequest === null ? null : { answer: previews.get(previewKey(hedgeRequest)) });
   // From V79 the order may name a take profit and a stop loss; a market that takes none shows no fields.
   const levels = ticketLevels(state, market, order, levelFields, { prices, limits });
+  // The version arrives after the ticket first paints: until it does, the sections that wait on it are held as the newest version would show them.
+  const awaitingVersion = state.protocolVersion === null && state.houseStateStatus === "pending";
+  const heldLevels = awaitingVersion && levels === null ? ticketLevels({ ...state, protocolVersion: PAIRS_PROTOCOL }, market, order, levelFields, { prices, limits }) : null;
   const named = levels === null || noLevels(levels.named) ? undefined : levels.named;
   const pairing = pairDraft.on && offeredPairs(state.protocolVersion);
   const pairCheck = pairing ? checkPair(market, pairDraft.draft, held, limits) : null;
@@ -166,7 +169,10 @@ export function DealTicket() {
     <>
       <form ref={form} className="p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); if (setup === "needed") openSetup(store); else if (canPlace) submit(); }}>
         <h2 className="text-label tracking-caps text-fg-3 uppercase">Deal ticket · {market.symbol}</h2>
-        {offeredPairs(state.protocolVersion) && <PairChoice pair={pairing} onChange={pairDraft.setOn} />}
+        {offeredPairs(state.protocolVersion) ? <PairChoice pair={pairing} onChange={pairDraft.setOn} /> : awaitingVersion && (
+          // The version arrives after the ticket first paints; its row is held, unseen and inert, so the controls below stay where they are when it lands.
+          <div aria-hidden="true" inert className="invisible"><PairChoice pair={false} onChange={() => undefined} /></div>
+        )}
         {pairing ? (
           <PairShapes shape={pairDraft.draft.shape} onShape={pairDraft.chooseShape} held={held} symbol={market.symbol} />
         ) : (
@@ -237,6 +243,7 @@ export function DealTicket() {
               </div>
             </div>
             {closing !== null && <CloseSummary shape={closing} close={close} why={closeWithheld} side={side} places={market.places} converts={market.view.quote_currency !== undefined} />}
+            {heldLevels !== null && <div aria-hidden="true" inert className="invisible"><LevelInputs title="Take profit and stop loss (optional)" check={heldLevels} fields={levelFields} onChange={() => undefined} trails /></div>}
             {levels !== null && <LevelInputs title="Take profit and stop loss (optional)" check={levels} fields={levelFields} onChange={setLevelFields} trails={offeredTrails(market.view, state.protocolVersion)} />}
             {triggered !== null && <p className="mt-2 text-label leading-relaxed text-fg-3">{triggered}</p>}
             <details className="mt-4 rounded border border-line-2">
