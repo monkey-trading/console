@@ -9,7 +9,7 @@ import { fixedFromInt, parseFixed, type Fixed } from "./fixed";
 import { describeLevelReject } from "./level-words";
 import { displaySymbol, facingQty, knockOutOf, knockOutRange, splitKnockOutSymbol } from "./knock-out";
 import { describeKnockOutHeld, describeKnockOutMargin, describeKnockOutRange, describeKnockOutUnavailable } from "./knock-out-words";
-import { fieldProblem, knockOutFigures, knockOutPreviewKey, knockOutPreviewRequest, parseLevelText } from "./knock-out-ticket";
+import { fieldProblem, knockOutFigures, knockOutPreviewKey, rangeOf, knockOutPreviewRequest, parseLevelText } from "./knock-out-ticket";
 import { decodeAccount } from "./models";
 
 const q = (text: string): Fixed => parseFixed(text) ?? 0n;
@@ -172,5 +172,18 @@ describe("the ticket's field problems", () => {
     expect(fieldProblem("buy", "x", "")).toBe("Enter the level in digits, such as 58000.50.");
     expect(fieldProblem("sell", "x", "abc")).toBeNull();
     expect(fieldProblem("buy", "58000", "")).toBeNull();
+  });
+});
+
+describe("the range from the node's quotes", () => {
+  const bearMarket = { ...({ id: 102, symbol: "BTC-USD-BEAR", mark: q("100000"), stress: 0, view: { id: 102, min_level_distance_bps: 30, guaranteed_stop: SPEC } } as unknown as import("./models").MarketModel), knockOut: { direction: "bear", underlying: 1 } as const };
+  const state = { protocolVersion: 103, pricingCurrent: false, houseParams: null } as unknown as import("./store/state").ConsoleState;
+  // The node's ladder is the trader's: the offer is what a buy pays and the bid what a sell receives, for a bear as for a bull.
+  const quote = { ask: [{ qty: "1", price: "100020" }], bid: [{ qty: "1", price: "99980" }] } as unknown as import("./engine/quote-types").MarketQuote;
+
+  it("measures a bear's distance from the bid it closes at, not the offer it opens at", () => {
+    // 1% of 99,980 above it: 100,979.80.
+    expect(rangeOf(state, bearMarket, null, quote)?.nearest).toBe(q("100979.8"));
+    expect(rangeOf(state, bearMarket, null)?.nearest).toBe(q("101000"));
   });
 });

@@ -283,3 +283,17 @@ describe("the position editor's trailing stop", () => {
     expect(checkEditorLevels(editor({ closing: null, fields: trailing("1") }))).toMatchObject({ blocked: true, general: "No closing price." });
   });
 });
+
+describe("the position editor at the working-order limit", () => {
+  const full: TicketLimits = { tier: 0, bestPriceBound: null, leverage: null, weekendSets: false, orderLimit: 25, resting: 25, levelSlots: 0 };
+  const edit = (patch: Partial<EditorLevelsInput>): EditorLevelsInput => ({
+    market, qty: fixedFromInt(1), entry: fixedFromInt(99_000), held: NO_LEVELS, closing: q("99980"), noClosing: "No closing price.", shut: false, capped: null, limits: full, trails: false, guarantee: null,
+    fields: { takeProfit: "102000", stopLoss: "", trail: "", stopMode: "price" as const, guaranteed: false }, toUsdDown: usd, ...patch,
+  });
+
+  it("refuses a first level for a position that holds none, and not for one that holds a level the editor does not offer", () => {
+    expect(checkEditorLevels(edit({}))?.general).toMatch(/Working order limit reached/);
+    // A knock-out's own level already takes its position's slot.
+    expect(checkEditorLevels(edit({ slotHeld: true }))?.general).toBeNull();
+  });
+});

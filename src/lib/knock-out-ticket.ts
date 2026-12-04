@@ -21,7 +21,8 @@ export function rangeOf(state: ConsoleState, market: MarketModel, account: Accou
   // The guaranteed distances and a bear's bound are measured from the price the position closes at, the tier's floor from the price the order opens at: the node's quote when it gives one, else the mark.
   const bull = knock.direction === "bull";
   const [ask, bid] = [quote?.ask[0]?.price, quote?.bid[0]?.price];
-  const [opening, closing] = bull ? [ask, bid] : [bid, ask];
+  // The node quotes the trader's view for a bear too: the offer is what a buy pays, the bid what a sell receives, so no side is swapped.
+  const [opening, closing] = [ask, bid];
   return knockOutRange({ bull, price: closing === undefined ? market.mark : fixedFromWire(closing), opening: opening === undefined ? undefined : fixedFromWire(opening), spec: guarantee.spec, multiplierBps: guarantee.multiplierBps, minLevelBps: market.view.min_level_distance_bps ?? 0, floorBps });
 }
 

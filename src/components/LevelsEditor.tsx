@@ -113,7 +113,7 @@ export function LevelsEditor({ market, position, fields, onChange, closing, noCl
   // A knock-out's level is fixed for the life of the position: only its take profit is the trader's to set.
   const knockOut = position.knockOut !== undefined;
   const heldLevels = position.levels === undefined ? NO_LEVELS : knockOut ? { ...position.levels, stopLoss: null, guaranteed: false } : position.levels;
-  const check = checkEditorLevels({ market, qty: facing, entry: position.entry, held: heldLevels, closing, noClosing, shut, capped, limits, trails, guarantee, fields, toUsdDown });
+  const check = checkEditorLevels({ market, qty: facing, entry: position.entry, held: heldLevels, slotHeld: knockOut, closing, noClosing, shut, capped, limits, trails, guarantee, fields, toUsdDown });
   // The session's busy flag clears once the node answers; the save holds Save until its account read has landed too.
   const canSave = check.changed && !check.blocked && !busy && !saving && !readOnly;
   const rate = spokenRate(market.view.min_level_distance_bps ?? 0);

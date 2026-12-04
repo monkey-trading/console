@@ -222,3 +222,16 @@ describe("the checks of a knock-out order", () => {
     expect(answer.knock_out?.premium).toBe((await read(node)).knock_outs?.[String(BULL)]?.premium);
   });
 });
+
+describe("a basket", () => {
+  it("takes no knock-out leg, as the engine takes single market orders only there: the preview and the order refuse it and nothing moves", async () => {
+    const node = await funded(100_000);
+    const mark = (await node.client.markets()).find((m) => m.id === BULL)?.mark ?? "0";
+    const legs = [{ market: BULL, side: "buy" as const, qty: "0.1", quoted: mark }, { market: 2, side: "sell" as const, qty: "1", quoted: "1000000" }];
+    const answer = await node.client.previewMulti({ account: ME, legs: legs.map(({ market, side, qty }) => ({ market, side, qty })), reduceOnly: false });
+    expect(answer.refused?.reason).toMatchObject({ kind: "knock_out_unavailable" });
+    const sent = await node.client.placeMulti({ account: ME, legs, max_slippage_bps: 50, auth: auth(node) });
+    expect(sent.events[0]).toMatchObject({ type: "multi_order_rejected", reason: { kind: "knock_out_unavailable" } });
+    expect((await read(node)).positions[String(BULL)]).toBeUndefined();
+  });
+});
