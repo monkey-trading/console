@@ -7,10 +7,13 @@ import type { OrderPreviewWire } from "./engine/portfolio-types";
 import type { AccountView, MarketView } from "./engine/types";
 import { fixedFromInt, parseFixed, type Fixed } from "./fixed";
 import { describeLevelReject } from "./level-words";
-import { displaySymbol, facingQty, knockOutOf, knockOutRange, splitKnockOutSymbol } from "./knock-out";
+import { displaySymbol, facingAccount, facingQty, knockOutOf, knockOutRange, splitKnockOutSymbol } from "./knock-out";
 import { describeKnockOutHeld, describeKnockOutMargin, describeKnockOutRange, describeKnockOutUnavailable } from "./knock-out-words";
 import { fieldProblem, knockOutFigures, knockOutPreviewKey, rangeOf, knockOutPreviewRequest, parseLevelText } from "./knock-out-ticket";
 import { decodeAccount } from "./models";
+import type { AccountModel } from "./models";
+import { previewTicket } from "./ticket";
+import { btcAt } from "./ticket-fixtures";
 
 const q = (text: string): Fixed => parseFixed(text) ?? 0n;
 const SPEC = { premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000, max_distance_bps: 1_000, stress_multiples: { level_1_bps: 70_000, level_2_bps: 150_000 }, premium_slope_milli: 2_000 };
@@ -185,5 +188,21 @@ describe("the range from the node's quotes", () => {
     // 1% of 99,980 above it: 100,979.80.
     expect(rangeOf(state, bearMarket, null, quote)?.nearest).toBe(q("100979.8"));
     expect(rangeOf(state, bearMarket, null)?.nearest).toBe(q("101000"));
+  });
+});
+
+describe("the simulated build's estimate of closing a bear", () => {
+  it("prices buying it back as a reduction of the short it is, across the spread bands, not an increase to twice its size", async () => {
+    const market = await btcAt(100_000);
+    const bear = { ...market, id: 102, knockOut: { direction: "bear" as const, underlying: 1 } };
+    const position = (qty: Fixed) => ({ market: 102, qty, entry: q("100000"), closeout: null, closeFee: null });
+    const held = (qty: Fixed): AccountModel => ({ balance: q("10000000"), unfinalised: 0n, equity: q("10000000"), margin: 0n, positions: [position(qty)], orders: [] });
+    const close = (account: AccountModel | null) => previewTicket({ market: bear, side: "buy", qty: q("15"), slippageBps: 25, account, houseNav: q("20000000") }).quote?.price;
+    // 15 BTC is inside the first band; as an increase to 30 its later part pays the wider bands.
+    const reduce = close(facingAccount(held(q("15")), bear));
+    expect(reduce).toBe(close(held(q("-15"))));
+    expect(reduce).not.toBe(close(held(q("15"))));
+    expect(facingAccount(held(q("15")), market)).toEqual(held(q("15")));
+    expect(facingAccount(null, bear)).toBeNull();
   });
 });
