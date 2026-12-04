@@ -21,6 +21,8 @@ import { placeOco } from "./oco";
 import { placeMulti, previewMulti, type MultiOrderRequest, type MultiPreviewRequest, type MultiPreviewWire } from "./multi";
 import { setPositionLevels } from "./level-request";
 import { previewOrder } from "./preview";
+import { knockOutSpec } from "./knock-out";
+import { previewKnockOut } from "./knock-out-preview";
 import { attestEligibility, cancelOrder, checkAccess, placeOrder } from "./orders";
 import { mockTotals, queuePage, withdraw } from "./funds";
 import { mockNotes } from "./notes";
@@ -225,7 +227,7 @@ export class MockEngineClient implements EngineClient {
   async cancelAll(request: CancelAllRequest): Promise<ActionResult> { return cancelAll(this.state, request); }
   async closeAll(request: CloseAllRequest): Promise<ActionResult> { return closeAll(this.state, request); }
   async setPositionLevels(request: PositionLevelsRequest): Promise<ActionResult> { return setPositionLevels(this.state, request); }
-  async preview(request: OrderPreviewRequest): Promise<OrderPreviewWire> { return previewOrder(this.state, request); }
+  async preview(request: OrderPreviewRequest): Promise<OrderPreviewWire> { return knockOutSpec(this.state, request.market) === undefined ? previewOrder(this.state, request) : previewKnockOut(this.state, request); }
 
   async withdraw(request: WithdrawalRequest): Promise<ActionResult> { return withdraw(this.state, request); }
   async registerSessionKey(request: SessionKeyRequest): Promise<ActionResult> { return registerSessionKey(this.state, request); }

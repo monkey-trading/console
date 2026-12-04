@@ -31,7 +31,8 @@ function refusedField(levels: Levels, level: string): LevelKind | undefined {
 export async function setPositionLevels(store: ConsoleStore, market: MarketId, levels: Levels, surface: NoticeSurface = "levels"): Promise<boolean> {
   const listed = store.getSnapshot().markets.find((m) => m.id === market);
   const symbol = listed?.symbol ?? `market ${market}`;
-  const wire = levelsWire(levels);
+  // A knock-out's level is its guaranteed stop, which no request names again: only the take profit is sent.
+  const wire = levelsWire(listed?.knockOut == null ? levels : { ...levels, stopLoss: null, trailBps: null, guaranteed: false });
   const named = describeNamedLevels(levels, listed?.places ?? 2);
   const summary = named === null ? `remove the take profit and stop loss from your ${symbol} position` : `set ${named} on your ${symbol} position`;
   // The account the request went out for: its refusal is matched against it, whichever wallet is connected when the answer lands.

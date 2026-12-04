@@ -195,7 +195,7 @@ describe("the account read", () => {
   it("serves the margin standing, the toxicity score and the volume from V54, V59 and V64", async () => {
     const read = await view(await funded(10_000));
     expect(read.toxicity).toEqual({ score: "0", fills: "0", tier: 0, add_on_bps: 0 });
-    expect(Object.keys(read.max_leverage ?? {})).toHaveLength(5);
+    expect(Object.keys(read.max_leverage ?? {})).toHaveLength(7);
     expect(read.maintenance_margin).toBe("0");
   });
 });

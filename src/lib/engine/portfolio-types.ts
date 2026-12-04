@@ -1,5 +1,6 @@
 /** Portfolio margin on the wire: the account read's `portfolio_margin` (V81), the parameters' `portfolio_grid`, and the order preview (V84). */
 
+import type { KnockOutPreviewWire } from "./knock-out-types";
 import type { Address, MarketId, Reject, Side } from "./types";
 
 /** One offset group's part of an account's portfolio requirement at the market's bands, as `engine_core::portfolio::GroupStanding` serializes it. */
@@ -58,6 +59,8 @@ export interface OrderPreviewRequest {
   /** A decimal quantity, as an order sends it. */
   qty: string;
   reduceOnly: boolean;
+  /** From V103, the level a buy in a knock-out market would name. */
+  level?: string;
 }
 
 /** `GET /v1/accounts/{address}/preview` (V84): what a market order of an exact size would do now. */
@@ -74,6 +77,8 @@ export interface OrderPreviewWire {
   equity: string;
   initial_margin: string;
   maintenance_margin: string;
+  /** From V103, for a buy in a knock-out market that names a level, the premium and margin of the position the order leaves; absent otherwise. */
+  knock_out?: KnockOutPreviewWire;
   /** Why the order would be rejected, or null when it would be executed. */
   refused: Reject | null;
 }

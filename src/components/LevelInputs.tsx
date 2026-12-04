@@ -32,7 +32,7 @@ const STOP_MODES: readonly (readonly [StopMode, string])[] = [["price", "Stop lo
  * trailing stop (`trails`), the stop is chosen as a price or as a distance in percent, and its field follows the choice. Where the market offers
  * a guaranteed stop (`check.guarantee`), a stop loss price may be guaranteed, with the premium it would charge said under the choice.
  */
-export function LevelInputs({ title, check, fields, onChange, trails, dialog }: { title: string; check: LevelCheck; fields: LevelFields; onChange: (next: LevelFields) => void; trails: boolean; dialog?: InDialog }) {
+export function LevelInputs({ title, check, fields, onChange, trails, dialog, takeProfitOnly = false }: { title: string; check: LevelCheck; fields: LevelFields; onChange: (next: LevelFields) => void; trails: boolean; dialog?: InDialog; takeProfitOnly?: boolean }) {
   const id = useId();
   const problems = [check.problems.take_profit, check.problems.stop_loss, check.general].filter((p) => p !== null);
   // In the dialog each field's problem shows under it, so the list under both holds only the one that concerns neither.
@@ -40,8 +40,8 @@ export function LevelInputs({ title, check, fields, onChange, trails, dialog }: 
   return (
     <fieldset className="mt-4">
       <legend className={dialog === undefined ? "text-caption text-fg-2" : "sr-only"}>{dialog === undefined ? <Term label={title} tip={LEVELS_HELP} /> : title}</legend>
-      <div className={`mt-1 grid gap-2 ${dialog === undefined ? "grid-cols-2" : "grid-cols-1"}`}>
-        {KINDS.map((kind) => {
+      <div className={`mt-1 grid gap-2 ${dialog === undefined && !takeProfitOnly ? "grid-cols-2" : "grid-cols-1"}`}>
+        {KINDS.filter((kind) => !takeProfitOnly || kind === "take_profit").map((kind) => {
           const estimate = check.estimates[kind];
           const own = dialog === undefined ? "" : ` ${id}-${kind}-problem`;
           // The stop's field holds a distance in percent while a trailing stop is chosen.
@@ -73,7 +73,7 @@ export function LevelInputs({ title, check, fields, onChange, trails, dialog }: 
         </div>
       )}
       {trails && fields.stopMode === "trail" && <p className="mt-1 text-label leading-relaxed text-fg-3">{TRAIL_NOTE}</p>}
-      {check.guarantee && (
+      {check.guarantee && !takeProfitOnly && (
         <div className="mt-2 text-label text-fg-2">
           {!(trails && fields.stopMode === "trail") && <label className="flex min-h-6 items-center gap-1.5">
             <input type="checkbox" checked={check.named.guaranteed} disabled={check.named.stopLoss === null} aria-describedby={[check.named.guaranteed ? `${id}-guarantee` : null, check.guaranteeNote !== null ? `${id}-premium` : null].filter((part) => part !== null).join(" ") || undefined} onChange={(event) => onChange({ ...fields, guaranteed: event.target.checked })} className="accent-glow focus-visible:outline-2 focus-visible:outline-glow" />

@@ -7,6 +7,7 @@ import { decimal } from "./decimal-text";
 import { describeGuaranteedFilled, describeGuaranteedReject } from "./guaranteed-words";
 import type { Fixed } from "./fixed";
 import { roundToPlaces } from "./fixed-rounding";
+import { describeKnockOutUnavailable } from "./knock-out-words";
 import { formatLevel, levelAbove, MAX_TRAIL_BPS, NO_LEVELS, type LevelRefusal, type Levels } from "./levels";
 import { formatMark } from "./price-format";
 import type { TicketLimits } from "./tier-view";
@@ -121,6 +122,7 @@ export function levelSlotProblem(limits: TicketLimits | null, needsSlot: boolean
  */
 export function describeLevelReject(reject: LevelReject): string {
   if (reject.kind === "guaranteed_stop_unavailable" || reject.kind === "guaranteed_stop_cap" || reject.kind === "guaranteed_stop_too_close" || reject.kind === "guaranteed_stop_too_far") return describeGuaranteedReject(reject);
+  if (reject.kind === "knock_out_unavailable") return describeKnockOutUnavailable(reject.reason);
   if (reject.kind === "levels_unsupported") return "This server does not support take-profit and stop-loss levels yet.";
   if (reject.kind === "trails_unsupported") return "This server does not support trailing stops yet.";
   if (reject.kind === "trail_out_of_range") return describeTrailBounds(reject.min_bps);

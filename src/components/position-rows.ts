@@ -19,6 +19,8 @@ import { formatLevel, NO_LEVELS, offeredLevelDistance, offeredTrails, trailText,
 import { EMPTY_FIELDS, type LevelFields } from "@/lib/level-check";
 import { levelsWait } from "@/lib/level-words";
 import { cannotTrade, guaranteeTermsOf } from "@/lib/guarantee-terms";
+import { displaySymbol, facingQty } from "@/lib/knock-out";
+import { describeKnockOutHeld } from "@/lib/knock-out-words";
 import { editorReference } from "@/lib/ticket-levels";
 import type { PositionModel } from "@/lib/models";
 import { creditedGroupOf } from "@/lib/portfolio";
@@ -97,15 +99,18 @@ export function positionRows(ctx: RowContext, positions: readonly PositionModel[
     const levels = p.levels ?? NO_LEVELS;
     const draft = levelsEditor.draftFor(p.market);
     const editor = market === undefined || offeredLevelDistance(market.view, snapshot.protocolVersion) === null ? null : {
-      market, position: p, ...editorReference(account, terms, market, p.qty, known === null ? null : quoted), noClosing: levelsWait(noPrice ?? houseTermsNote(snapshot)),
-      limits: ticketLimits(account, p.market), toUsdDown, shut: cannotTrade(market, snapshot.markets), trails: offeredTrails(market.view, snapshot.protocolVersion), guarantee: guaranteeTermsOf(market, snapshot.protocolVersion, terms?.stressLevels, market.stress), fields: draft?.fields ?? EMPTY_FIELDS, onChange: levelsEditor.edit,
+      market, position: p, ...editorReference(account, terms, market, facingQty(market.knockOut, p.qty), known === null ? null : quoted), noClosing: levelsWait(noPrice ?? houseTermsNote(snapshot)),
+      limits: ticketLimits(account, p.market), toUsdDown, shut: cannotTrade(market, snapshot.markets), trails: p.knockOut === undefined && offeredTrails(market.view, snapshot.protocolVersion), guarantee: p.knockOut === undefined ? guaranteeTermsOf(market, snapshot.protocolVersion, terms?.stressLevels, market.stress) : null, fields: draft?.fields ?? EMPTY_FIELDS, onChange: levelsEditor.edit,
       onCancel: levelsEditor.cancel, onSend: (sent: Levels) => { if (draft !== null) levelsEditor.sending(draft.instance, p.market, sent); }, onSaved: (sent: LevelFields, words: string) => { if (draft !== null) levelsEditor.saved(draft.instance, sent, words); },
       hedged: creditedGroupOf(account?.portfolio, p.market) !== null, saving: levelsEditor.savingFor(p.market), onSettled: () => { if (draft !== null) levelsEditor.settled(draft.instance); }, onRemovedWithFocus: levelsEditor.removedWithFocus, announced: levelsEditor.announcedFor(p.market),
     };
     return {
       key: p.market,
-      symbol: String(market?.symbol ?? p.market),
+      symbol: market?.knockOut != null ? displaySymbol(market.symbol) : String(market?.symbol ?? p.market),
       long: p.qty > 0n,
+      // A knock-out is held positive whichever way it faces, so it reads as a bull or a bear, with its level and the most it can lose.
+      sideLabel: market?.knockOut != null ? (market.knockOut.direction === "bull" ? "Bull" : "Bear") : p.qty > 0n ? "Long" : "Short",
+      knock: p.knockOut === undefined ? null : describeKnockOutHeld(formatLevel(p.knockOut.level, places), formatUsd(p.knockOut.margin)),
       size: formatFixedPlaces(absFixed(p.qty), 6),
       entry: formatMark(p.entry, places),
       mark: known === null ? "—" : formatMark(known, places),

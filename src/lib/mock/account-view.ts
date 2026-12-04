@@ -12,6 +12,7 @@ import { holdingOf } from "./notes";
 import { closeoutShare, portfolioStanding } from "./portfolio";
 import { levelsWire } from "../levels";
 import { premiumsOf } from "./guaranteed";
+import { knockOutStandings, traderQty } from "./knock-out";
 import { subAccountFields } from "./sub-accounts";
 import { trailingStopOf } from "./level-state";
 import type { MockState } from "./state";
@@ -26,7 +27,7 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
   const { profitFeeCurve } = state.params;
   const profitFeeBps = feeBaseOf(state, account);
   for (const [id, held] of account.positions) {
-    positions[id] = { qty: fixedToWire(held.qty), entry: fixedToWire(held.entry) };
+    positions[id] = { qty: fixedToWire(traderQty(state, id, held.qty)), entry: fixedToWire(held.entry) };
     // What a close pays at the mock's clock, as the node's `close_fees` gives it.
     const fee = feeNow(held.openedAt, profitFeeBps, profitFeeCurve, state.now);
     closeFees[id] = { opened_at: held.openedAt, fee_bps: fee.feeBps, falls_at: fee.fallsAt };
@@ -38,6 +39,7 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
     levels[id] = { ...levelsWire(held), ...(stop === null ? {} : { trailing_stop: fixedToWire(stop) }) };
   }
   const premiums = premiumsOf(state, account);
+  const knockOuts = knockOutStandings(state, account);
   const orders: AccountView["orders"] = {};
   for (const [id, order] of account.orders) orders[id] = order;
   const pending = account.pending.reduce((sum, deposit) => sum + deposit.amount, 0n);
@@ -68,6 +70,7 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
     close_fees: closeFees,
     ...(account.levels.size > 0 ? { levels } : {}),
     // From V97 the premium each guaranteed stop would charge now, by market; absent while none is set.
+    ...(Object.keys(knockOuts).length > 0 ? { knock_outs: knockOuts } : {}),
     ...(premiums.size > 0 ? { guaranteed_stops: Object.fromEntries([...premiums].map(([id, premium]) => [String(id), fixedToWire(premium)])) } : {}),
     ...(portfolio === undefined ? {} : { portfolio_margin: portfolio }),
     ...(notes === undefined ? {} : { notes }),

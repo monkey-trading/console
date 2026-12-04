@@ -24,5 +24,11 @@ const FALLBACK: MarketMeta = { name: "", places: 4, closeCeilingBps: null };
 
 /** The display metadata for `symbol`, with a plain fallback for a market the console has not seen. */
 export function metaFor(symbol: string): MarketMeta {
+  // A knock-out market is its underlying's product: its places, and a name that says which.
+  const knock = /^(.*)-(BULL|BEAR)$/.exec(symbol);
+  if (knock !== null && knock[1] !== undefined) {
+    const base = metaFor(knock[1]);
+    return { ...base, name: `${base.name} ${knock[2] === "BULL" ? "bull" : "bear"} knock-out` };
+  }
   return { ...FALLBACK, ...META[symbol], name: META[symbol]?.name ?? symbol };
 }

@@ -63,7 +63,9 @@ export type LevelReject =
   | { kind: "guaranteed_stop_too_close"; level: string; min_distance_bps: number; reference: string }
   /** From V102: a guaranteed stop beyond the market's maximum distance. */
   | { kind: "guaranteed_stop_too_far"; level: string; max_distance_bps: number; reference: string }
-  | { kind: "guaranteed_stop_cap"; scope: "market" | "total" };
+  | { kind: "guaranteed_stop_cap"; scope: "market" | "total" }
+  /** From V103: a knock-out order the market does not allow, with the engine's reason. */
+  | { kind: "knock_out_unavailable"; reason: string };
 
 /** The events levels emit. */
 export type LevelEvent =

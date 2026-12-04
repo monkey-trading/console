@@ -6,6 +6,7 @@ import { guaranteedMaxDistanceBps, guaranteedMultipleBps, guaranteedTooFar, move
 import { slotRefusal, writeLevels } from "./level-state";
 import { equityOf, initialMarginOf } from "./accounts";
 import { movedFurther } from "../guarantee-check";
+import { knockOutSpec } from "./knock-out";
 import { premiumOf, premiumsOf, rateFor, specOf } from "./guaranteed";
 import { closingPrice, distanceRefusal, guaranteeRefusal, guaranteedCapRefusal, namedLevels } from "./levels";
 import { fixedToWire } from "../fixed";
@@ -37,10 +38,14 @@ function levelEvents(state: MockState, req: PositionLevelsRequest, account: Acco
   if (!state.markets.has(req.market)) return reject({ kind: "unknown_market" });
   const named = namedLevels(req);
   if (named.kind === "invalid") return reject({ kind: "invalid_order", reason: named.reason });
-  const levels = named.kind === "levels" ? named.levels : NO_LEVELS;
+  const asked = named.kind === "levels" ? named.levels : NO_LEVELS;
   const position = account.positions.get(req.market);
   if (position === undefined) return reject({ kind: "invalid_order", reason: "no position to set levels on" });
+  // A knock-out's level is its guaranteed stop, fixed for the life of the position: a request names its take profit only.
+  if (knockOutSpec(state, req.market) !== undefined && (req.stop_loss !== undefined || req.trail_bps !== undefined || req.guaranteed_stop === true)) return reject({ kind: "knock_out_unavailable", reason: "a knock-out's level is fixed for the life of the position" });
   const held = account.levels.get(req.market) ?? NO_LEVELS;
+  // A knock-out keeps its level, its guaranteed stop, whatever a request names of the take profit.
+  const levels = knockOutSpec(state, req.market) === undefined ? asked : { ...asked, stopLoss: held.stopLoss, guaranteed: held.guaranteed };
   const moved = movedLevels(levels, held);
   const flagged = guaranteeRefusal(state, req.market, levels);
   if (flagged !== null) return reject(flagged);
