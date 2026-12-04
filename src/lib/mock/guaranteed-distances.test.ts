@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { EngineEvent, MarketView } from "../engine/types";
 import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
 import type { MockNode } from "./index";
+import { reserveAfter } from "./guaranteed";
 import { auth, funded, ME, order } from "./test-helpers";
 
 const TERMS = { max_distance_bps: 1_000, stress_multiples: { level_1_bps: 70_000, level_2_bps: 150_000 }, premium_slope_milli: 2_000 };
@@ -98,5 +99,33 @@ describe("a guaranteed stop's premium", () => {
     const level = off(node, -500);
     await setStop(node, level);
     expect(await premiumOf(node)).toBe(premiumAt(level, 50n));
+  });
+});
+
+describe("a new order naming a guaranteed stop", () => {
+  it("holds back the premium at the rate its own distance sets, not the flat rate or a recorded one", async () => {
+    const node = await funded(100_000);
+    relist(node, TERMS);
+    const account = node.client.state.account(ME);
+    const qty = fixedFromWire("0.1");
+    const far = fixedFromWire(off(node, -500));
+    const near = fixedFromWire(off(node, -150));
+    const heldFar = reserveAfter(node.client.state, account, 1, qty, false, { guaranteed: far });
+    const heldNear = reserveAfter(node.client.state, account, 1, qty, false, { guaranteed: near });
+    // The same units at a distant stop pay a higher rate than a near one, beyond the difference in their value alone.
+    expect(Number((heldFar * 1_000_000n) / far)).toBeGreaterThan(Number((heldNear * 1_000_000n) / near) * 2);
+  });
+});
+
+describe("a guaranteed stop moved further away while the market cannot trade", () => {
+  it("is held to the maximum distance of the last mark", async () => {
+    const node = await funded(100_000);
+    relist(node, TERMS);
+    await order(node, "0.1", "buy");
+    await setStop(node, off(node, -300));
+    runtimeOf(node).open = false;
+    const beyond = rejection((await setStop(node, off(node, -1_200))).events);
+    expect(beyond?.type === "order_rejected" ? beyond.reason : null).toMatchObject({ kind: "guaranteed_stop_too_far", max_distance_bps: 1_000 });
+    expect(rejection((await setStop(node, off(node, -800))).events)).toBeUndefined();
   });
 });

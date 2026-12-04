@@ -29,6 +29,9 @@ export const GUARANTEE_TERMS_WAIT = "A guaranteed stop loss cannot be checked at
 /** Why a guaranteed stop loss cannot be set or moved nearer while the market cannot trade. */
 export const GUARANTEE_SHUT = "While this market is closed or has no price, a guaranteed stop loss can only be moved further away, made an ordinary stop loss, or removed. Try again once the market has a price.";
 
+/** Why a guaranteed stop loss cannot be moved further away, in a market with a maximum distance, while the market has no price to measure it from. */
+export const GUARANTEE_NO_MARK = "A guaranteed stop loss in this market cannot be moved at the moment because the market has no price to measure its maximum distance from. Try again once the market has a price.";
+
 /** A guaranteed stop loss closer to the closing price than the market's distance for one, with the nearest level accepted. */
 export function describeGuaranteedRefusal(refusal: LevelRefusal, long: boolean, places: number): string {
   const nearest = formatLevel(roundToPlaces(refusal.bound, places, long ? "down" : "up"), places);

@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { fixedFromInt, formatUsd, parseFixed, type Fixed } from "./fixed";
 import { checkGuarantee, type GuaranteeDraft } from "./guarantee-check";
-import { describeGuaranteedReject } from "./guaranteed-words";
+import { describeGuaranteedReject, GUARANTEE_NO_MARK } from "./guaranteed-words";
 import { describeLevelReject } from "./level-words";
-import { guaranteedDistanceBps, guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedMultipleBps, guaranteedPremium, guaranteedRateTenthBps, guaranteedSpecOf, NO_LEVELS } from "./levels";
+import { guaranteedDistanceBps, guaranteedTooFar, guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedMultipleBps, guaranteedPremium, guaranteedRateTenthBps, guaranteedSpecOf, NO_LEVELS } from "./levels";
 import type { GuaranteedStopSpecWire, MarketView } from "./engine/types";
 
 const q = (text: string): Fixed => parseFixed(text) ?? 0n;
@@ -127,5 +127,43 @@ describe("the server's refusal of a stop that is too far", () => {
     const text = "The guaranteed stop at 89,999 was not accepted. In this market, a guaranteed stop must be at most 10% from the closing price, which was 100,000 when your request was processed, and that distance widens while the market is under stress. Set the stop loss nearer that price, or use an ordinary stop loss.";
     expect(describeGuaranteedReject(reject)).toBe(text);
     expect(describeLevelReject(reject)).toBe(text);
+  });
+});
+
+describe("the maximum distance, rounded as the engine rounds it", () => {
+  it("reaches the distance rounded up, so a stop the engine accepts is not refused for a billionth", () => {
+    // 10% of 100.000000001 rounds up to 10.000000001: the furthest long stop is 90, the furthest short 110.000000002.
+    const reference = parseFixed("100.000000001") ?? 0n;
+    expect(guaranteedTooFar(true, q("90"), reference, 1_000)).toBe(false);
+    expect(guaranteedTooFar(true, q("89.999999999"), reference, 1_000)).toBe(true);
+    expect(guaranteedTooFar(false, q("110.000000002"), reference, 1_000)).toBe(false);
+    expect(guaranteedTooFar(false, q("110.000000003"), reference, 1_000)).toBe(true);
+  });
+});
+
+describe("a stop the position holds, and a stop moved while the market cannot trade", () => {
+  const stop = (price: string) => ({ ...NO_LEVELS, stopLoss: q(price), guaranteed: true });
+  const base = (patch: Partial<GuaranteeDraft> = {}): GuaranteeDraft => ({
+    terms: { spec: SPEC, multiplierBps: 10_000, toUsdUp: (amount) => amount, lastMark: q("100000") }, level: q("95000"), measured: stop("95000"), held: stop("99000"), long: true, reference: null, shut: true, qty: fixedFromInt(1), inherited: null, places: 2, ...patch,
+  });
+
+  it("says no premium for a stop kept as it is, whose rate was set with it", () => {
+    const kept = base({ reference: q("110000"), shut: false, level: q("99000"), measured: NO_LEVELS, held: stop("99000") });
+    expect(checkGuarantee(kept).note).toBeNull();
+  });
+
+  it("is moved further away within the maximum distance of the last mark, and refused beyond it", () => {
+    expect(checkGuarantee(base()).problem).toBeNull();
+    const far = checkGuarantee(base({ level: q("89999"), measured: stop("89999") }));
+    expect(far.problem).toContain("Guaranteed stop too far from the closing price");
+    expect(far.problem).toContain("Set a stop loss of 90,000.00 or higher");
+  });
+
+  it("is refused while the market has no price at all to measure it from", () => {
+    expect(checkGuarantee(base({ terms: { spec: SPEC, multiplierBps: 10_000, toUsdUp: (amount) => amount, lastMark: null } })).problem).toBe(GUARANTEE_NO_MARK);
+  });
+
+  it("is not held to a maximum where the market has none", () => {
+    expect(checkGuarantee(base({ terms: { spec: V97, multiplierBps: 10_000, toUsdUp: (amount) => amount, lastMark: null }, level: q("10000"), measured: stop("10000") })).problem).toBeNull();
   });
 });

@@ -18,7 +18,7 @@ export function guaranteeTermsOf(market: MarketModel, protocolVersion: number | 
   if (spec === null) return null;
   const ownRate = market.view.quote_currency?.fx_market === market.view.id;
   const toUsdUp = ownRate && market.mark === null ? null : usdConverter(market.view, market.mark ?? 0n, "up");
-  return { spec, multiplierBps: guaranteedMultipleBps(spec, stress, stressTermsAt(stressLevels, stress)?.sizeMultiplierBps ?? null), toUsdUp };
+  return { spec, multiplierBps: guaranteedMultipleBps(spec, stress, stressTermsAt(stressLevels, stress)?.sizeMultiplierBps ?? null), toUsdUp, lastMark: market.mark };
 }
 
 /**

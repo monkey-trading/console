@@ -109,6 +109,12 @@ function distanceBps(long: boolean, level: Fixed, reference: Fixed): number {
   return Number((ratio * 10_000n + SCALE - 1n) / SCALE);
 }
 
+/** How far from `reference` a guaranteed stop may reach at most `maxBps`: the distance rounded up, as the minimum is (`check_guaranteed_max_distance`), so a market whose two are equal offers the stop at that distance. */
+export const guaranteedReach = (reference: Fixed, maxBps: number): Fixed => mulBpsRounded(reference, maxBps, "up");
+
+/** Whether a stop at `level` lies further than `maxBps` from `reference`, the closing price of a position that is long when `long`. */
+export const guaranteedTooFar = (long: boolean, level: Fixed, reference: Fixed, maxBps: number): boolean => (long ? level < reference - guaranteedReach(reference, maxBps) : level > reference + guaranteedReach(reference, maxBps));
+
 /** How far beyond `reference` a stop at `level` lies, in whole bps rounded up: what the engine compares with the maximum and prices the premium by. */
 export const guaranteedDistanceBps = distanceBps;
 

@@ -7,7 +7,7 @@
 import type { GuaranteedStopSpecWire, MarketId, Reject } from "../engine/types";
 import { absFixed, fixedToWire, type Fixed } from "../fixed";
 import { mulBpsRounded, mulRounded } from "../fixed-rounding";
-import { checkLevel, guaranteedDistanceBps, guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedMultipleBps, guaranteedPremium, guaranteedRateTenthBps } from "../levels";
+import { checkLevel, guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedMultipleBps, guaranteedPremium, guaranteedRateTenthBps, guaranteedTooFar } from "../levels";
 import type { AccountState, MockState } from "./state";
 
 /** The share of the house's total cap its guaranteed stops' worst-case shortfall may reach, as the engine's dev genesis labels it. */
@@ -64,7 +64,13 @@ export function reserveAfter(state: MockState, account: AccountState, market: Ma
   let total = 0n;
   for (const [id, premium] of premiumsOf(state, account)) if (id !== market) total += premium;
   const stop = stopAfter(account, market, kept, named);
-  return stop === null || qtyAfter === 0n ? total : total + premiumOf(state, market, qtyAfter, stop, RATES.get(account)?.get(market));
+  if (stop === null || qtyAfter === 0n) return total;
+  // A stop the order names is set at its own distance now, so a larger one pays a higher rate than the rate recorded for the one it replaces; one kept as it is keeps its recorded rate.
+  const held = account.levels.get(market);
+  const unchanged = held?.guaranteed === true && held.stopLoss === stop;
+  const reference = state.markets.get(market)?.mid;
+  const rate = unchanged || reference === undefined ? RATES.get(account)?.get(market) : (rateFor(state, market, qtyAfter > 0n, stop, reference) ?? undefined);
+  return total + premiumOf(state, market, qtyAfter, stop, rate);
 }
 
 /** The stop an order names, if it names one: a guaranteed stop's level, or null for an ordinary or trailing stop, which replaces the guarantee held. */
@@ -131,5 +137,5 @@ export function tooCloseRefusal(state: MockState, market: MarketId, spec: Guaran
   const minDistanceBps = distanceBps(state, market, spec);
   if (checkLevel("stop_loss", level, long, reference, minDistanceBps) !== null) return { kind: "guaranteed_stop_too_close", level: fixedToWire(level), min_distance_bps: minDistanceBps, reference: fixedToWire(reference) };
   const max = guaranteedMaxDistanceBps(spec, multipleBps(state, market, spec));
-  return max !== null && guaranteedDistanceBps(long, level, reference) > max ? { kind: "guaranteed_stop_too_far", level: fixedToWire(level), max_distance_bps: max, reference: fixedToWire(reference) } : null;
+  return max !== null && guaranteedTooFar(long, level, reference, max) ? { kind: "guaranteed_stop_too_far", level: fixedToWire(level), max_distance_bps: max, reference: fixedToWire(reference) } : null;
 }
