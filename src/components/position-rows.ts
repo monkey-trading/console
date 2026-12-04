@@ -19,7 +19,7 @@ import { formatLevel, NO_LEVELS, offeredLevelDistance, offeredTrails, trailText,
 import { EMPTY_FIELDS, type LevelFields } from "@/lib/level-check";
 import { levelsWait } from "@/lib/level-words";
 import { cannotTrade, guaranteeTermsOf } from "@/lib/guarantee-terms";
-import { displaySymbol, facingQty } from "@/lib/knock-out";
+import { displaySymbol, facingAccount, facingQty } from "@/lib/knock-out";
 import { describeKnockOutHeld } from "@/lib/knock-out-words";
 import { editorReference } from "@/lib/ticket-levels";
 import type { PositionModel } from "@/lib/models";
@@ -75,7 +75,7 @@ export function positionRows(ctx: RowContext, positions: readonly PositionModel[
     const feeBps = fee?.feeBps ?? feeTerms?.profitFeeBps ?? null;
     const quoted = signatures === "checked"
       ? (quote === undefined ? null : closingPrice(quote, side, qty))
-      : market === undefined ? null : (previewTicket({ market, side: closeSide, qty, slippageBps: CLOSE_SLIPPAGE_BPS, account, houseNav: house.nav, stress: stressTermsAt(terms?.stressLevels, market.stress), closeFeeBps: feeBps ?? undefined, ...accountPricing(account, terms, market.view) }).quote?.price ?? null);
+      : market === undefined ? null : (previewTicket({ market, side: closeSide, qty, slippageBps: CLOSE_SLIPPAGE_BPS, account: facingAccount(account, market), houseNav: house.nav, stress: stressTermsAt(terms?.stressLevels, market.stress), closeFeeBps: feeBps ?? undefined, ...accountPricing(account, terms, market.view) }).quote?.price ?? null);
     // The node's whole-close quote is exact, as is the mock's own price, which its fill uses.
     const { close: closeNow, why: withheld } = positionClose(snapshot, market, { ...p, qty: gains }, quoted);
     // The P&L is what the close realises at its price, whatever the fee's terms: a close that has no price shows none, and the figure at the mark stays in its explanation.

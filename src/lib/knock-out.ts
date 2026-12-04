@@ -3,6 +3,7 @@
 import type { KnockOutWire } from "./engine/knock-out-types";
 import type { GuaranteedStopSpecWire, MarketView } from "./engine/types";
 import { maxFixed, minFixed, type Fixed } from "./fixed";
+import type { AccountModel, MarketModel } from "./models";
 import { guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedReach } from "./levels";
 
 /** The protocol version from which a market may be a knock-out market (V103). */
@@ -72,3 +73,12 @@ export function knockOutRange(args: { bull: boolean; price: Fixed; /** The price
  * its levels and its close are measured as a short's are. Any other position's own.
  */
 export const facingQty = (knockOut: KnockOutWire | null, qty: Fixed): Fixed => (knockOut?.direction === "bear" ? -qty : qty);
+
+/**
+ * The account as the console's own price estimate reads it for `market`: a bear knock-out's positive position is held as the short it gains as, so
+ * buying it back prices a reduction and not an increase to twice its size. Any other account is its own.
+ */
+export function facingAccount(account: AccountModel | null, market: MarketModel | undefined): AccountModel | null {
+  if (account === null || market === undefined || market.knockOut?.direction !== "bear") return account;
+  return { ...account, positions: account.positions.map((p) => (p.market === market.id ? { ...p, qty: facingQty(market.knockOut, p.qty) } : p)) };
+}
