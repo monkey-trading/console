@@ -17,7 +17,7 @@ import { LAUNCH_CURVE } from "@/lib/holding-fee";
 import { describeDetails } from "@/lib/pnl-words";
 import { awardsNote } from "@/lib/staking/award-words";
 import { formatStamp } from "@/lib/time";
-import { guaranteePremiumWords } from "@/lib/guaranteed-words";
+import { guaranteePremiumRisesWords, guaranteePremiumWords } from "@/lib/guaranteed-words";
 
 const ROOT = process.cwd();
 const SRC = join(ROOT, "src");
@@ -45,6 +45,7 @@ const DYNAMIC: Record<string, (() => string[]) | null> = {
   "src/components/SignGate.tsx: chainAway(walletChain, deploy.chainId)": null,
   "src/components/SignGate.tsx: action": null,
   "src/lib/guarantee-check.ts: guaranteePremiumWords(formatUsd(premium))": () => [guaranteePremiumWords("$49.00")],
+  "src/lib/guarantee-check.ts: guaranteePremiumRisesWords(formatUsd(premium))": () => [guaranteePremiumRisesWords("$49.00")],
 };
 
 interface Site {

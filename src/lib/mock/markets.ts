@@ -41,6 +41,8 @@ const COMMON = { house_cap_bps: 500, max_slippage_bps: 50, min_order_notional: "
 
 // Each market's guaranteed-stop terms are the engine's labelled dev fixtures (`config/dev.toml`), not launch values.
 const GS_CRYPTO = { premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 } as const;
+/** ETH-USD and EUR-USD list V102's maximum distance, class stress multiples and rising premium; the other markets keep V97's flat terms. */
+const GS_ETH = { ...GS_CRYPTO, max_distance_bps: 1_000, stress_multiples: { level_1_bps: 70_000, level_2_bps: 150_000 }, premium_slope_milli: 2_000 } as const;
 const GS_INDEX = { premium_tenth_bps: 40, min_distance_bps: 50, gap_budget_bps: 500, cap_bps: 2_000 } as const;
 const GS_GOLD = { premium_tenth_bps: 60, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 } as const;
 
@@ -50,12 +52,12 @@ export const MARKETS: readonly ListedMarket[] = [
     sim: { start: fixedFromInt(67_420), volBps: 1.6 },
   },
   {
-    spec: { id: 2, symbol: "ETH-USD", asset_class: "crypto", schedule: { kind: "always_open" }, margin_tiers: MARGIN_CRYPTO, spread_tiers: SPREAD_ETH, min_level_distance_bps: 30, guaranteed_stop: GS_CRYPTO, ...COMMON },
+    spec: { id: 2, symbol: "ETH-USD", asset_class: "crypto", schedule: { kind: "always_open" }, margin_tiers: MARGIN_CRYPTO, spread_tiers: SPREAD_ETH, min_level_distance_bps: 30, guaranteed_stop: GS_ETH, ...COMMON },
     sim: { start: 2_614_800_000_000n, volBps: 2.1 },
   },
   {
     spec: {
-      id: 3, symbol: "EUR-USD", asset_class: "fx", margin_tiers: MARGIN_MAJOR, spread_tiers: SPREAD_EUR, min_level_distance_bps: 17, guaranteed_stop: { premium_tenth_bps: 20, min_distance_bps: 30, gap_budget_bps: 300, cap_bps: 2000 }, ...COMMON,
+      id: 3, symbol: "EUR-USD", asset_class: "fx", margin_tiers: MARGIN_MAJOR, spread_tiers: SPREAD_EUR, min_level_distance_bps: 17, guaranteed_stop: { premium_tenth_bps: 20, min_distance_bps: 30, gap_budget_bps: 300, cap_bps: 2000, max_distance_bps: 400, stress_multiples: { level_1_bps: 20_000, level_2_bps: 25_000 }, premium_slope_milli: 1_500 }, ...COMMON,
       schedule: { kind: "weekly", tz: "UTC", closed_dates: [], windows: [
         { open: "Mon 00:00", close: "Fri 22:00" },
       ] },

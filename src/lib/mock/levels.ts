@@ -12,7 +12,7 @@ import { absFixed, fixedToWire, parseFixed, type Fixed } from "../fixed";
 import { mulRounded } from "../fixed-rounding";
 import { EngineError } from "../engine/client";
 import { houseNav } from "./accounts";
-import { capRefusal, contributionOf, premiumOf, specOf, tooCloseRefusal } from "./guaranteed";
+import { capRefusal, contributionOf, premiumsOf, specOf, tooCloseRefusal } from "./guaranteed";
 import { checkLevels, checkTrailStart, levelOf, levelsWire, MAX_INPUT, MAX_TRAIL_BPS, movedLevels, NO_LEVELS, noLevels, type Levels } from "../levels";
 import { fillEvents, fillOrder, liveQuote } from "./execute";
 import { followTrails, slotRefusal, trailingStopOf, writeLevels } from "./level-state";
@@ -141,7 +141,7 @@ export function attachLevels(state: MockState, account: AccountState, address: s
   const held = account.levels.get(market) ?? NO_LEVELS;
   // A stop loss or a trailing stop the order names replaces the position's stop of either kind.
   const namesStop = levels.stopLoss !== null || levels.trailBps !== null;
-  return writeLevels(state, account, address, market, { takeProfit: levels.takeProfit ?? held.takeProfit, stopLoss: namesStop ? levels.stopLoss : held.stopLoss, trailBps: namesStop ? levels.trailBps : held.trailBps, guaranteed: namesStop ? levels.guaranteed : held.guaranteed });
+  return writeLevels(state, account, address, market, { takeProfit: levels.takeProfit ?? held.takeProfit, stopLoss: namesStop ? levels.stopLoss : held.stopLoss, trailBps: namesStop ? levels.trailBps : held.trailBps, guaranteed: namesStop ? levels.guaranteed : held.guaranteed }, closingPrice(state, address, market, qty));
 }
 
 /** The level of the account's position in `market` its closing price reaches now, the stop loss first; null while it reaches neither or the market cannot trade. */
@@ -170,7 +170,7 @@ function fireLevel(state: MockState, address: string, account: AccountState, mar
   // A guaranteed stop closes at exactly its level with no spread, and the account pays its premium beside the fill (V97).
   const guaranteed = kind === "stop_loss" && account.levels.get(market)?.guaranteed === true;
   const closing = guaranteed ? closingPrice(state, address, market, qty) : null;
-  const premium = guaranteed ? premiumOf(state, market, qty, level) : 0n;
+  const premium = guaranteed ? (premiumsOf(state, account).get(market) ?? 0n) : 0n;
   const outcome = fillOrder(state, { address, market, side: position.qty > 0n ? "sell" : "buy", qty: absFixed(position.qty), reduceOnly: true, orderId, cause: kind, ...(guaranteed ? { atLevel: level, premium } : {}) });
   if (!outcome.ok) return [];
   const triggered: EngineEvent = { type: "position_level_triggered", account: address, market, level: kind, price: fixedToWire(level), order_id: orderId };

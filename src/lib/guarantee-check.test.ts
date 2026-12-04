@@ -56,7 +56,7 @@ describe("a guaranteed stop's premium", () => {
 
   it("is said for the stop a larger position keeps, with no distance measured for it", () => {
     const kept = draft({ level: null, measured: NO_LEVELS, inherited: q("98000"), qty: fixedFromInt(2) });
-    expect(checkGuarantee(kept)).toEqual({ problem: null, note: expect.stringContaining("$98.00") });
+    expect(checkGuarantee(kept)).toEqual({ problem: null, note: expect.stringContaining("$98.00"), range: null });
   });
 
   it("holds a new distance unchecked until the trading terms give the stress level's multiple, though it checks nothing for a stop it does not measure", () => {
@@ -67,8 +67,8 @@ describe("a guaranteed stop's premium", () => {
 
   it("is said even for a stop the position holds, and for none where the market offers no guarantee", () => {
     expect(checkGuarantee(draft({ measured: NO_LEVELS })).note).toContain("$49.00");
-    expect(checkGuarantee(draft({ terms: null }))).toEqual({ problem: null, note: null });
-    expect(checkGuarantee(draft({ level: null }))).toEqual({ problem: null, note: null });
+    expect(checkGuarantee(draft({ terms: null }))).toEqual({ problem: null, note: null, range: null });
+    expect(checkGuarantee(draft({ level: null }))).toEqual({ problem: null, note: null, range: null });
   });
 });
 

@@ -30,6 +30,12 @@ export interface GuaranteedStopSpecWire {
   min_distance_bps: number;
   gap_budget_bps: number;
   cap_bps: number;
+  /** From V102, how far beyond the closing price a guaranteed stop may lie at stress level 0, in bps; absent where the market has no maximum. */
+  max_distance_bps?: number;
+  /** From V102, the multiples of `min_distance_bps` (and of the maximum) at stress levels 1 and 2, in bps of one: 10000 is once. Absent, the stress table's size-spread multiple applies. */
+  stress_multiples?: { level_1_bps: number; level_2_bps: number };
+  /** From V102, how much the premium rate rises per bp of distance beyond the minimum distance, in milli-tenths of a bp of rate; absent, the rate is `premium_tenth_bps` at every distance. */
+  premium_slope_milli?: number;
 }
 
 /** `POST /v1/positions/levels`: the position in `market` takes exactly the levels named, and one left out is removed. */
@@ -55,6 +61,8 @@ export type LevelReject =
   /** From V97: a guaranteed stop the rules do not offer, with the engine's reason. */
   | { kind: "guaranteed_stop_unavailable"; reason: string }
   | { kind: "guaranteed_stop_too_close"; level: string; min_distance_bps: number; reference: string }
+  /** From V102: a guaranteed stop beyond the market's maximum distance. */
+  | { kind: "guaranteed_stop_too_far"; level: string; max_distance_bps: number; reference: string }
   | { kind: "guaranteed_stop_cap"; scope: "market" | "total" };
 
 /** The events levels emit. */
