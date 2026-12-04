@@ -3,6 +3,7 @@
 /** The middle pane: the selected market's price, the timeframe switch, and the chart. */
 
 import { TIMEFRAMES } from "@/lib/bars";
+import { displaySymbol } from "@/lib/knock-out";
 import { fixedToNumber, moveBps } from "@/lib/fixed";
 import { formatMovePercent } from "@/lib/format";
 import { NO_LEVELS } from "@/lib/levels";
@@ -61,7 +62,7 @@ export function ChartPanel() {
     <div className="flex min-w-0 flex-1 flex-col lg:min-h-[26rem]">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6 lg:py-4">
         <div>
-          <h2 id="market-title" tabIndex={-1} className="text-sm font-medium outline-none">{market.symbol.replace("-", " / ")} <span className="ml-2 text-caption font-normal text-fg-3">{market.name}</span> <span className={`ml-2 text-label font-normal ${STATUS_TEXT[status]}`}>{STATUS_LABELS[status]}</span></h2>
+          <h2 id="market-title" tabIndex={-1} className="text-sm font-medium outline-none">{displaySymbol(market.symbol)} <span className="ml-2 text-caption font-normal text-fg-3">{market.name}</span> <span className={`ml-2 text-label font-normal ${STATUS_TEXT[status]}`}>{STATUS_LABELS[status]}</span></h2>
           <p className="mt-1 text-2xl tracking-tight lg:mt-2">
             <span aria-hidden="true">{whole}<span className="text-fg-3">{decimals}</span></span>{" "}
             <span aria-hidden="true" className={`text-caption ${change < 0 ? "text-ember" : "text-glow"}`}>{formatMovePercent(change)}</span>

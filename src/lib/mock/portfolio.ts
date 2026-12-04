@@ -91,7 +91,8 @@ function valueBook(state: MockState, book: Book, basis: Basis, without: readonly
     // As the engine values a position for margin (`valued_positions`, `band_charge`): its notional rounded up, each band's charge
     // rounded up at the basis's floor (none at the market's bands), and its profit or loss rounded down.
     const notional = mulRounded(absFixed(held.qty), price, "up");
-    const band = flooredMargin(runtime.listed.spec.margin_tiers, notional, basis.kind === "market" ? 0 : basis.floorBps);
+    // A knock-out market's one band holds no tier floor: its margin is the loss it can make, with its premium and a band of 1 bp.
+    const band = flooredMargin(runtime.listed.spec.margin_tiers, notional, basis.kind === "market" || runtime.listed.spec.knock_out !== undefined ? 0 : basis.floorBps);
     equity += mulRounded(held.qty, price - held.entry, "down");
     perPosition += band;
     valued.set(id, { qty: held.qty, price, notional, band });

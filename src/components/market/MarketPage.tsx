@@ -6,6 +6,7 @@
  * and the node is trusted, as the House page's do.
  */
 
+import { displaySymbol } from "@/lib/knock-out";
 import Link from "next/link";
 import { useCallback, useMemo } from "react";
 
@@ -64,7 +65,7 @@ export function MarketPage({ symbol }: { symbol: string | null }) {
     <div role="region" aria-label="Market details" tabIndex={0} className="relative min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow lg:overflow-y-auto">
       <div className="mx-auto w-full max-w-[120rem] px-4 py-5 max-lg:min-h-dvh sm:px-6">
         <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h2 className="min-w-0 text-lead tracking-caps break-all text-glow uppercase">{market === null ? (symbol ?? "Market") : market.symbol.replace("-", " / ")}</h2>
+          <h2 className="min-w-0 text-lead tracking-caps break-all text-glow uppercase">{market === null ? (symbol ?? "Market") : displaySymbol(market.symbol)}</h2>
           {market !== null && <p className="text-caption text-fg-3">{market.name}</p>}
           {market !== null && <PriceLine market={market.id} />}
           {market !== null && <Link href="/" onClick={() => store.select(market.id)} className={LINK}>Trade this market</Link>}

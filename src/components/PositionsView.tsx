@@ -84,7 +84,7 @@ export function PositionsView() {
   const { confirmBatch } = usePrefs().prefs;
   const positions = account?.positions ?? [];
   // The one levels dialog, for the position it is open for, and its draft, which the account's position in that market owns.
-  const heldOf = (p: PositionModel) => ({ market: p.market, levels: p.levels ?? NO_LEVELS });
+  const heldOf = (p: PositionModel) => ({ market: p.market, levels: p.knockOut !== undefined && p.levels !== undefined ? { ...p.levels, stopLoss: null, guaranteed: false } : (p.levels ?? NO_LEVELS) });
   const held = positions.map(heldOf);
   const levelsEditor = useLevelsEditor(store, id, actingAddress(snapshot)?.toLowerCase() ?? null, held);
   // A simulated build has no close quotes: the in-browser node previews each hedged position's close instead (V84, D7).
@@ -132,7 +132,8 @@ export function PositionsView() {
   const card = (r: PositionRow) => (
     <li key={`row-${r.key}`} className="border-b border-line px-4 py-3 text-caption last:border-b-0">
       <div className="flex items-center justify-between gap-3">
-        <p><span className="text-fg">{r.symbol}</span> <span className={r.long ? "text-glow" : "text-ember"}>{r.long ? "Long" : "Short"}</span></p>
+        <p><span className="text-fg">{r.symbol}</span> <span className={r.long ? "text-glow" : "text-ember"}>{r.sideLabel}</span></p>
+        {r.knock !== null && <p className="mt-1 text-label text-fg-3">{r.knock}</p>}
         <p className={r.loss ? "text-ember" : "text-glow"}><span className="sr-only">Profit and loss </span>{r.pnl} <span className="ml-2 text-label text-fg-3"><Term label="Details" tip={r.details} /></span></p>
       </div>
       <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-fg-2">
@@ -156,7 +157,7 @@ export function PositionsView() {
   );
   const tableRow = (r: PositionRow) => [
     <tr key={`row-${r.key}`} className={r.loneRefused === null ? "border-b border-line last:border-b-0" : ""}>
-      <td className={TD}><span className="block text-fg">{r.symbol}</span><span className={`block min-h-lh text-label ${r.long ? "text-glow" : "text-ember"}`}>{r.long ? "Long" : "Short"}</span></td>
+      <td className={TD}><span className="block text-fg">{r.symbol}</span><span className={`block min-h-lh text-label ${r.long ? "text-glow" : "text-ember"}`}>{r.sideLabel}</span>{r.knock !== null && <span className="block text-label text-fg-3">{r.knock}</span>}</td>
       <td className={TD}><span className="block">{r.size}</span><span className={SUB}><span className="sr-only">Held </span>{r.hold}</span></td>
       <td className={TD}><span className="block">{r.entry}</span><span className={SUB}><span className="sr-only">Mark </span>{r.mark}</span></td>
       <td className={TD}>{r.editor === null

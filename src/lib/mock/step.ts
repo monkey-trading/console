@@ -50,7 +50,12 @@ function stepMarket(state: MockState, market: MarketRuntime, seconds: number): E
     market.open = open;
     events.push({ type: open ? "market_opened" : "market_closed", market: id });
   }
-  if (market.open) {
+  const underlying = market.listed.spec.knock_out === undefined ? undefined : state.markets.get(market.listed.spec.knock_out.underlying);
+  if (market.open && underlying !== undefined) {
+    // A knock-out market is priced by its underlying's index.
+    market.mid = underlying.mid;
+    market.window.push({ t: state.now, mid: market.mid });
+  } else if (market.open) {
     const drift = gaussian(market.rand) * market.listed.sim.volBps * Math.sqrt(seconds) + market.shockBps;
     market.mid += (market.mid * BigInt(Math.round(drift * 100))) / 1_000_000n;
     market.shockBps = 0;

@@ -1,6 +1,7 @@
 /** The mock node's listed markets: their specs as `GET /v1/markets` serves them, and how each simulates. */
 
 import { fixedFromInt, type Fixed } from "../fixed";
+import type { KnockOutWire } from "../engine/knock-out-types";
 import type { MarketView, SpreadTier, Tier } from "../engine/types";
 
 /** How a market's index moves in the simulation. */
@@ -12,7 +13,7 @@ export interface SimParams {
 }
 
 export interface ListedMarket {
-  spec: Omit<MarketView, "open" | "reduce_only" | "mark" | "stress_level">;
+  spec: Omit<MarketView, "open" | "reduce_only" | "mark" | "stress_level"> & { knock_out?: KnockOutWire };
   sim: SimParams;
 }
 
@@ -46,7 +47,7 @@ const GS_ETH = { ...GS_CRYPTO, max_distance_bps: 1_000, stress_multiples: { leve
 const GS_INDEX = { premium_tenth_bps: 40, min_distance_bps: 50, gap_budget_bps: 500, cap_bps: 2_000 } as const;
 const GS_GOLD = { premium_tenth_bps: 60, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 } as const;
 
-export const MARKETS: readonly ListedMarket[] = [
+const SPOT_MARKETS: readonly ListedMarket[] = [
   {
     spec: { id: 1, symbol: "BTC-USD", asset_class: "crypto", schedule: { kind: "always_open" }, margin_tiers: MARGIN_CRYPTO, spread_tiers: SPREAD_BTC, min_level_distance_bps: 30, guaranteed_stop: GS_CRYPTO, ...COMMON },
     sim: { start: fixedFromInt(67_420), volBps: 1.6 },
@@ -79,3 +80,15 @@ export const MARKETS: readonly ListedMarket[] = [
     sim: { start: 2_731_200_000_000n, volBps: 1.1 },
   },
 ];
+
+/** The id of the first knock-out market. */
+export const KNOCK_OUT_FIRST = 101;
+
+// From V103 each market has a bull and a bear knock-out, priced by its index; the mock lists BTC-USD's, on the terms of a market that names V102's.
+const BTC = SPOT_MARKETS[0];
+const KNOCK_OUTS: readonly ListedMarket[] = BTC === undefined ? [] : (["bull", "bear"] as const).map((direction, n): ListedMarket => ({
+  spec: { ...BTC.spec, id: KNOCK_OUT_FIRST + n, symbol: `BTC-USD-${direction === "bull" ? "BULL" : "BEAR"}`, guaranteed_stop: GS_ETH, margin_tiers: tiers([[null, 1]]), knock_out: { direction, underlying: BTC.spec.id } },
+  sim: BTC.sim,
+}));
+
+export const MARKETS: readonly ListedMarket[] = [...SPOT_MARKETS, ...KNOCK_OUTS];

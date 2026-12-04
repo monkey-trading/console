@@ -1,9 +1,11 @@
 /** The console's decoded view models: engine wire shapes with amounts parsed into `Fixed`. */
 
+import type { KnockOutStandingWire, KnockOutWire } from "./engine/knock-out-types";
 import { metaFor } from "./engine/meta";
 import type { AccountView, CloseFee, EligibilityClass, HouseView, MarketId, MarketView, PriceRules, RestingOrder } from "./engine/types";
 import { fixedFromWire, parseFixed, type Fixed } from "./fixed";
 import { decodeHouseScan, type HouseScan } from "./house-scan";
+import { knockOutOf } from "./knock-out";
 import { decodeLevels, decodeTrailingStop, noLevels, type Levels } from "./levels";
 import { decodeHolding, type HoldingModel } from "./notes-view";
 import { decodePortfolio, type PortfolioModel } from "./portfolio";
@@ -19,6 +21,8 @@ export interface MarketModel {
   ceilingBps: number | null;
   /** The market's index rules, for the chart's log scan; what the engine prices from. */
   priceRules: PriceRules;
+  /** From V103, the market's knock-out terms; null for a market that is not a knock-out. */
+  knockOut: KnockOutWire | null;
   open: boolean;
   reduceOnly: boolean;
   stress: number;
@@ -34,7 +38,7 @@ export function decodeMarket(view: MarketView, previous: MarketModel | undefined
   const mark = view.mark === null ? null : fixedFromWire(view.mark);
   return {
     view, id: view.id, symbol: view.symbol, name: meta.name, places: meta.places, ceilingBps: simulated ? meta.closeCeilingBps : null,
-    priceRules: view.price_rules,
+    priceRules: view.price_rules, knockOut: knockOutOf(view),
     open: view.open, reduceOnly: view.reduce_only, stress: view.stress_level, mark,
     reference: previous?.reference ?? mark,
   };
@@ -57,6 +61,15 @@ export interface PositionModel {
   trailingStop?: Fixed;
   /** From V97, the premium its guaranteed stop would charge now, in USD, which is held back from free margin; absent without a guaranteed stop. */
   guaranteedPremium?: Fixed;
+  /** From V103, a knock-out position's level, premium and margin (the most it can lose); absent for any other position. */
+  knockOut?: KnockOutHeld;
+}
+
+/** A knock-out position's standing as the account read gives it, in the trader's view. */
+export interface KnockOutHeld {
+  level: Fixed;
+  premium: Fixed;
+  margin: Fixed;
 }
 
 /** A position's close fee as the account read gave it: its open time, the rate a gain paid then, and when that rate next fell. */
@@ -145,7 +158,7 @@ export function decodeAccount(view: AccountView): AccountModel {
     unfinalised: fixedFromWire(view.unfinalised_deposits ?? "0"),
     equity: fixedFromWire(view.equity),
     margin: fixedFromWire(view.margin),
-    positions: Object.entries(view.positions).map(([id, p]) => ({ market: Number(id), qty: fixedFromWire(p.qty), entry: fixedFromWire(p.entry), closeout: decodeCloseout(view, Number(id)), closeFee: decodeCloseFee(view, Number(id)), ...positionLevels(view, id) })),
+    positions: Object.entries(view.positions).map(([id, p]) => ({ market: Number(id), qty: fixedFromWire(p.qty), entry: fixedFromWire(p.entry), closeout: decodeCloseout(view, Number(id)), closeFee: decodeCloseFee(view, Number(id)), ...positionLevels(view, id), ...optional("knockOut", decodeKnockOut(view.knock_outs?.[id])) })),
     orders: Object.values(view.orders),
     ...optional("requirements", decodeRequirements(view)),
     ...optional("volume", decodeVolume(view.volume) ?? undefined),
@@ -162,6 +175,13 @@ function positionLevels(view: AccountView, id: string): { levels?: Levels; trail
   const text = levels.guaranteed ? view.guaranteed_stops?.[id] : undefined;
   const premium = text === undefined ? null : parseFixed(text);
   return noLevels(levels) ? {} : { levels, ...(trailingStop === null ? {} : { trailingStop }), ...(premium === null ? {} : { guaranteedPremium: premium }) };
+}
+
+/** A knock-out position's standing from the read, or nothing while it is malformed or the position is not one. */
+function decodeKnockOut(wire: KnockOutStandingWire | undefined): KnockOutHeld | undefined {
+  if (wire === undefined) return undefined;
+  const [level, premium, margin] = [parseFixed(wire.level), parseFixed(wire.premium), parseFixed(wire.margin)];
+  return level === null || premium === null || margin === null ? undefined : { level, premium, margin };
 }
 
 /** `{ key: value }`, or nothing for an absent value, so a model from a node that predates a field has no key for it. */

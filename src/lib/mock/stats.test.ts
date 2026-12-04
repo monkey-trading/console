@@ -15,7 +15,7 @@ describe("the mock node's dashboard routes", () => {
     const { client } = node();
     const house = decodeHouse(await client.house());
     const scan = house.scan;
-    expect(scan?.markets).toHaveLength(5);
+    expect(scan?.markets).toHaveLength(7);
     expect(scan?.openPositions).toBe(scan?.markets.reduce((n, m) => n + (m.longPositions ?? 0) + (m.shortPositions ?? 0), 0));
     for (const m of scan?.markets ?? []) expect(m.net).toBe((m.long ?? 0n) - (m.short ?? 0n));
   });

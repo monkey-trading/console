@@ -1,6 +1,7 @@
 /** The account read's shape, `GET /v1/accounts/{address}`. */
 
 import type { CloseFee } from "./pricing-types";
+import type { KnockOutStandingWire } from "./knock-out-types";
 import type { PositionLevelsWire } from "./level-types";
 import type { HoldingWire } from "./notes-types";
 import type { PortfolioMarginWire } from "./portfolio-types";
@@ -35,6 +36,8 @@ export interface AccountView extends MarginStandingWire {
   levels?: Record<string, PositionLevelsWire>;
   /** From V97, the premium each guaranteed stop would charge now on its position, in USD, keyed by market id; absent while none is set. */
   guaranteed_stops?: Record<string, string>;
+  /** From V103, each knock-out position's level, premium and margin, keyed by market id; absent while none is held. */
+  knock_outs?: Record<string, KnockOutStandingWire>;
   /** From V81, while the parameters name an offset grid, the portfolio requirement and each offset group the account holds a member of. */
   portfolio_margin?: PortfolioMarginWire;
   /** From V95, the account's senior notes; absent while it holds none. */

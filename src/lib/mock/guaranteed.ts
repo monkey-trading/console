@@ -27,6 +27,9 @@ export function recordRate(account: AccountState, market: MarketId, rate: number
   RATES.set(account, rates);
 }
 
+/** The rate recorded for the account's guaranteed stop in `market`, or undefined where it pays the listing's. */
+export const recordedRate = (account: AccountState, market: MarketId): number | undefined => RATES.get(account)?.get(market);
+
 /** The rate a guaranteed stop set now at `level` would pay: the listing's, rising with its distance from `reference` where the listing names a slope. */
 export function rateFor(state: MockState, market: MarketId, long: boolean, level: Fixed, reference: Fixed): number | null {
   const spec = specOf(state, market);
@@ -53,16 +56,31 @@ export function premiumsOf(state: MockState, account: AccountState): Map<MarketI
 export function reserveOf(state: MockState, account: AccountState): Fixed {
   let total = 0n;
   for (const premium of premiumsOf(state, account).values()) total += premium;
+  for (const market of account.positions.keys()) total += lossOf(state, account, market);
   return total;
+}
+
+/**
+ * The most a knock-out position in `market` can lose, held back with its premium (`knock_out_position_margin`): its units times the distance from its
+ * entry to its level, rounded up; none for any other position. `after` is the position as a fill leaves it, with the level a fill names.
+ */
+export function lossOf(state: MockState, account: AccountState, market: MarketId, after?: { qty: Fixed; entry: Fixed; level?: Fixed | null }): Fixed {
+  if (state.markets.get(market)?.listed.spec.knock_out === undefined) return 0n;
+  const held = account.positions.get(market);
+  const levels = account.levels.get(market);
+  const [qty, entry] = after === undefined ? [held?.qty, held?.entry] : [after.qty, after.entry];
+  const level = after?.level ?? (levels?.guaranteed === true ? levels.stopLoss : null);
+  return qty === undefined || entry === undefined || level === null || level === undefined ? 0n : mulRounded(absFixed(qty), absFixed(entry - level), "up");
 }
 
 /**
  * What the account's guaranteed stops would hold back after a fill that leaves `qtyAfter` units in `market`: each other market's premium
  * as it stands, and this market's on the units left at the stop the order names, else the one held, which a close or a reversal removes.
  */
-export function reserveAfter(state: MockState, account: AccountState, market: MarketId, qtyAfter: Fixed, kept: boolean, named: NamedStop | undefined): Fixed {
+export function reserveAfter(state: MockState, account: AccountState, market: MarketId, qtyAfter: Fixed, kept: boolean, named: NamedStop | undefined, entryAfter?: Fixed): Fixed {
   let total = 0n;
   for (const [id, premium] of premiumsOf(state, account)) if (id !== market) total += premium;
+  for (const id of account.positions.keys()) if (id !== market) total += lossOf(state, account, id);
   const stop = stopAfter(account, market, kept, named);
   if (stop === null || qtyAfter === 0n) return total;
   // A stop the order names is set at its own distance now, so a larger one pays a higher rate than the rate recorded for the one it replaces; one kept as it is keeps its recorded rate.
@@ -70,7 +88,8 @@ export function reserveAfter(state: MockState, account: AccountState, market: Ma
   const unchanged = held?.guaranteed === true && held.stopLoss === stop;
   const reference = state.markets.get(market)?.mid;
   const rate = unchanged || reference === undefined ? RATES.get(account)?.get(market) : (rateFor(state, market, qtyAfter > 0n, stop, reference) ?? undefined);
-  return total + premiumOf(state, market, qtyAfter, stop, rate);
+  const level = named?.guaranteed ?? stop;
+  return total + premiumOf(state, market, qtyAfter, stop, rate) + lossOf(state, account, market, { qty: qtyAfter, entry: entryAfter ?? account.positions.get(market)?.entry ?? 0n, level });
 }
 
 /** The stop an order names, if it names one: a guaranteed stop's level, or null for an ordinary or trailing stop, which replaces the guarantee held. */

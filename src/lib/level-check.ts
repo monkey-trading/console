@@ -228,6 +228,8 @@ export function checkTicketLevels(input: TicketLevelsInput): LevelCheck | null {
 /** What the position editor holds. */
 export interface EditorLevelsInput {
   market: MarketModel;
+  /** Whether the position already holds a level that the editor does not offer, as a knock-out holds its own, and so has its working order slot. */
+  slotHeld?: boolean;
   /** The position's signed size, its entry and its levels. */
   qty: Fixed;
   entry: Fixed;
@@ -258,7 +260,7 @@ export function checkEditorLevels(input: EditorLevelsInput): LevelCheck & { chan
   const further = input.shut && measured.guaranteed && measured.stopLoss !== null && movedFurther(input.qty > 0n, input.held, measured.stopLoss);
   const priced = further ? { ...measured, stopLoss: null, guaranteed: false } : measured;
   const unmeasured = input.closing === null && !noLevels(priced) ? input.noClosing : null;
-  const general = unmeasured ?? levelSlotProblem(input.limits, noLevels(input.held) && !noLevels(named));
+  const general = unmeasured ?? levelSlotProblem(input.limits, noLevels(input.held) && !noLevels(named) && input.slotHeld !== true);
   const check = checked({ market: input.market, minBps, inputs, mid: input.market.mark, atExecution: false, onlyMoved: true, long: input.qty > 0n, measured, reference: input.closing, capped: input.capped, basis: "closing", general, note: EDITOR_LEVELS_NOTE, estimatedOn: "position", entry: input.entry, size: absFixed(input.qty), toUsdDown: input.toUsdDown, guarantee: input.guarantee, held: input.held, positionQty: absFixed(input.qty), inherited: null, shut: input.shut, skipStop: further });
   const refused = KINDS.some((kind) => inputs.levels[kind].kind === "refused") || inputs.trail.kind === "refused";
   const changed = !refused && (named.takeProfit !== input.held.takeProfit || named.stopLoss !== input.held.stopLoss || named.trailBps !== input.held.trailBps || named.guaranteed !== input.held.guaranteed);

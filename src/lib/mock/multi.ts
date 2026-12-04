@@ -14,6 +14,7 @@ import { profitFee } from "../holding-fee";
 import { closeoutRequirementOf, equityOf, initialMarginOf, marginFloorOf } from "./accounts";
 import { applyToHolding, checkFill, fillEvents, fillOrder, type FillPlan } from "./execute";
 import { checkFilled } from "./closeout";
+import { knockOutSpec } from "./knock-out";
 import { checkAccess, identifySigner, MAX_INPUT } from "./orders";
 import { closeoutShare, requirementOf, type Book } from "./portfolio";
 import { reserveAfter, reserveOf } from "./guaranteed";
@@ -54,6 +55,7 @@ const shapeProblem = (legs: readonly Draft[]): string | null => (legs.length < M
 function plan(state: MockState, address: string, legs: readonly Draft[], reduceOnly: boolean, maxBps?: number): Planned {
   const shape = shapeProblem(legs);
   if (shape !== null) return { plans: [], refused: reject(null, { kind: "invalid_order", reason: shape }) };
+  if (legs.some((leg) => knockOutSpec(state, leg.market) !== undefined)) return { plans: [], refused: reject(null, { kind: "knock_out_unavailable", reason: "a knock-out market takes single market orders only" }) };
   const plans: FillPlan[] = [];
   for (const [index, leg] of legs.entries()) {
     const qty = parseFixed(leg.qty);
@@ -121,6 +123,7 @@ export function placeMulti(state: MockState, req: MultiOrderRequest): ActionResu
   const refuse = (leg: number | null, reason: Reject) => events.push({ type: "multi_order_rejected", account: req.account, ...reject(leg, reason) });
   const shape = shapeProblem(req.legs);
   if (shape !== null) refuse(null, { kind: "invalid_order", reason: shape });
+  else if (req.legs.some((leg) => knockOutSpec(state, leg.market) !== undefined)) refuse(null, { kind: "knock_out_unavailable", reason: "a knock-out market takes single market orders only" });
   else {
     // The legs run in list order, each priced and checked against the state the legs before it have left (a shared cap one frees or fills), and the whole order is undone if any is refused.
     const saved = snapshot(state, req.account);

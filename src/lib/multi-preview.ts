@@ -6,7 +6,9 @@ import { previewKeyOf } from "./basket";
 export const SETTLE_MS = 300;
 export const REFRESH_MS = 3_000;
 
-export type MultiPreviewAnswer = MultiPreviewWire | "failed" | null;
+/** The answer a feed holds: the server's, `failed` when it could not give one, or null while none has come for the legs followed. */
+export type PreviewAnswer<Wire> = Wire | "failed" | null;
+export type MultiPreviewAnswer = PreviewAnswer<MultiPreviewWire>;
 
 export interface PreviewTimers {
   setTimeout(run: () => void, ms: number): unknown;
@@ -20,19 +22,19 @@ export interface PreviewTimers {
  * is never shown again for the same legs returned to: only one asked for after the change is. Reads overlap, and one that answers
  * after a newer one is dropped, so an older price never replaces a newer one.
  */
-export class MultiPreviewFeed {
-  private current: MultiPreviewAnswer = null;
+export class PreviewFeed<Req, Wire> {
+  private current: PreviewAnswer<Wire> = null;
   private key: string | null = null;
   private stop: (() => void) | null = null;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly read: (request: MultiPreviewRequest) => Promise<MultiPreviewWire>, private readonly timers: PreviewTimers) {}
+  constructor(private readonly read: (request: Req) => Promise<Wire>, private readonly keyOf: (request: Req) => string, private readonly timers: PreviewTimers) {}
 
-  get answer(): MultiPreviewAnswer { return this.current; }
+  get answer(): PreviewAnswer<Wire> { return this.current; }
 
   /** The answer, but only if it is for exactly `request`: a render for new legs, before `follow` has run, gets none. */
-  answerFor(request: MultiPreviewRequest | null): MultiPreviewAnswer {
-    return request !== null && this.key === previewKeyOf(request) ? this.current : null;
+  answerFor(request: Req | null): PreviewAnswer<Wire> {
+    return request !== null && this.key === this.keyOf(request) ? this.current : null;
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -40,14 +42,14 @@ export class MultiPreviewFeed {
     return () => { this.listeners.delete(listener); };
   };
 
-  private set(value: MultiPreviewAnswer): void {
+  private set(value: PreviewAnswer<Wire>): void {
     this.current = value;
     for (const listener of this.listeners) listener();
   }
 
   /** Follows `request`, or nothing; the same legs again change nothing. */
-  follow(request: MultiPreviewRequest | null): void {
-    const key = request === null ? null : previewKeyOf(request);
+  follow(request: Req | null): void {
+    const key = request === null ? null : this.keyOf(request);
     if (key === this.key) return;
     this.key = key;
     this.stop?.();
@@ -57,7 +59,7 @@ export class MultiPreviewFeed {
     let live = true;
     let sent = 0;
     let shown = 0;
-    const take = (n: number, value: MultiPreviewAnswer) => { if (live && n > shown) { shown = n; this.set(value); } };
+    const take = (n: number, value: PreviewAnswer<Wire>) => { if (live && n > shown) { shown = n; this.set(value); } };
     const ask = () => { const n = ++sent; void this.read(request).then((value) => take(n, value), () => take(n, "failed")); };
     const first = this.timers.setTimeout(ask, SETTLE_MS);
     const again = this.timers.setInterval(ask, REFRESH_MS);
@@ -69,5 +71,12 @@ export class MultiPreviewFeed {
     this.stop?.();
     this.stop = null;
     this.key = null;
+  }
+}
+
+/** The feed of a basket's preview. */
+export class MultiPreviewFeed extends PreviewFeed<MultiPreviewRequest, MultiPreviewWire> {
+  constructor(read: (request: MultiPreviewRequest) => Promise<MultiPreviewWire>, timers: PreviewTimers) {
+    super(read, previewKeyOf, timers);
   }
 }

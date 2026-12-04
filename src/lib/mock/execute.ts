@@ -243,7 +243,7 @@ function riskRefusal(state: MockState, plan: FillPlan): Reject | null {
   const heldAfter = plan.held + delta;
   const kept = plan.held !== 0n && heldAfter !== 0n && (heldAfter > 0n) === (plan.held > 0n);
   const reserveBefore = reserveOf(state, account);
-  const reserveAfterFill = reserveAfter(state, account, req.market, heldAfter, kept, req.namedStop);
+  const reserveAfterFill = reserveAfter(state, account, req.market, heldAfter, kept, req.namedStop, after.positions.get(req.market)?.entry);
   const initial = (book: Book, shutCredited: boolean) => requirementOf(state, book, { kind: "initial", floorBps, shutCredited }).requirement + (book === after ? reserveAfterFill : reserveBefore);
   if (!priced.increases) {
     if (req.marginDeferred === true) return null;

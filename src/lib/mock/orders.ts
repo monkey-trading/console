@@ -5,6 +5,7 @@ import type { CancelRequest, EligibilityRequest, EngineEvent, OrderRequest, Requ
 import { absFixed, fixedFromInt, fixedFromWire, minFixed, parseFixed, type Fixed } from "../fixed";
 import { growthOf, notionalOf } from "../pricing";
 import { checkFilled } from "./closeout";
+import { addRefusal, heldOrder, knockOutSpec, levelRefusal, orderRefusal, traderEvent } from "./knock-out";
 import { fillEvents, fillOrder, liveQuote } from "./execute";
 import { slotRefusal, type FillCause } from "./level-state";
 import { attachLevels, checkAttachedLevels, checkNamedLevels, marketOrderLevels, namedLevels } from "./levels";
@@ -81,9 +82,26 @@ export function placeOrder(state: MockState, req: OrderRequest): ActionResult {
   const account = state.account(req.account);
   if (account.eligibility === null) throw new EngineError(403, "eligibility attestation required", { kind: "access", reason: "eligibility_required" });
   identifySigner(state, req.account, account, req.auth);
-  const events = orderEvents(state, req, account);
+  const events = knockOutSpec(state, req.market) === undefined ? orderEvents(state, req, account) : knockOutEvents(state, req, account);
   events.push(...checkFilled(state, req.account, events));
   return { seq: state.emit({ type: "place_order" }, events).seq, events };
+}
+
+/** A trader's order in a knock-out market: refused by the knock-out's own rules, else run as the order the engine holds it as, its fills shown as the trader made them. */
+function knockOutEvents(state: MockState, req: OrderRequest, account: AccountState): EngineEvent[] {
+  const held = account.positions.get(req.market)?.qty ?? 0n;
+  const reject = (reason: Reject): EngineEvent[] => [{ type: "order_rejected", account: req.account, client_id: req.client_id, reason }];
+  const refused = orderRefusal(state, req, held);
+  if (refused !== null) return reject(refused);
+  const level = req.stop_loss === undefined ? null : parseFixed(req.stop_loss);
+  const heldLevel = account.levels.get(req.market)?.stopLoss ?? null;
+  if (req.side === "buy" && held !== 0n && level !== heldLevel) return reject({ kind: "knock_out_unavailable", reason: "an add names the level the position holds" });
+  const price = state.markets.get(req.market)?.mid;
+  if (req.side === "buy" && level !== null && price !== undefined) {
+    const refused = held === 0n ? levelRefusal(state, account, req.market, level, price) : addRefusal(state, account, req.market, level, price);
+    if (refused !== null) return reject(refused);
+  }
+  return orderEvents(state, heldOrder(state, req), account).map((event) => traderEvent(state, event));
 }
 
 /**

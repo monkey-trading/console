@@ -19,6 +19,8 @@ import { formatLevel, NO_LEVELS, offeredLevelDistance, offeredTrails, trailText,
 import { EMPTY_FIELDS, type LevelFields } from "@/lib/level-check";
 import { levelsWait } from "@/lib/level-words";
 import { cannotTrade, guaranteeTermsOf } from "@/lib/guarantee-terms";
+import { displaySymbol, facingQty } from "@/lib/knock-out";
+import { describeKnockOutHeld } from "@/lib/knock-out-words";
 import { editorReference } from "@/lib/ticket-levels";
 import type { PositionModel } from "@/lib/models";
 import { creditedGroupOf } from "@/lib/portfolio";
@@ -56,9 +58,13 @@ export function positionRows(ctx: RowContext, positions: readonly PositionModel[
     const market = markets.find((m) => m.id === p.market);
     // An unpriced market shows no mark and no profit, not the entry price as if it were the mark.
     const known = market?.mark ?? null;
-    const atMark = known === null || market === undefined ? null : unrealisedPnl(market.view, p.qty, p.entry, known);
+    // A knock-out is held positive whichever way it faces, but a bear gains as the price falls: its profit and loss are a short's.
+    const gains = facingQty(market?.knockOut ?? null, p.qty);
+    const atMark = known === null || market === undefined ? null : unrealisedPnl(market.view, gains, p.entry, known);
     const places = market?.places ?? 2;
     const side = p.qty > 0n ? "sell" : "buy";
+    // The price a simulated build estimates for closing is of the side the position is closed on in its market: a bear's is bought back.
+    const closeSide = gains > 0n ? "sell" : "buy";
     const qty = absFixed(p.qty);
     // A live node quotes the price of closing the whole position; the mock's is the console's own estimate.
     const quote = quotes[p.market];
@@ -69,12 +75,12 @@ export function positionRows(ctx: RowContext, positions: readonly PositionModel[
     const feeBps = fee?.feeBps ?? feeTerms?.profitFeeBps ?? null;
     const quoted = signatures === "checked"
       ? (quote === undefined ? null : closingPrice(quote, side, qty))
-      : market === undefined ? null : (previewTicket({ market, side, qty, slippageBps: CLOSE_SLIPPAGE_BPS, account, houseNav: house.nav, stress: stressTermsAt(terms?.stressLevels, market.stress), closeFeeBps: feeBps ?? undefined, ...accountPricing(account, terms, market.view) }).quote?.price ?? null);
+      : market === undefined ? null : (previewTicket({ market, side: closeSide, qty, slippageBps: CLOSE_SLIPPAGE_BPS, account, houseNav: house.nav, stress: stressTermsAt(terms?.stressLevels, market.stress), closeFeeBps: feeBps ?? undefined, ...accountPricing(account, terms, market.view) }).quote?.price ?? null);
     // The node's whole-close quote is exact, as is the mock's own price, which its fill uses.
-    const { close: closeNow, why: withheld } = positionClose(snapshot, market, p, quoted);
+    const { close: closeNow, why: withheld } = positionClose(snapshot, market, { ...p, qty: gains }, quoted);
     // The P&L is what the close realises at its price, whatever the fee's terms: a close that has no price shows none, and the figure at the mark stays in its explanation.
     const toUsdDown = market === undefined || known === null ? null : usdConverter(market.view, known, "down");
-    const pnl = market?.open === true && quoted !== null && toUsdDown !== null ? realisedAt(p.qty, p.entry, qty, quoted, toUsdDown) : null;
+    const pnl = market?.open === true && quoted !== null && toUsdDown !== null ? realisedAt(gains, p.entry, qty, quoted, toUsdDown) : null;
     const gaps: CloseGaps = {
       symbol: String(market?.symbol ?? p.market), open: market?.open === true, marked: known !== null, converts: toUsdDown !== null, quoted: quoted !== null,
       asked: signatures !== "checked" || asked.includes(p.market), termsCurrent: snapshot.pricingCurrent, houseNote: withheld, rateRead: feeBps !== null,
@@ -97,15 +103,18 @@ export function positionRows(ctx: RowContext, positions: readonly PositionModel[
     const levels = p.levels ?? NO_LEVELS;
     const draft = levelsEditor.draftFor(p.market);
     const editor = market === undefined || offeredLevelDistance(market.view, snapshot.protocolVersion) === null ? null : {
-      market, position: p, ...editorReference(account, terms, market, p.qty, known === null ? null : quoted), noClosing: levelsWait(noPrice ?? houseTermsNote(snapshot)),
-      limits: ticketLimits(account, p.market), toUsdDown, shut: cannotTrade(market, snapshot.markets), trails: offeredTrails(market.view, snapshot.protocolVersion), guarantee: guaranteeTermsOf(market, snapshot.protocolVersion, terms?.stressLevels, market.stress), fields: draft?.fields ?? EMPTY_FIELDS, onChange: levelsEditor.edit,
+      market, position: p, ...editorReference(account, terms, market, facingQty(market.knockOut, p.qty), known === null ? null : quoted), noClosing: levelsWait(noPrice ?? houseTermsNote(snapshot)),
+      limits: ticketLimits(account, p.market), toUsdDown, shut: cannotTrade(market, snapshot.markets), trails: p.knockOut === undefined && offeredTrails(market.view, snapshot.protocolVersion), guarantee: p.knockOut === undefined ? guaranteeTermsOf(market, snapshot.protocolVersion, terms?.stressLevels, market.stress) : null, fields: draft?.fields ?? EMPTY_FIELDS, onChange: levelsEditor.edit,
       onCancel: levelsEditor.cancel, onSend: (sent: Levels) => { if (draft !== null) levelsEditor.sending(draft.instance, p.market, sent); }, onSaved: (sent: LevelFields, words: string) => { if (draft !== null) levelsEditor.saved(draft.instance, sent, words); },
       hedged: creditedGroupOf(account?.portfolio, p.market) !== null, saving: levelsEditor.savingFor(p.market), onSettled: () => { if (draft !== null) levelsEditor.settled(draft.instance); }, onRemovedWithFocus: levelsEditor.removedWithFocus, announced: levelsEditor.announcedFor(p.market),
     };
     return {
       key: p.market,
-      symbol: String(market?.symbol ?? p.market),
+      symbol: market?.knockOut != null ? displaySymbol(market.symbol) : String(market?.symbol ?? p.market),
       long: p.qty > 0n,
+      // A knock-out is held positive whichever way it faces, so it reads as a bull or a bear, with its level and the most it can lose.
+      sideLabel: market?.knockOut != null ? (market.knockOut.direction === "bull" ? "Bull" : "Bear") : p.qty > 0n ? "Long" : "Short",
+      knock: p.knockOut === undefined ? null : describeKnockOutHeld(formatLevel(p.knockOut.level, places), formatUsd(p.knockOut.margin)),
       size: formatFixedPlaces(absFixed(p.qty), 6),
       entry: formatMark(p.entry, places),
       mark: known === null ? "—" : formatMark(known, places),

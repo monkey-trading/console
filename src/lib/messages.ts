@@ -100,6 +100,7 @@ export function describeReject(reject: Reject): string {
     case "guaranteed_stop_unavailable":
     case "guaranteed_stop_too_close":
     case "guaranteed_stop_too_far":
+    case "knock_out_unavailable":
     case "guaranteed_stop_cap": return describeLevelReject(reject);
   }
   // A refusal the engine adds later must get a case above; until then the user still sees that one happened.

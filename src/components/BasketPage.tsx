@@ -40,7 +40,7 @@ export function BasketPage() {
   const preview = useMultiPreview(store, check.ok && account !== null ? previewOf(account, check.legs) : null);
   const answer = preview === "failed" ? null : preview;
   const symbolOf = (market: number) => markets.find((m) => m.id === market)?.symbol ?? `market ${market}`;
-  const options = markets.filter((m) => m.open).map((m) => ({ value: String(m.id), label: m.symbol }));
+  const options = markets.filter((m) => m.open && m.knockOut === null).map((m) => ({ value: String(m.id), label: m.symbol }));
   const change = (key: number, part: Partial<BasketRow>) => setRows((all) => all.map((row) => (row.key === key ? { ...row, ...part } : row)));
   // A leg is sent at the price the server's preview showed for it. One it has not priced (a refused leg, and those after it) is sent at the market's mark, so a refusal can still be sent and seen; with no current preview, nothing is sent.
   const quotedFor = (index: number): bigint | null => {
