@@ -5,13 +5,13 @@
  * range of levels, the margin held back and the premium paid only if the level is reached come from the market and the server's preview.
  */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { signBlock } from "@/lib/engine/attestation";
-import { formatFixedPlaces, parseFixed } from "@/lib/fixed";
+import { formatFixedPlaces } from "@/lib/fixed";
 import { displaySymbol } from "@/lib/knock-out";
 import { describeKnockOutMargin, describeKnockOutRange, KNOCK_OUT_NOTE, KNOCK_OUT_SELL_NOTE } from "@/lib/knock-out-words";
-import { knockOutFigures, knockOutPreviewRequest, parseLevelText, rangeOf } from "@/lib/knock-out-ticket";
+import { fieldProblem, knockOutFigures, knockOutPreviewRequest, parseLevelText, rangeOf } from "@/lib/knock-out-ticket";
 import { NO_LEVELS } from "@/lib/levels";
 import { describeReject } from "@/lib/messages";
 import { setupGate } from "@/lib/setup-steps";
@@ -41,20 +41,24 @@ export function KnockOutTicket() {
   const [typedSize, setTypedSize] = useState<string | null>(null);
   const [levelText, setLevelText] = useState("");
   const [profitText, setProfitText] = useState("");
+  // Held from the press to the end of the whole order, its account read included, so the unchanged draft cannot be sent twice.
+  const [sending, setSending] = useState(false);
+  const draft = useRef("");
   const market = state.markets.find((m) => m.id === state.selected);
   const account = actingAddress(state);
   const held = state.account?.positions.find((p) => p.market === state.selected);
   const size = parseSize(typedSize ?? (market === undefined ? "" : (startingSize(market) ?? "")));
   const qty = size.kind === "qty" ? size.qty : 0n;
   const level = parseLevelText(levelText);
+  useEffect(() => { draft.current = `${typedSize}|${levelText}|${profitText}|${side}`; }, [typedSize, levelText, profitText, side]);
   const request = market === undefined || account === null ? null : knockOutPreviewRequest(account, market.id, side, qty, level);
   const preview = useKnockOutPreview(store, request);
   if (market === undefined || market.knockOut === null) return null;
   const bull = market.knockOut.direction === "bull";
-  const range = side === "buy" ? rangeOf(state, market, state.account) : null;
+  const range = side === "buy" ? rangeOf(state, market, state.account, state.quotes[market.id]) : null;
   const figures = knockOutFigures(preview);
   const refusal = preview !== null && preview !== "failed" && preview.refused !== null ? describeReject(preview.refused) : null;
-  const profit = profitText.trim() === "" ? null : parseFixed(profitText.trim());
+  const profit = profitText.trim() === "" ? null : parseLevelText(profitText);
   const paused = tradingPaused({
     handover: follow?.kind === "waiting" || (follow?.kind === "confirming" && follow.scheduled), unlisted: follow?.kind === "unlisted", open: market.open,
     scheduleWords: market.open ? null : describeSchedule(market.view.schedule), priced: isPriced(market), unfed: isUnfed(market.view.pricing), unpricedWhy: unpricedWhy(market.view.pricing), reduceOnly: market.reduceOnly,
@@ -62,17 +66,21 @@ export function KnockOutTicket() {
   const why = signBlock(state.attestation, state.stream, state.wallet?.readOnly === true);
   const setup = setupGate(state);
   const gate = !state.wallet ? "Connect a wallet to trade." : why !== null ? `Trading is unavailable because ${why}.` : setup === "reading" ? "Loading your account…" : setup === "needed" ? "To trade, sign the eligibility declaration and authorize this browser." : paused?.text ?? null;
-  const problem = side === "buy" && levelText.trim() !== "" && level === null ? "Enter the level in digits, such as 58000.50." : profitText.trim() !== "" && profit === null ? "Enter the take profit in digits, such as 66000.50." : null;
+  const problem = fieldProblem(side, levelText, profitText);
   const missing = qty === 0n ? "Enter a size." : side === "buy" && level === null ? "Enter the level at which the position closes." : side === "sell" && held === undefined ? "You hold no position in this knock-out to sell." : null;
-  const ready = gate === null && problem === null && missing === null && figures !== null && !state.busy;
+  const ready = gate === null && problem === null && missing === null && figures !== null && !state.busy && !sending;
   const slippage = slippageBound(SLIPPAGE_CHOICES[0] ?? 25, market);
   const submit = () => {
     if (setup === "needed") return openSetup(store);
     if (!ready || figures === null) return;
     const levels = side === "buy" && level !== null ? { ...NO_LEVELS, stopLoss: level, guaranteed: true, takeProfit: profit } : undefined;
+    const sent = `${typedSize}|${levelText}|${profitText}|${side}`;
+    setSending(true);
     void placeOrder(store, { market: market.id, side, qty, kind: { kind: "market", quoted: figures.price, slippageBps: slippage }, reduceOnly: side === "sell", ...(levels === undefined ? {} : { levels }) }).then((placed) => {
-      if (placed) { setTypedSize(null); setLevelText(""); setProfitText(""); }
-    });
+      setSending(false);
+      // Only what was sent clears: what the trader changed while it was out is their next order.
+      if (placed && draft.current === sent) { setTypedSize(null); setLevelText(""); setProfitText(""); }
+    }, () => setSending(false));
   };
   const places = market.places;
   return (

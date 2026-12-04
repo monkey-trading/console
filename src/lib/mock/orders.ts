@@ -5,7 +5,7 @@ import type { CancelRequest, EligibilityRequest, EngineEvent, OrderRequest, Requ
 import { absFixed, fixedFromInt, fixedFromWire, minFixed, parseFixed, type Fixed } from "../fixed";
 import { growthOf, notionalOf } from "../pricing";
 import { checkFilled } from "./closeout";
-import { heldOrder, knockOutSpec, levelRefusal, orderRefusal, traderEvent } from "./knock-out";
+import { addRefusal, heldOrder, knockOutSpec, levelRefusal, orderRefusal, traderEvent } from "./knock-out";
 import { fillEvents, fillOrder, liveQuote } from "./execute";
 import { slotRefusal, type FillCause } from "./level-state";
 import { attachLevels, checkAttachedLevels, checkNamedLevels, marketOrderLevels, namedLevels } from "./levels";
@@ -97,9 +97,9 @@ function knockOutEvents(state: MockState, req: OrderRequest, account: AccountSta
   const heldLevel = account.levels.get(req.market)?.stopLoss ?? null;
   if (req.side === "buy" && held !== 0n && level !== heldLevel) return reject({ kind: "knock_out_unavailable", reason: "an add names the level the position holds" });
   const price = state.markets.get(req.market)?.mid;
-  if (req.side === "buy" && held === 0n && level !== null && price !== undefined) {
-    const tier = levelRefusal(state, account, req.market, level, price);
-    if (tier !== null) return reject(tier);
+  if (req.side === "buy" && level !== null && price !== undefined) {
+    const refused = held === 0n ? levelRefusal(state, account, req.market, level, price) : addRefusal(state, account, req.market, level, price);
+    if (refused !== null) return reject(refused);
   }
   return orderEvents(state, heldOrder(state, req), account).map((event) => traderEvent(state, event));
 }

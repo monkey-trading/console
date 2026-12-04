@@ -8,7 +8,7 @@ import type { KnockOutStandingWire, KnockOutWire } from "../engine/knock-out-typ
 import type { EngineEvent, MarketId, OrderRequest, Reject, Side } from "../engine/types";
 import { absFixed, fixedFromWire, fixedToWire, parseFixed, type Fixed } from "../fixed";
 import { mulBpsRounded, mulRounded } from "../fixed-rounding";
-import { guaranteedMaxDistanceBps, guaranteedMultipleBps } from "../levels";
+import { guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedMultipleBps } from "../levels";
 import { marginFloorOf, tierOfAccount } from "./accounts";
 import { premiumOf, premiumsOf, specOf } from "./guaranteed";
 import type { AccountState, MockState } from "./state";
@@ -52,6 +52,22 @@ export function levelRefusal(state: MockState, account: AccountState, market: Ma
   if (spec?.max_distance_bps !== undefined && floorBps > spec.max_distance_bps) return unavailable(`tier ${tier}'s margin floor is wider than the market's maximum distance`);
   if (!bull && level > mulRounded(price, 2_000_000_000n, "down")) return unavailable("a knock-out's margin is at most its notional: the level lies within twice the price");
   return null;
+}
+
+/**
+ * The refusal of an add whose held level lies nearer the price it fills at than a new level could: the largest of the tier's margin floor, the market's
+ * minimum level distance and the guaranteed stop's minimum, measured from that price (`check_knock_out_add`), or null.
+ */
+export function addRefusal(state: MockState, account: AccountState, market: MarketId, level: Fixed, price: Fixed): Reject | null {
+  const knock = knockOutSpec(state, market);
+  const spec = specOf(state, market);
+  if (knock === undefined || spec === undefined) return null;
+  const stress = state.markets.get(market)?.stress ?? 0;
+  const multiple = guaranteedMultipleBps(spec, stress, state.params.stressLevels[stress]?.size_spread_multiplier_bps ?? 10_000) ?? 10_000;
+  const bps = Math.max(marginFloorOf(state, account), state.markets.get(market)?.listed.spec.min_level_distance_bps ?? 0, guaranteedMinDistanceBps(spec, multiple));
+  const distance = mulBpsRounded(price, bps, "up");
+  const far = knock.direction === "bull" ? level <= price - distance : level >= price + distance;
+  return far ? null : unavailable("an add needs the held level as far from the price as a new level, so close first");
 }
 
 /** Turns a trader's order into the one the engine runs: a bear's sides flip, a sell only reduces. The order's level and levels stay as named. */

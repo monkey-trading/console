@@ -27,6 +27,9 @@ export function recordRate(account: AccountState, market: MarketId, rate: number
   RATES.set(account, rates);
 }
 
+/** The rate recorded for the account's guaranteed stop in `market`, or undefined where it pays the listing's. */
+export const recordedRate = (account: AccountState, market: MarketId): number | undefined => RATES.get(account)?.get(market);
+
 /** The rate a guaranteed stop set now at `level` would pay: the listing's, rising with its distance from `reference` where the listing names a slope. */
 export function rateFor(state: MockState, market: MarketId, long: boolean, level: Fixed, reference: Fixed): number | null {
   const spec = specOf(state, market);

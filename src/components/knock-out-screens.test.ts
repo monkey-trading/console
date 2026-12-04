@@ -106,3 +106,19 @@ describe("the take-profit dialog of a knock-out", () => {
     expect(html).toContain("A new or moved take profit must be at least 0.3% below that closing price");
   });
 });
+
+describe("the profit and loss of a knock-out", () => {
+  const down = knockOut(102, "BTC-USD-BEAR", "bear");
+  const falling = { ...down, mark: fixedFromInt(90_000) };
+  const pnl = (html: string) => /Profit and loss <\/span>(-?\$[\d,.]+)/.exec(html)?.[1];
+
+  it("is a gain for a bear when its price falls, whichever way the position is shown", () => {
+    const bearHeld = { ...held(102), entry: fixedFromInt(100_000) };
+    const html = render(createElement(PositionsView), { markets: [spot, bull, falling], account: account([bearHeld]), selected: 102 });
+    expect(pnl(html)).toMatch(/^\$\d/);
+    // A bull on the same fall is a loss.
+    const bullHeld = { ...held(101), entry: fixedFromInt(100_000) };
+    const bullFalling = { ...bull, mark: fixedFromInt(90_000) };
+    expect(pnl(render(createElement(PositionsView), { markets: [spot, bullFalling], account: account([bullHeld]), selected: 101 }))).toMatch(/^-\$/);
+  });
+});

@@ -2,7 +2,7 @@
 
 import type { KnockOutWire } from "./engine/knock-out-types";
 import type { GuaranteedStopSpecWire, MarketView } from "./engine/types";
-import type { Fixed } from "./fixed";
+import { maxFixed, minFixed, type Fixed } from "./fixed";
 import { guaranteedMaxDistanceBps, guaranteedMinDistanceBps, guaranteedReach } from "./levels";
 
 /** The protocol version from which a market may be a knock-out market (V103). */
@@ -54,8 +54,9 @@ export interface KnockOutRange {
  * guaranteed stop's maximum at that multiple (V102), and for a bear twice the price. The price is the one the order opens at, which the server
  * measures from, so the figures read as the range now.
  */
-export function knockOutRange(args: { bull: boolean; price: Fixed; spec: GuaranteedStopSpecWire; multiplierBps: number; minLevelBps: number; floorBps: number }): KnockOutRange {
+export function knockOutRange(args: { bull: boolean; price: Fixed; /** The price the order opens at, which the tier's floor is measured from; the price when none is given. */ opening?: Fixed; spec: GuaranteedStopSpecWire; multiplierBps: number; minLevelBps: number; floorBps: number }): KnockOutRange {
   const { bull, price, spec, multiplierBps, minLevelBps, floorBps } = args;
+  const opening = args.opening ?? price;
   const minBps = Math.max(guaranteedMinDistanceBps(spec, multiplierBps), floorBps, minLevelBps);
   const limit = bull ? BULL_LIMIT_BPS : BEAR_LIMIT_BPS;
   const named = guaranteedMaxDistanceBps(spec, multiplierBps);
@@ -63,7 +64,7 @@ export function knockOutRange(args: { bull: boolean; price: Fixed; spec: Guarant
   const reach = (bps: number) => guaranteedReach(price, bps);
   // The tier's floor is held against the maximum as the spec names it, before any widening by stress.
   const none = spec.max_distance_bps !== undefined && floorBps > spec.max_distance_bps;
-  return { minBps, maxBps: named === null && limit === maxBps ? null : maxBps, floorBps, nearest: bull ? price - reach(minBps) : price + reach(minBps), furthest: bull ? price - reach(maxBps) : price + reach(maxBps), none: none || minBps > maxBps };
+  return { minBps, maxBps: named === null && limit === maxBps ? null : maxBps, floorBps, nearest: bull ? minFixed(price - reach(Math.max(guaranteedMinDistanceBps(spec, multiplierBps), minLevelBps)), opening - guaranteedReach(opening, floorBps)) : maxFixed(price + reach(Math.max(guaranteedMinDistanceBps(spec, multiplierBps), minLevelBps)), opening + guaranteedReach(opening, floorBps)), furthest: bull ? price - reach(maxBps) : price + reach(maxBps), none: none || minBps > maxBps };
 }
 
 /**

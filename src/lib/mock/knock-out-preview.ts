@@ -4,8 +4,9 @@ import type { OrderPreviewRequest, OrderPreviewWire } from "../engine/portfolio-
 import type { Reject } from "../engine/types";
 import { fixedToWire, parseFixed } from "../fixed";
 import { NO_LEVELS } from "../levels";
-import { heldSide, knockOutSpec, levelRefusal, openingTerms, orderRefusal } from "./knock-out";
-import { rateFor } from "./guaranteed";
+import { addRefusal, heldSide, knockOutSpec, levelRefusal, openingTerms, orderRefusal } from "./knock-out";
+import { recordedRate, rateFor } from "./guaranteed";
+import { checkFill } from "./execute";
 import { closingPrice, distanceRefusal } from "./levels";
 import { previewOrder } from "./preview";
 import type { MockState } from "./state";
@@ -27,12 +28,16 @@ export async function previewKnockOut(state: MockState, request: OrderPreviewReq
   const heldLevel = account.levels.get(request.market)?.stopLoss ?? null;
   if (held !== undefined && level !== heldLevel) return refuse({ kind: "knock_out_unavailable", reason: "an add names the level the position holds" });
   const price = parseFixed(base.fill.price) ?? 0n;
-  const tier = held === undefined ? levelRefusal(state, account, request.market, level, price) : null;
+  const tier = held === undefined ? levelRefusal(state, account, request.market, level, price) : addRefusal(state, account, request.market, level, price);
   if (tier !== null) return refuse(tier);
   const reference = closingPrice(state, address, request.market, (held?.qty ?? 0n) + (parseFixed(request.qty) ?? 0n) * (bull ? 1n : -1n));
   const distance = reference === null ? null : distanceRefusal(state, request.market, { ...NO_LEVELS, stopLoss: level, guaranteed: true }, bull, reference);
   if (distance !== null) return refuse(distance);
-  const rate = reference === null ? undefined : (rateFor(state, request.market, bull, level, reference) ?? undefined);
+  // An add at the held level keeps the rate recorded with it; a new level takes the rate its distance sets.
+  const rate = held !== undefined ? recordedRate(account, request.market) : reference === null ? undefined : (rateFor(state, request.market, bull, level, reference) ?? undefined);
+  // The order as the engine checks it: the named level reserved, the house's caps and the account's margin.
+  const checked = checkFill(state, { address, market: request.market, side: heldSide(state, request.market, request.side), qty: parseFixed(request.qty) ?? 0n, reduceOnly: false, orderId: 0, closeChecked: true, namedStop: { guaranteed: level } });
+  if (!checked.ok) return refuse(checked.reject);
   const terms = openingTerms(state, request.market, held === undefined ? undefined : { qty: held.qty, entry: held.entry }, parseFixed(request.qty) ?? 0n, level, price, rate);
   // The account's initial margin after the order holds the position's loss and premium back beside its 1 bp band, as the engine's does.
   return { ...shown, initial_margin: fixedToWire((parseFixed(shown.initial_margin) ?? 0n) + terms.premium + terms.margin), knock_out: { level: fixedToWire(level), premium: fixedToWire(terms.premium), margin: fixedToWire(terms.margin) } };

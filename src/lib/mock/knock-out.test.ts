@@ -188,3 +188,37 @@ describe("the margin a knock-out holds back", () => {
     expect(fixedFromWire((await read(node)).initial_margin ?? "0")).toBe(before);
   });
 });
+
+describe("the checks of a knock-out order", () => {
+  it("refuses a buy the account cannot hold back the loss, premium and band for, in the preview as in the order", async () => {
+    const node = await funded(100);
+    const level = off(node, -800);
+    const asked = await node.client.preview({ account: ME, market: BULL, side: "buy", qty: "0.1", reduceOnly: false, level });
+    expect(asked.refused).toMatchObject({ kind: "insufficient_margin" });
+    expect(reason((await buy(node, BULL, "0.1", level)).events)).toMatchObject({ kind: "insufficient_margin" });
+  });
+
+  it("holds an add to the distance a new level needs from the price it fills at, as the order does in the preview", async () => {
+    const node = await funded(100_000);
+    const level = off(node, -800);
+    await buy(node, BULL, "0.1", level);
+    // The market has fallen towards the level: it now lies inside the tier's 5%.
+    const runtime = node.client.state.markets.get(BULL);
+    const under = node.client.state.markets.get(1);
+    if (runtime === undefined || under === undefined) throw new Error("listed");
+    under.mid = (fixedFromWire(level) * 10_300n) / 10_000n;
+    runtime.mid = under.mid;
+    const refusal = { kind: "knock_out_unavailable", reason: "an add needs the held level as far from the price as a new level, so close first" };
+    expect(reason((await buy(node, BULL, "0.1", level)).events)).toEqual(refusal);
+    expect((await node.client.preview({ account: ME, market: BULL, side: "buy", qty: "0.1", reduceOnly: false, level })).refused).toEqual(refusal);
+  });
+
+  it("previews an add's premium at the rate recorded with the level, as the position then shows it", async () => {
+    const node = await funded(100_000);
+    const level = off(node, -800);
+    await buy(node, BULL, "0.1", level);
+    const answer = await node.client.preview({ account: ME, market: BULL, side: "buy", qty: "0.1", reduceOnly: false, level });
+    await buy(node, BULL, "0.1", level);
+    expect(answer.knock_out?.premium).toBe((await read(node)).knock_outs?.[String(BULL)]?.premium);
+  });
+});

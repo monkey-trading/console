@@ -9,7 +9,7 @@ import { fixedFromInt, parseFixed, type Fixed } from "./fixed";
 import { describeLevelReject } from "./level-words";
 import { displaySymbol, facingQty, knockOutOf, knockOutRange, splitKnockOutSymbol } from "./knock-out";
 import { describeKnockOutHeld, describeKnockOutMargin, describeKnockOutRange, describeKnockOutUnavailable } from "./knock-out-words";
-import { knockOutFigures, knockOutPreviewKey, knockOutPreviewRequest, parseLevelText } from "./knock-out-ticket";
+import { fieldProblem, knockOutFigures, knockOutPreviewKey, knockOutPreviewRequest, parseLevelText } from "./knock-out-ticket";
 import { decodeAccount } from "./models";
 
 const q = (text: string): Fixed => parseFixed(text) ?? 0n;
@@ -148,5 +148,29 @@ describe("the account read", () => {
   it("leaves out a malformed standing", () => {
     const view = { balance: "0", equity: "0", margin: "0", positions: { "101": { qty: "0.5", entry: "61000" } }, orders: {}, toxicity_bps: 0, knock_outs: { "101": { level: "x", premium: "1", margin: "1" } } } as unknown as AccountView;
     expect(decodeAccount(view).positions[0]?.knockOut).toBeUndefined();
+  });
+});
+
+describe("the range with a spread, as the engine measures it", () => {
+  it("measures the guaranteed distance from the closing price and the tier's floor from the opening price", () => {
+    // A bull closes at the bid, 99,980, and opens at the offer, 100,020: the 1% minimum is from the first, a 5% floor from the second.
+    const near = knockOutRange({ bull: true, price: q("99980"), opening: q("100020"), spec: SPEC, multiplierBps: 10_000, minLevelBps: 30, floorBps: 0 });
+    expect(near.nearest).toBe(q("98980.2"));
+    const floored = knockOutRange({ bull: true, price: q("99980"), opening: q("100020"), spec: SPEC, multiplierBps: 10_000, minLevelBps: 30, floorBps: 500 });
+    expect(floored.nearest).toBe(q("95019"));
+  });
+
+  it("bounds a bear at twice its closing price", () => {
+    const open = { ...SPEC, max_distance_bps: undefined } as unknown as typeof SPEC;
+    expect(knockOutRange({ bull: false, price: q("100020"), opening: q("99980"), spec: open, multiplierBps: 10_000, minLevelBps: 30, floorBps: 0 }).furthest).toBe(q("200040"));
+  });
+});
+
+describe("the ticket's field problems", () => {
+  it("are read for a buy only: a take profit typed on a buy does not block a sell", () => {
+    expect(fieldProblem("buy", "58000", "abc")).toBe("Enter the take profit in digits, such as 66000.50.");
+    expect(fieldProblem("buy", "x", "")).toBe("Enter the level in digits, such as 58000.50.");
+    expect(fieldProblem("sell", "x", "abc")).toBeNull();
+    expect(fieldProblem("buy", "58000", "")).toBeNull();
   });
 });
