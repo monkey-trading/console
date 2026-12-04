@@ -235,3 +235,47 @@ describe("a basket", () => {
     expect((await read(node)).positions[String(BULL)]).toBeUndefined();
   });
 });
+
+describe("an add's held level against the upper bounds", () => {
+  const moveTo = (node: MockNode, price: Fixed) => {
+    const runtime = node.client.state.markets.get(BULL);
+    const bear = node.client.state.markets.get(BEAR);
+    const under = node.client.state.markets.get(1);
+    if (runtime === undefined || bear === undefined || under === undefined) throw new Error("listed");
+    under.mid = price;
+    runtime.mid = price;
+    bear.mid = price;
+  };
+  const tooFar = { kind: "guaranteed_stop_too_far", max_distance_bps: 1_000 };
+
+  it("refuses an add whose level has come to lie beyond the maximum distance, in the order and its preview", async () => {
+    const node = await funded(100_000);
+    const level = off(node, -800);
+    await buy(node, BULL, "0.1", level);
+    // The price has risen a fifth: the level now lies about a sixth below it, past the 10% the market allows.
+    moveTo(node, (fixedFromWire(level) * 10_000n) / 8_000n * 12n / 10n);
+    expect(reason((await buy(node, BULL, "0.1", level)).events)).toMatchObject(tooFar);
+    expect((await node.client.preview({ account: ME, market: BULL, side: "buy", qty: "0.1", reduceOnly: false, level })).refused).toMatchObject(tooFar);
+  });
+
+  it("refuses a bear's add whose level now lies above twice the price", async () => {
+    const node = await funded(100_000);
+    const level = off(node, 800);
+    await buy(node, BEAR, "0.1", level);
+    // Where the market names no maximum distance, twice the price is what bounds a bear's level.
+    const listing = node.client.state.markets.get(BEAR);
+    if (listing === undefined) throw new Error("listed");
+    listing.listed = { ...listing.listed, spec: { ...listing.listed.spec, guaranteed_stop: { ...(listing.listed.spec.guaranteed_stop ?? { premium_tenth_bps: 50, min_distance_bps: 100, gap_budget_bps: 1_000, cap_bps: 2_000 }), max_distance_bps: undefined } } };
+    moveTo(node, (fixedFromWire(level) * 4n) / 10n);
+    const twice = { kind: "knock_out_unavailable", reason: "a knock-out's margin is at most its notional: the level lies within twice the price" };
+    expect(reason((await buy(node, BEAR, "0.1", level)).events)).toEqual(twice);
+    expect((await node.client.preview({ account: ME, market: BEAR, side: "buy", qty: "0.1", reduceOnly: false, level })).refused).toEqual(twice);
+  });
+
+  it("accepts an add at a level that still meets both", async () => {
+    const node = await funded(100_000);
+    const level = off(node, -800);
+    await buy(node, BULL, "0.1", level);
+    expect(reason((await buy(node, BULL, "0.1", level)).events)).toBeNull();
+  });
+});
