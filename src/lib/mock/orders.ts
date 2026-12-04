@@ -8,7 +8,7 @@ import { checkFilled } from "./closeout";
 import { addRefusal, heldOrder, knockOutSpec, levelRefusal, orderRefusal, traderEvent } from "./knock-out";
 import { fillEvents, fillOrder, liveQuote } from "./execute";
 import { slotRefusal, type FillCause } from "./level-state";
-import { attachLevels, checkAttachedLevels, checkNamedLevels, marketOrderLevels, namedLevels } from "./levels";
+import { attachLevels, checkAttachedLevels, closingPrice, checkNamedLevels, marketOrderLevels, namedLevels } from "./levels";
 import type { AccountState, MockState } from "./state";
 
 /** The largest quantity or price the engine accepts as input. */
@@ -98,7 +98,11 @@ function knockOutEvents(state: MockState, req: OrderRequest, account: AccountSta
   if (req.side === "buy" && held !== 0n && level !== heldLevel) return reject({ kind: "knock_out_unavailable", reason: "an add names the level the position holds" });
   const price = state.markets.get(req.market)?.mid;
   if (req.side === "buy" && level !== null && price !== undefined) {
-    const refused = held === 0n ? levelRefusal(state, account, req.market, level, price) : addRefusal(state, account, req.market, level, price);
+    // An add is checked once the market can price the order, after which the engine's other refusals have been met; it measures its upper bounds from the position the add leaves.
+    const runtime = state.markets.get(req.market);
+    const added = parseFixed(req.qty) ?? 0n;
+    const closing = held === 0n || runtime === undefined || !runtime.open || runtime.halted ? null : closingPrice(state, req.account, req.market, held + (knockOutSpec(state, req.market)?.direction === "bull" ? added : -added));
+    const refused = held === 0n ? levelRefusal(state, account, req.market, level, price) : closing === null ? null : addRefusal(state, account, req.market, level, price, closing);
     if (refused !== null) return reject(refused);
   }
   return orderEvents(state, heldOrder(state, req), account).map((event) => traderEvent(state, event));

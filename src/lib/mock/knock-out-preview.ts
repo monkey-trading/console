@@ -28,9 +28,9 @@ export async function previewKnockOut(state: MockState, request: OrderPreviewReq
   const heldLevel = account.levels.get(request.market)?.stopLoss ?? null;
   if (held !== undefined && level !== heldLevel) return refuse({ kind: "knock_out_unavailable", reason: "an add names the level the position holds" });
   const price = parseFixed(base.fill.price) ?? 0n;
-  const tier = held === undefined ? levelRefusal(state, account, request.market, level, price) : addRefusal(state, account, request.market, level, price);
-  if (tier !== null) return refuse(tier);
   const reference = closingPrice(state, address, request.market, (held?.qty ?? 0n) + (parseFixed(request.qty) ?? 0n) * (bull ? 1n : -1n));
+  const tier = held === undefined ? levelRefusal(state, account, request.market, level, price) : addRefusal(state, account, request.market, level, price, reference ?? price);
+  if (tier !== null) return refuse(tier);
   const distance = reference === null ? null : distanceRefusal(state, request.market, { ...NO_LEVELS, stopLoss: level, guaranteed: true }, bull, reference);
   if (distance !== null) return refuse(distance);
   // An add at the held level keeps the rate recorded with it; a new level takes the rate its distance sets.

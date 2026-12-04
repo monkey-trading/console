@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { EngineEvent, OrderRequest, Side } from "../engine/types";
 import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
+import { closingPrice } from "./levels";
 import { KNOCK_OUT_FIRST } from "./markets";
 import type { MockNode } from "./index";
 import { auth, funded, ME } from "./test-helpers";
@@ -277,5 +278,30 @@ describe("an add's held level against the upper bounds", () => {
     const level = off(node, -800);
     await buy(node, BULL, "0.1", level);
     expect(reason((await buy(node, BULL, "0.1", level)).events)).toBeNull();
+  });
+});
+
+describe("an add's upper bounds are measured from the closing price", () => {
+  it("accepts a level the closing price puts at the maximum though the mid puts it past, in the order and its preview", async () => {
+    const node = await funded(100_000);
+    const closing = closingPrice(node.client.state, ME, BULL, fixedFromWire("0.2")) ?? 0n;
+    // 10% below the price the position closes at, rounded up: at the maximum from the closing price, and past it from the mid, which lies above.
+    const level = fixedToWire((closing * 9n + 9n) / 10n + 1n);
+    expect(reason((await buy(node, BULL, "0.1", level)).events)).toBeNull();
+    expect(reason((await buy(node, BULL, "0.1", level)).events)).toBeNull();
+    expect((await node.client.preview({ account: ME, market: BULL, side: "buy", qty: "0.1", reduceOnly: false, level })).refused).toBeNull();
+  });
+
+  it("gives the order's other refusals first: a halted market is closed, whatever has happened to the held level", async () => {
+    const node = await funded(100_000);
+    const level = off(node, -800);
+    await buy(node, BULL, "0.1", level);
+    const runtime = node.client.state.markets.get(BULL);
+    if (runtime === undefined) throw new Error("listed");
+    runtime.mid = (fixedFromWire(level) * 20_000n) / 8_000n;
+    runtime.halted = true;
+    const refused = reason((await buy(node, BULL, "0.1", level)).events);
+    expect(refused?.kind).toBe("market_closed");
+    expect((await node.client.preview({ account: ME, market: BULL, side: "buy", qty: "0.1", reduceOnly: false, level })).refused?.kind).toBe("market_closed");
   });
 });

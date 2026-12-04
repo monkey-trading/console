@@ -58,14 +58,14 @@ export function levelRefusal(state: MockState, account: AccountState, market: Ma
  * The refusal of an add whose held level lies nearer the price it fills at than a new level could: the largest of the tier's margin floor, the market's
  * minimum level distance and the guaranteed stop's minimum, measured from that price (`check_knock_out_add`), or null.
  */
-export function addRefusal(state: MockState, account: AccountState, market: MarketId, level: Fixed, price: Fixed): Reject | null {
+export function addRefusal(state: MockState, account: AccountState, market: MarketId, level: Fixed, price: Fixed, closing: Fixed = price): Reject | null {
   const knock = knockOutSpec(state, market);
   const spec = specOf(state, market);
   if (knock === undefined || spec === undefined) return null;
   // The held level is held to the guaranteed stop's maximum distance at the stress level now, and a bear's to twice the price, as a new level is, before the minimum.
   const max = maxDistanceOf(state, market);
-  if (max !== null && guaranteedTooFar(knock.direction === "bull", level, price, max)) return { kind: "guaranteed_stop_too_far", level: fixedToWire(level), max_distance_bps: max, reference: fixedToWire(price) };
-  if (knock.direction === "bear" && level > mulRounded(price, 2_000_000_000n, "down")) return unavailable("a knock-out's margin is at most its notional: the level lies within twice the price");
+  if (max !== null && guaranteedTooFar(knock.direction === "bull", level, closing, max)) return { kind: "guaranteed_stop_too_far", level: fixedToWire(level), max_distance_bps: max, reference: fixedToWire(closing) };
+  if (knock.direction === "bear" && level > mulRounded(closing, 2_000_000_000n, "down")) return unavailable("a knock-out's margin is at most its notional: the level lies within twice the price");
   const stress = state.markets.get(market)?.stress ?? 0;
   const multiple = guaranteedMultipleBps(spec, stress, state.params.stressLevels[stress]?.size_spread_multiplier_bps ?? 10_000) ?? 10_000;
   const bps = Math.max(marginFloorOf(state, account), state.markets.get(market)?.listed.spec.min_level_distance_bps ?? 0, guaranteedMinDistanceBps(spec, multiple));
