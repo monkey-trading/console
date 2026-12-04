@@ -92,7 +92,7 @@ describe("what the ticket says", () => {
   });
 
   it("says what the buy holds back and when the premium is paid", () => {
-    expect(describeKnockOutMargin(q("1234.5"), q("12.34"))).toBe("This position can lose at most $1,234.50, which is held back as margin. A premium of $12.34 is paid only if the level is reached.");
+    expect(describeKnockOutMargin(q("1234.5"), q("12.34"))).toBe("This position can lose at most $1,234.50. A premium of $12.34 is paid only if the level is reached, and margin is held back for both.");
     expect(describeKnockOutHeld("58,000.00", "$1,234.50")).toBe("Level 58,000.00, most you can lose $1,234.50");
   });
 

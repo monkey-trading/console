@@ -29,7 +29,7 @@ export function describeKnockOutRange(range: KnockOutRange, bull: boolean, place
 
 /** What a buy would hold back: the most the position can lose, and the premium paid only if the level is reached. */
 export function describeKnockOutMargin(margin: Fixed, premium: Fixed): string {
-  return `This position can lose at most ${formatUsd(margin)}, which is held back as margin. A premium of ${formatUsd(premium)} is paid only if the level is reached.`;
+  return `This position can lose at most ${formatUsd(margin)}. A premium of ${formatUsd(premium)} is paid only if the level is reached, and margin is held back for both.`;
 }
 
 /** A position's level and the most it can lose, as its row says them. */

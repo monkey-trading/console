@@ -87,7 +87,7 @@ export const KNOCK_OUT_FIRST = 101;
 // From V103 each market has a bull and a bear knock-out, priced by its index; the mock lists BTC-USD's, on the terms of a market that names V102's.
 const BTC = SPOT_MARKETS[0];
 const KNOCK_OUTS: readonly ListedMarket[] = BTC === undefined ? [] : (["bull", "bear"] as const).map((direction, n): ListedMarket => ({
-  spec: { ...BTC.spec, id: KNOCK_OUT_FIRST + n, symbol: `BTC-USD-${direction === "bull" ? "BULL" : "BEAR"}`, guaranteed_stop: GS_ETH, knock_out: { direction, underlying: BTC.spec.id } },
+  spec: { ...BTC.spec, id: KNOCK_OUT_FIRST + n, symbol: `BTC-USD-${direction === "bull" ? "BULL" : "BEAR"}`, guaranteed_stop: GS_ETH, margin_tiers: tiers([[null, 1]]), knock_out: { direction, underlying: BTC.spec.id } },
   sim: BTC.sim,
 }));
 

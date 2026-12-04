@@ -34,5 +34,6 @@ export async function previewKnockOut(state: MockState, request: OrderPreviewReq
   if (distance !== null) return refuse(distance);
   const rate = reference === null ? undefined : (rateFor(state, request.market, bull, level, reference) ?? undefined);
   const terms = openingTerms(state, request.market, held === undefined ? undefined : { qty: held.qty, entry: held.entry }, parseFixed(request.qty) ?? 0n, level, price, rate);
-  return { ...shown, knock_out: { level: fixedToWire(level), premium: fixedToWire(terms.premium), margin: fixedToWire(terms.margin) } };
+  // The account's initial margin after the order holds the position's loss and premium back beside its 1 bp band, as the engine's does.
+  return { ...shown, initial_margin: fixedToWire((parseFixed(shown.initial_margin) ?? 0n) + terms.premium + terms.margin), knock_out: { level: fixedToWire(level), premium: fixedToWire(terms.premium), margin: fixedToWire(terms.margin) } };
 }

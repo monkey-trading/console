@@ -161,3 +161,30 @@ describe("previewing a knock-out", () => {
     expect([answer.side, answer.refused, answer.fill?.increases]).toEqual(["sell", null, false]);
   });
 });
+
+describe("the margin a knock-out holds back", () => {
+  it("is the most it can lose, its premium and its own band of 1 bp of its notional, with no tier floor", async () => {
+    const node = await funded(100_000);
+    const level = off(node, -800);
+    const before = await read(node);
+    const asked = await node.client.preview({ account: ME, market: BULL, side: "buy", qty: "0.1", reduceOnly: false, level });
+    await buy(node, BULL, "0.1", level);
+    const account = await read(node);
+    const standing = account.knock_outs?.[String(BULL)];
+    const notional = (fixedFromWire("0.1") * mid(node) + 10n ** 9n - 1n) / 10n ** 9n;
+    const band = (notional + 9_999n) / 10_000n;
+    const held = fixedFromWire(standing?.margin ?? "0") + fixedFromWire(standing?.premium ?? "0") + band;
+    // Whatever the tier's floor, a knock-out charges its band alone beside what it holds back.
+    expect(fixedFromWire(account.initial_margin ?? "0") - fixedFromWire(before.initial_margin ?? "0")).toBe(held);
+    // The preview's figure for the account after the order is the one the node then requires.
+    expect(fixedFromWire(asked.initial_margin)).toBe(fixedFromWire(account.initial_margin ?? "0"));
+  });
+
+  it("leaves the margin to the loss and premium when sold, and frees it all when the position closes", async () => {
+    const node = await funded(100_000);
+    const before = fixedFromWire((await read(node)).initial_margin);
+    await buy(node, BULL, "0.2", off(node, -800));
+    await trade(node, BULL, "sell", "0.2");
+    expect(fixedFromWire((await read(node)).initial_margin)).toBe(before);
+  });
+});
