@@ -18,7 +18,7 @@ import { setupGate } from "@/lib/setup-steps";
 import { placeOrder } from "@/lib/store/actions";
 import { openSetup } from "@/lib/store/setup";
 import { actingAddress } from "@/lib/sub-accounts";
-import { parseSize, SLIPPAGE_CHOICES, slippageBound, startingSize } from "@/lib/ticket";
+import { parseSize, slippageBound, startingSize } from "@/lib/ticket";
 import { tradingPaused } from "@/lib/trading-paused";
 import { isPriced, isUnfed, unpricedWhy } from "@/lib/unpriced";
 import { describeSchedule } from "@/lib/schedule";
@@ -27,6 +27,7 @@ import { AMOUNT_INPUT } from "./amount-input";
 import { useConsole, useNodeFollow, useSession } from "./ConsoleProvider";
 import { Notice } from "./Notice";
 import { useKnockOutPreview } from "./use-knock-out-preview";
+import { usePrefs } from "./use-prefs";
 
 const INPUT = "mt-1 min-h-11 w-full rounded border border-edge bg-ink px-2 py-2 text-base text-fg lg:min-h-0 lg:text-data focus-visible:outline-2 focus-visible:outline-glow";
 const SIDE = "min-h-11 rounded border py-2.5 text-caption lg:min-h-0 focus-visible:outline-2 focus-visible:outline-glow";
@@ -35,6 +36,7 @@ const SIDE = "min-h-11 rounded border py-2.5 text-caption lg:min-h-0 focus-visib
 export function KnockOutTicket() {
   const state = useConsole();
   const { store } = useSession();
+  const { prefs } = usePrefs();
   const id = useId();
   const follow = useNodeFollow();
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -69,7 +71,8 @@ export function KnockOutTicket() {
   const problem = fieldProblem(side, levelText, profitText);
   const missing = qty === 0n ? "Enter a size." : side === "buy" && level === null ? "Enter the level at which the position closes." : side === "sell" && held === undefined ? "You hold no position in this knock-out to sell." : null;
   const ready = gate === null && problem === null && missing === null && figures !== null && !state.busy && !sending;
-  const slippage = slippageBound(SLIPPAGE_CHOICES[0] ?? 25, market);
+  // The trader's saved slippage bound, as the deal ticket sends it, held to the market's own.
+  const slippage = slippageBound(prefs.slippageBps, market);
   const submit = () => {
     if (setup === "needed") return openSetup(store);
     if (!ready || figures === null) return;
