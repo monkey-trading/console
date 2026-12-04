@@ -182,9 +182,9 @@ describe("the margin a knock-out holds back", () => {
 
   it("leaves the margin to the loss and premium when sold, and frees it all when the position closes", async () => {
     const node = await funded(100_000);
-    const before = fixedFromWire((await read(node)).initial_margin);
+    const before = fixedFromWire((await read(node)).initial_margin ?? "0");
     await buy(node, BULL, "0.2", off(node, -800));
     await trade(node, BULL, "sell", "0.2");
-    expect(fixedFromWire((await read(node)).initial_margin)).toBe(before);
+    expect(fixedFromWire((await read(node)).initial_margin ?? "0")).toBe(before);
   });
 });
