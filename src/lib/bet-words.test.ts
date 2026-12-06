@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BinaryEvent, BinaryUntradable } from "./engine/binary-types";
 import type { HistoryEvent } from "./engine/types";
-import { betHistoryLines, betQuestion, describeBetEvent, describeBetProblem, describeBetRefusal, describeBetRequest, expiryName, formatBetPrice, formatStrike, untradableText } from "./bet-words";
+import { betHistoryLines, betQuestion, describeBetEvent, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, formatBetBound, formatBetPrice, formatStrike, untradableText } from "./bet-words";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -15,13 +15,13 @@ const ME = "0xabc";
 
 describe("the question", () => {
   it("names the asset, the strike in whole dollars or with cents, and the expiry's time and day in UTC", () => {
-    expect(betQuestion("BTC-USD", fixedFromInt(100_000), MONDAY_8)).toBe("Will BTC be at or above $100,000 at 08:00 UTC on 7 December?");
-    expect(betQuestion("ETH-USD", f("2612.5"), FRIDAY_8)).toBe("Will ETH be at or above $2,612.50 at 08:00 UTC on 11 December?");
+    expect(betQuestion("BTC-USD", fixedFromInt(100_000), MONDAY_8)).toBe("Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?");
+    expect(betQuestion("ETH-USD", f("2612.5"), FRIDAY_8)).toBe("Will ETH settle at or above $2,612.50 at 08:00 UTC on 11 December?");
   });
 
   it("is what a wallet asked to confirm a bet reads", () => {
-    expect(describeBetRequest("buy", "yes", fixedFromInt(5), f("0.423"), "BTC-USD", fixedFromInt(100_000), MONDAY_8)).toBe("buy 5 Yes contracts at $0.423 each on whether BTC will be at or above $100,000 at 08:00 UTC on 7 December");
-    expect(describeBetRequest("sell", "no", fixedFromInt(1), f("0.6"), "ETH-USD", fixedFromInt(2_600), FRIDAY_8)).toBe("sell back 1 No contract at $0.600 each on whether ETH will be at or above $2,600 at 08:00 UTC on 11 December");
+    expect(describeBetRequest("buy", "yes", fixedFromInt(5), f("0.423"), "BTC-USD", fixedFromInt(100_000), MONDAY_8)).toBe("buy 5 Yes contracts at $0.423 each on whether BTC will settle at or above $100,000 at 08:00 UTC on 7 December");
+    expect(describeBetRequest("sell", "no", fixedFromInt(1), f("0.6"), "ETH-USD", fixedFromInt(2_600), FRIDAY_8)).toBe("sell back 1 No contract at $0.600 each on whether ETH will settle at or above $2,600 at 08:00 UTC on 11 December");
   });
 });
 
@@ -29,6 +29,15 @@ describe("figures", () => {
   it("shows a price to the tenth of a cent and a strike as dollars", () => {
     expect(formatBetPrice(f("0.4"))).toBe("$0.400");
     expect(formatStrike(fixedFromInt(1_234_567))).toBe("$1,234,567");
+  });
+
+  it("shows an amount to the tenth of a cent, cents where that is all it has, truncated or, for a figure that must not understate, rounded up", () => {
+    expect([formatBetAmount(f("4.23")), formatBetAmount(f("2.115")), formatBetAmount(f("2.1159")), formatBetAmount(f("2.1151"), true), formatBetAmount(f("2.115"), true), formatBetAmount(fixedFromInt(1_250))]).toEqual(["$4.23", "$2.115", "$2.115", "$2.116", "$2.115", "$1,250.00"]);
+  });
+
+  it("shows a bound as an amount a contract, and says the most a bet can lose with it, rounded up", () => {
+    expect([formatBetBound(25), formatBetBound(50), formatBetBound(5)]).toEqual(["$0.0025", "$0.005", "$0.0005"]);
+    expect(describeMaxLoss(25, f("4.2555"))).toBe("Your order is filled at no more than $0.0025 a contract above the price shown, or it is refused, so you cannot lose more than $4.256 on this bet.");
   });
 
   it("names a daily by its date and a weekly by its weekday too", () => {
@@ -57,6 +66,7 @@ describe("describeBetProblem", () => {
     expect(describeBetProblem({ kind: "capacity", max: fixedFromInt(1_200) })).toBe("The house can take at most 1,200 more contracts on this side of the question. Please enter a smaller number.");
     expect(describeBetProblem({ kind: "capacity", max: fixedFromInt(1) })).toBe("The house can take at most 1 more contract on this side of the question. Please enter a smaller number.");
     expect(describeBetProblem({ kind: "capacity", max: 0n })).toBe("The house has reached its limit for this side of the question, so no more contracts can be bought.");
+    expect(describeBetProblem({ kind: "cash", cost: f("2.505"), available: f("2.5") })).toBe("Insufficient funds. These contracts cost $2.505, but you can spend at most $2.50 at the moment, which is the cash you could withdraw.");
     expect(describeBetProblem({ kind: "cash", cost: fixedFromInt(50), available: f("12.5") })).toBe("Insufficient funds. These contracts cost $50.00, but you can spend at most $12.50 at the moment, which is the cash you could withdraw.");
   });
 });
@@ -93,7 +103,7 @@ describe("describeBetEvent", () => {
   const payout = (qty: string, paid: string): Extract<BinaryEvent, { type: "binary_payout" }> => ({ type: "binary_payout", account: ME, market: 11, qty, payout: paid });
 
   it("says a bought bet's side, contracts and price, a no at one less the yes price", () => {
-    expect(describeBetEvent(filled("buy", "5", "0.423", "-2.115", "5"))).toBe("Bet bought: 5 Yes contracts at $0.423 each, $2.11 paid");
+    expect(describeBetEvent(filled("buy", "5", "0.423", "-2.115", "5"))).toBe("Bet bought: 5 Yes contracts at $0.423 each, $2.115 paid");
     expect(describeBetEvent(filled("sell", "1", "0.6", "-0.4", "-1"))).toBe("Bet bought: 1 No contract at $0.400 each, $0.40 paid");
     expect(describeBetEvent(filled("buy", "2", "0.45", "-0.9", "7"))).toBe("Bet bought: 2 Yes contracts at $0.450 each, $0.90 paid");
   });
@@ -104,9 +114,9 @@ describe("describeBetEvent", () => {
   });
 
   it("says a settled holding won 1 a contract, lost, or was cancelled and refunded what was paid", () => {
-    expect(describeBetEvent(payout("6", "6"))).toBe("Bet won: 6 Yes contracts, $6.00 paid");
+    expect(describeBetEvent(payout("6", "6"))).toBe("Bet won: 6 Yes contracts, $6.00 received");
     expect(describeBetEvent(payout("-2", "0"))).toBe("Bet lost: 2 No contracts, nothing paid");
-    expect(describeBetEvent(payout("3", "1.269"))).toBe("Bet cancelled: 3 Yes contracts, the price paid of $1.26 refunded in full");
+    expect(describeBetEvent(payout("3", "1.269"))).toBe("Bet cancelled: 3 Yes contracts, the price paid of $1.269 refunded in full");
   });
 
   it("lists the history's bets newest first, at most the number asked, and nothing else", () => {
@@ -117,7 +127,7 @@ describe("describeBetEvent", () => {
       { ...filled("buy", "1", "0.5", "-0.5", "1"), cursor: "6:1", ts: 6 },
     ];
     expect(betHistoryLines(history, 2)).toEqual([
-      { cursor: "9:2", ts: 9, text: "Bet won: 6 Yes contracts, $6.00 paid" },
+      { cursor: "9:2", ts: 9, text: "Bet won: 6 Yes contracts, $6.00 received" },
       { cursor: "7:1", ts: 7, text: "Bet bought: 6 Yes contracts at $0.500 each, $3.00 paid" },
     ]);
   });

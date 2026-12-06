@@ -11,8 +11,6 @@ export const BETS_INTRO_NOTE = "A bet is a yes or no question about where BTC-US
 export const BETS_RULES_NOTE = "A bet settles on the average of the index over the 30 minutes before expiry, and if the price feed was unavailable for more than five of those minutes, every bet on that expiry is cancelled and the price paid is refunded in full. Nothing can be bought or sold from 45 minutes before expiry until the bet settles.";
 /** What a bet does not have. */
 export const BETS_COSTS_NOTE = "A bet needs no margin and has no financing charge, profit fee, stop loss or take profit. The difference between the buying and selling prices is its only cost.";
-/** The price a side's button shows. */
-export const BET_PRICE_TIP = "The price of one contract, which pays 1 USDC if your answer is right. It is also the most you can lose on each contract.";
 /** What selling a bet back does. */
 export const SELL_BACK_TIP = "Selling back closes the whole holding at the current selling price, which may be less than you paid.";
 
@@ -41,6 +39,26 @@ export function formatBetPrice(price: Fixed): string {
   return `$${formatFixedPlaces(price, 3)}`;
 }
 
+/**
+ * An amount of a bet to the tenth of a cent, as its prices are, such as `$4.23` or `$2.115`; `up` rounds a part of a tenth of a cent up,
+ * for a figure that must not understate, and otherwise it is truncated, as the console's other amounts are.
+ */
+export function formatBetAmount(value: Fixed, up = false): string {
+  const tenth = SCALE / 1_000n;
+  const shown = up && value % tenth !== 0n ? (value / tenth + 1n) * tenth : value;
+  return `$${formatFixedPlaces(shown, 3).replace(/(\.\d\d)0$/, "$1")}`;
+}
+
+/** A slippage bound of `bps` of the 1 USD a contract pays, as an amount a contract, such as `$0.0025`. */
+export function formatBetBound(bps: number): string {
+  return `$${formatFixedPlaces((SCALE * BigInt(bps)) / 10_000n, 4).replace(/(\.\d\d\d)0$/, "$1")}`;
+}
+
+/** Why the ticket's most-you-can-lose figure is exact: the order is filled within its bound of the price shown, or refused. */
+export function describeMaxLoss(boundBps: number, maxCost: Fixed): string {
+  return `Your order is filled at no more than ${formatBetBound(boundBps)} a contract above the price shown, or it is refused, so you cannot lose more than ${formatBetAmount(maxCost, true)} on this bet.`;
+}
+
 /** A count of whole contracts, such as `1,200`. */
 export function formatContracts(contracts: Fixed): string {
   return formatFixedPlaces(contracts, 0);
@@ -51,16 +69,16 @@ function questionParts(underlying: string, strike: Fixed, expiryMs: number): { a
   return { asset: underlying.split("-")[0] ?? underlying, condition: `at or above ${formatStrike(strike)} at ${clockOf(expiryMs)} UTC on ${betDay(expiryMs)}` };
 }
 
-/** The question a strike asks: `Will BTC be at or above $100,000 at 08:00 UTC on 7 December?` */
+/** The question a strike asks, of the settlement, which the index's average over the window before expiry decides: `Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?` */
 export function betQuestion(underlying: string, strike: Fixed, expiryMs: number): string {
   const { asset, condition } = questionParts(underlying, strike, expiryMs);
-  return `Will ${asset} be ${condition}?`;
+  return `Will ${asset} settle ${condition}?`;
 }
 
 /** What a bet's request does, as a wallet asked to confirm it reads it after "Confirm the request in your wallet to". */
 export function describeBetRequest(action: "buy" | "sell", side: BetSide, contracts: Fixed, price: Fixed, underlying: string, strike: Fixed, expiryMs: number): string {
   const { asset, condition } = questionParts(underlying, strike, expiryMs);
-  return `${action === "buy" ? "buy" : "sell back"} ${contractsOf(contracts, side)} at ${formatBetPrice(price)} each on whether ${asset} will be ${condition}`;
+  return `${action === "buy" ? "buy" : "sell back"} ${contractsOf(contracts, side)} at ${formatBetPrice(price)} each on whether ${asset} will settle ${condition}`;
 }
 
 /** An expiry's name in a list: `Daily, 7 December 08:00 UTC` or `Weekly, Friday 11 December 08:00 UTC`. */
@@ -92,8 +110,15 @@ export function describeBetProblem(problem: BetProblem): string {
   switch (problem.kind) {
     case "contracts": return "Enter a whole number of contracts, at least one.";
     case "capacity": return problem.max === 0n ? "The house has reached its limit for this side of the question, so no more contracts can be bought." : `The house can take at most ${formatContracts(problem.max)} more contract${problem.max === SCALE ? "" : "s"} on this side of the question. Please enter a smaller number.`;
-    case "cash": return `Insufficient funds. These contracts cost ${formatUsd(problem.cost)}, but you can spend at most ${formatUsd(problem.available)} at the moment, which is the cash you could withdraw.`;
+    case "cash": return `Insufficient funds. These contracts cost ${formatBetAmount(problem.cost, true)}, but you can spend at most ${formatUsd(problem.available)} at the moment, which is the cash you could withdraw.`;
   }
+  return unnamedProblem(problem);
+}
+
+/** The text for a problem the switch above does not name; `never` makes a new member a type error there. */
+function unnamedProblem(problem: never): string {
+  void problem;
+  return "This bet cannot be placed.";
 }
 
 const SAYINGS: [RegExp, string][] = [
@@ -136,7 +161,7 @@ export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_fil
     // a price strictly between 0 and 1 a contract, so a payout between nothing and the contracts is a refund
     // (the engine's `docs/trading-rules.md`, "Binary options": Prices, Settlement).
     if (paid === 0n) return `Bet lost: ${contracts}, nothing paid`;
-    return paid === abs(held) ? `Bet won: ${contracts}, ${formatUsd(paid)} paid` : `Bet cancelled: ${contracts}, the price paid of ${formatUsd(paid)} refunded in full`;
+    return paid === abs(held) ? `Bet won: ${contracts}, ${formatBetAmount(paid)} received` : `Bet cancelled: ${contracts}, the price paid of ${formatBetAmount(paid)} refunded in full`;
   }
   const qty = fixedFromWire(event.qty);
   const after = fixedFromWire(event.held);
@@ -145,7 +170,7 @@ export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_fil
   const side: BetSide = (opened ? after : before) > 0n ? "yes" : "no";
   const yesPrice = fixedFromWire(event.price);
   const each = formatBetPrice(side === "yes" ? yesPrice : SCALE - yesPrice);
-  const cash = formatUsd(abs(fixedFromWire(event.cash)));
+  const cash = formatBetAmount(abs(fixedFromWire(event.cash)));
   return opened ? `Bet bought: ${contractsOf(qty, side)} at ${each} each, ${cash} paid` : `Bet sold back: ${contractsOf(qty, side)} at ${each} each, ${cash} received`;
 }
 

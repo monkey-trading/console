@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BetHolding, BetStrike } from "./bets";
-import { sellBackBlock, sideOffer } from "./bet-ticket";
+import { awaitingRead, CONFIRM_MS, sellBackBlock, sideOffer } from "./bet-ticket";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -29,6 +29,26 @@ describe("sideOffer", () => {
 
   it("does not offer a side the house takes no more of", () => {
     expect(sideOffer({ ...STRIKE, capacity: { yes: 0n, no: fixedFromInt(1) } }, "yes", undefined, "BTC-USD")).toEqual({ open: false, why: "The house has reached its limit for Yes on this question." });
+  });
+});
+
+describe("a question's last fill", () => {
+  const holdings = [holding("yes")];
+  const pending = { market: 11, held: fixedFromInt(5), at: 1_000 };
+
+  it("holds both sides of its question while the account read does not show it", () => {
+    const why = "Your last order on this question is still being recorded. You can trade it again in a moment.";
+    expect([sideOffer(STRIKE, "yes", holding("yes"), "BTC-USD", true), sideOffer(STRIKE, "no", undefined, "BTC-USD", true)]).toEqual([{ open: false, why }, { open: false, why }]);
+  });
+
+  it("waits until the account read holds what the fill left, or the wait runs out", () => {
+    expect(awaitingRead(pending, [], 1_000)).toBe(true);
+    expect(awaitingRead({ ...pending, held: fixedFromInt(7) }, holdings, 1_000)).toBe(true);
+    expect(awaitingRead(pending, holdings, 1_000)).toBe(false);
+    expect(awaitingRead({ ...pending, held: 0n }, [], 1_000)).toBe(false);
+    expect(awaitingRead(pending, [], 1_000 + CONFIRM_MS - 1)).toBe(true);
+    expect(awaitingRead(pending, [], 1_000 + CONFIRM_MS)).toBe(false);
+    expect(awaitingRead(null, [], 1_000)).toBe(false);
   });
 });
 

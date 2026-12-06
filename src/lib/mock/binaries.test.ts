@@ -122,6 +122,31 @@ describe("the mock's settlement", () => {
     expect(node.client.state.account(ME).balance).toBe(before);
   });
 
+  it("counts each interval at the index that held through it, not one a move at its end set", async () => {
+    const node = await funded(1_000);
+    const { below } = await aroundIndex(node);
+    const runtime = node.client.state.markets.get(1);
+    if (runtime === undefined) throw new Error("no BTC-USD");
+    runtime.listed = { ...runtime.listed, sim: { ...runtime.listed.sim, volBps: 0 } };
+    const held = fixedFromWire(below.strike) + fixedFromInt(100);
+    runtime.mid = held;
+    node.client.tick(THURSDAY_8 - 31 * 60_000);
+    runTo(node, THURSDAY_8 - 1_000);
+    // A move of 5% on the tick that reaches expiry: the second before it held the old index, and the average is the old index.
+    runtime.shockBps = -500;
+    node.client.tick(THURSDAY_8);
+    expect(node.client.state.log.at(-1)?.events.find((e) => e.type === "binary_settled" && e.market === below.market)).toMatchObject({ average: fixedToWire(held), yes: true });
+  });
+
+  it("takes a reset account's bets out with it, and their contracts out of the strike's book", async () => {
+    const node = await funded(1_000);
+    const { below } = await aroundIndex(node);
+    await node.client.placeOrder({ account: ME, client_id: 1, market: below.market, side: "buy", qty: "4", kind: { kind: "market", quoted: below.yes?.ask ?? "0" }, auth: auth(node) });
+    node.controls.resetAccount(ME);
+    expect(node.client.state.binaries.holdingsOf(ME).size).toBe(0);
+    expect(node.client.state.binaries.strikes.get(below.market)?.book).toEqual({ yes: 0n, no: 0n, yesPaid: 0n, noPaid: 0n });
+  });
+
   it("settles a window missing the index for exactly five minutes", async () => {
     const node = await funded(1_000);
     const { below } = await aroundIndex(node);

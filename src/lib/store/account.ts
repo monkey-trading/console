@@ -61,6 +61,7 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     const account = settled === null ? mainAccount : view === null ? null : decodeAccount(view);
     const readFor = settled ?? wallet.address;
     target = readFor;
+    for (const held of account?.binaries ?? []) store.heldBets.add(held.market);
     if (account === null) quiet?.rest(uncreditedKey(readFor), NOT_CREDITED_MS, mark);
     // The wallet or the selection may have changed while the reads ran: an answer for another account is dropped.
     if (store.getSnapshot().wallet?.address !== wallet.address || actingAddress(store.getSnapshot()) !== acting) return;

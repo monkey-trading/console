@@ -37,7 +37,19 @@ describe("a held bet's settlement", () => {
     expect(client.historyReads.length).toBe(histories + 1);
   });
 
-  it("reads nothing for a settlement of a question the account does not hold", async () => {
+  it("reads the history again for a held bet's settlement whose frame comes after an account read that no longer holds it", async () => {
+    const { client, store } = await holding();
+    client.heldBinaries = undefined;
+    await store.refresh(true);
+    await settle();
+    expect(store.getSnapshot().account?.binaries).toBeUndefined();
+    const histories = client.historyReads.length;
+    client.onMessage?.(prices(30, [settled(11)]));
+    await settle();
+    expect(client.historyReads.length).toBe(histories + 1);
+  });
+
+  it("reads nothing for a settlement of a question the account has not held", async () => {
     const { client } = await holding();
     const [accounts, histories] = [client.accountReads, client.historyReads.length];
     client.onMessage?.(prices(30, [settled(12)]));

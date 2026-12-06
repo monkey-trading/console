@@ -5,15 +5,17 @@
 import { useState } from "react";
 
 import type { BetBoard, BetSide } from "@/lib/bets";
+import { awaitingRead, type PendingFill } from "@/lib/bet-ticket";
 import { expiryName } from "@/lib/bet-words";
-import { formatSpan } from "@/lib/time";
+import { formatSpan, formatSpanWords } from "@/lib/time";
 
+import { useConsoleValue } from "../ConsoleProvider";
 import { Panel, PANEL_TITLE } from "../house/Panel";
 import { NodeTime } from "../NodeTime";
 import { BetRow } from "./BetRow";
 
 /** What the panel's questions are, beside its title. */
-const QUESTIONS_TIP = "Each question asks whether the index will be at or above a price at a set time. Each button shows the price of one contract, which pays 1 USDC if your answer is right.";
+const QUESTIONS_TIP = "Each question asks whether the index will settle at or above a price at a set time. Each button shows the price of one contract, which pays 1 USDC if your answer is right.";
 
 const CHOICE = "min-h-11 rounded border px-3 py-2 text-left text-caption lg:min-h-0 focus-visible:outline-2 focus-visible:outline-glow";
 const chosen = (on: boolean) => (on ? "border-glow bg-glow/10 text-glow" : "border-line-2 text-fg-2 hover:border-edge");
@@ -23,10 +25,18 @@ export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean
   const [underlyingId, setUnderlyingId] = useState<number | null>(null);
   const [expiryKey, setExpiryKey] = useState<string | null>(null);
   const [chosenBet, setChosenBet] = useState<{ market: number; side: BetSide } | null>(null);
+  // The last fill, until the account read shows it: until then a buy of the other side could sell the new holding back.
+  const [pending, setPending] = useState<PendingFill | null>(null);
+  const holdings = useConsoleValue((s) => s.account?.binaries);
+  const now = useConsoleValue((s) => s.now);
+  const confirming = awaitingRead(pending, holdings, now);
+  if (pending !== null && !confirming) setPending(null);
   const underlying = board.underlyings.find((u) => u.market === underlyingId) ?? board.underlyings[0];
+  // A bet is bounded by its underlying's slippage limit, which each of its strikes keeps from its listing.
+  const boundBps = useConsoleValue((s) => s.markets.find((m) => m.id === underlying?.market)?.view.max_slippage_bps ?? null);
   const keyOf = (e: { kind: string; expiryMs: number }) => `${e.kind}:${e.expiryMs}`;
-  // The expiry chosen, or the soonest once it has settled and gone.
-  const expiry = underlying?.expiries.find((e) => keyOf(e) === expiryKey) ?? underlying?.expiries[0];
+  // The expiry chosen, or the first that still takes bets, or the soonest while none does.
+  const expiry = underlying?.expiries.find((e) => keyOf(e) === expiryKey) ?? underlying?.expiries.find((e) => e.cutoffMs > board.nowMs) ?? underlying?.expiries[0];
   return (
     <Panel title="Questions" tip={QUESTIONS_TIP}>
       <fieldset className="flex flex-wrap gap-2">
@@ -44,14 +54,14 @@ export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean
             {underlying.expiries.map((e) => (
               <button key={keyOf(e)} type="button" aria-pressed={expiry !== undefined && keyOf(e) === keyOf(expiry)} onClick={() => { setExpiryKey(keyOf(e)); setChosenBet(null); }} className={`${CHOICE} ${chosen(expiry !== undefined && keyOf(e) === keyOf(expiry))}`}>
                 <span className="block">{expiryName(e.kind, e.expiryMs)}</span>
-                <span className="block text-label text-fg-3"><NodeTime format={(now) => (now >= e.cutoffMs ? "Closed until settlement" : `${formatSpan(e.expiryMs - now)} left`)} /></span>
+                <span className="block text-label text-fg-3"><NodeTime format={(at) => (at >= e.cutoffMs ? "Closed until settlement" : `${formatSpan(e.expiryMs - at)} left`)} /></span>
               </button>
             ))}
           </fieldset>
           {expiry !== undefined && (
             <div className="mt-2">
               <p className="text-label leading-relaxed text-fg-3">
-                <NodeTime format={(now) => (now >= expiry.cutoffMs ? "Bets on this expiry have closed and will settle at expiry." : `Bets close in ${formatSpan(expiry.cutoffMs - now)}, 45 minutes before expiry.`)} />
+                <NodeTime format={(at) => (at >= expiry.cutoffMs ? "Bets on this expiry have closed and will settle at expiry." : `Bets close in ${formatSpanWords(expiry.cutoffMs - at)}, 45 minutes before expiry.`)} />
               </p>
               <div className="mt-2 hidden grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] gap-2 px-2 text-label text-fg-3 sm:grid" aria-hidden="true">
                 <span>Question</span>
@@ -61,9 +71,11 @@ export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean
               <ul className="mt-1 flex flex-col">
                 {expiry.strikes.map((strike) => (
                   <BetRow
-                    key={strike.market} strike={strike} underlying={underlying.symbol} expiry={expiry} stale={stale}
+                    key={strike.market} strike={strike} underlying={underlying.symbol} expiry={expiry} stale={stale} boundBps={boundBps}
+                    confirming={confirming && pending?.market === strike.market}
                     chosen={chosenBet?.market === strike.market ? chosenBet.side : null}
                     onChoose={(side) => setChosenBet(side === null ? null : { market: strike.market, side })}
+                    onFilled={(held) => setPending({ market: strike.market, held, at: now })}
                   />
                 ))}
               </ul>

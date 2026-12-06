@@ -46,12 +46,17 @@ function dateTag(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10).replaceAll("-", "");
 }
 
-/** Counts each open settlement window forward from `previousMs` to the clock, or to its end: the index times the time it held, and the time it was present. */
-function countWindows(state: MockState, previousMs: number): void {
+/**
+ * Counts each open settlement window forward from `previousMs` to the clock, or to its end: the index times the time it held, and the
+ * time it was present. Called before the tick moves the markets, so each interval counts the index the last step left, which held
+ * through it, as the engine's `count_binary_windows` runs before a command acts.
+ */
+export function countBinaryWindows(state: MockState, previousMs: number): void {
   for (const window of state.binaries.windows.values()) {
     const from = Math.max(previousMs, window.startMs);
     const to = Math.min(state.now, window.endMs);
-    const index = binaryIndex(state, window.underlying);
+    const market = state.markets.get(window.underlying);
+    const index = market?.open === true ? market.mid : null;
     if (to <= from || index === null) continue;
     window.weighted += index * BigInt(to - from);
     window.presentMs += to - from;
@@ -134,15 +139,14 @@ function list(state: MockState): EngineEvent[] {
 }
 
 /**
- * The binaries' part of a tick that moved the clock from `previousMs`: the levels set again, the windows counted, the
- * expiries settled and the ladders listed, with the events the tick logs and the payout rows its history lists.
+ * The binaries' part of a tick, once its windows are counted (`countBinaryWindows`): the levels set again, the expiries settled and the
+ * ladders listed, with the events the tick logs and the payout rows its history lists.
  */
-export function stepBinaries(state: MockState, previousMs: number): { events: EngineEvent[]; payouts: PayoutRow[] } {
+export function stepBinaries(state: MockState): { events: EngineEvent[]; payouts: PayoutRow[] } {
   for (const terms of MOCK_BINARY_TERMS) {
     const setAt = state.binaries.levelSetAt.get(terms.market);
     if (setAt === undefined || state.now - setAt >= LEVEL_EVERY_MS) state.binaries.levelSetAt.set(terms.market, state.now);
   }
-  countWindows(state, previousMs);
   const settled = settle(state);
   return { events: [...settled.events, ...list(state)], payouts: settled.payouts };
 }
@@ -155,4 +159,15 @@ export function recordPayouts(state: MockState, message: StreamMessage, payouts:
     items.push({ cursor: `${message.seq}:${index}`, seq: message.seq, index, ts: message.ts, event });
     state.history.set(event.account, items);
   });
+}
+
+/** Takes `address`'s bets out of the mock with it, the contracts and premiums they added to each strike's book included. */
+export function forgetBinaryHoldings(state: MockState, address: string): void {
+  for (const [market, holding] of state.binaries.drop(address)) {
+    const strike = state.binaries.strikes.get(market);
+    if (strike === undefined) continue;
+    const paid = collateralOf(holding);
+    const { book } = strike;
+    strike.book = holding.qty > 0n ? { ...book, yes: book.yes - holding.qty, yesPaid: book.yesPaid - paid } : { ...book, no: book.no + holding.qty, noPaid: book.noPaid - paid };
+  }
 }

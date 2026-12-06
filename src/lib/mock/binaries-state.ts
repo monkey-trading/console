@@ -116,6 +116,14 @@ export class MockBinaries {
     return held;
   }
 
+  /** Removes `address`'s holdings, returning them: a reset account takes its bets with it. */
+  drop(address: string): Map<MarketId, BinaryHolding> {
+    const key = address.toLowerCase();
+    const held = this.holdings.get(key) ?? new Map<MarketId, BinaryHolding>();
+    this.holdings.delete(key);
+    return held;
+  }
+
   /** Every account holding `market`, with its holding, in address order as the engine's settlement pays them. */
   holdersOf(market: MarketId): [string, BinaryHolding][] {
     const holders: [string, BinaryHolding][] = [];

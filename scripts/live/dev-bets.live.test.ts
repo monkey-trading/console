@@ -36,15 +36,22 @@ async function nearestHalf(): Promise<{ expiry: BetExpiry; strike: BetStrike }> 
   return { expiry, strike };
 }
 
+/** BTC-USD's slippage limit, which bounds a bet's order as the page sends it. */
+function boundBps(): number {
+  const bound = snapshot().markets.find((m) => m.id === BTC)?.view.max_slippage_bps;
+  if (bound === undefined) throw new Error("BTC-USD's terms are not read");
+  return bound;
+}
+
 /** Buys `contracts` of `side` on `market` at the price a fresh read shows, again if the price moved before the order reached the node. */
 async function buy(market: number, side: "yes" | "no", contracts: number): Promise<boolean> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { expiry, strike } = await questionOf(market);
     const yes = strike.yes;
     if (yes === null) throw new Error(`question ${market} has no price`);
-    const order = betOrder(side, "buy", yes);
+    const order = betOrder(side, "buy", yes, boundBps());
     const summary = describeBetRequest("buy", side, fixedFromInt(contracts), side === "yes" ? yes.ask : SCALE - yes.bid, "BTC-USD", strike.strike, expiry.expiryMs);
-    if (await placeBet(rig.store, { market, contracts: fixedFromInt(contracts), order, sellBack: false, summary }, "bet")) return true;
+    if ((await placeBet(rig.store, { market, contracts: fixedFromInt(contracts), order, sellBack: false, summary }, "bet")) !== null) return true;
     if (snapshot().notices.bet?.text.startsWith("The price changed before your order reached the server") !== true) return false;
   }
   return false;
@@ -109,7 +116,7 @@ describe("bets on a dev node", () => {
     expect(held).toMatchObject({ underlying: "BTC-USD", side: "yes", contracts: fixedFromInt(5), payoutIfWins: fixedFromInt(5) });
     expect(held?.paidPerContract).toBe(rig.answers.at(-1)?.flatMap((e) => (e.type === "binary_filled" ? [parseFixed(e.price)] : []))[0]);
     expect(rig.posted.at(-1)?.body).toMatchObject({ market, side: "buy", qty: "5", reduce_only: false });
-    expect(rig.posted.at(-1)?.body.kind).not.toHaveProperty("max_slippage_bps");
+    expect(rig.posted.at(-1)?.body.kind).toHaveProperty("max_slippage_bps", boundBps());
   });
 
   it("shows the server's refusals at the ticket in plain words: a moved price, a No against a held Yes, and a bet past the cash", async () => {
@@ -117,11 +124,11 @@ describe("bets on a dev node", () => {
     const yes = strike.yes;
     if (yes === null) throw new Error("the question lost its price");
     const send = (side: "buy" | "sell", quoted: bigint, contracts: number) =>
-      placeBet(rig.store, { market, contracts: fixedFromInt(contracts), order: { side, quoted }, sellBack: false, summary: describeBetRequest("buy", side === "buy" ? "yes" : "no", fixedFromInt(contracts), quoted, "BTC-USD", strike.strike, expiry.expiryMs) }, "bet");
+      placeBet(rig.store, { market, contracts: fixedFromInt(contracts), order: { side, quoted, maxSlippageBps: boundBps() }, sellBack: false, summary: describeBetRequest("buy", side === "buy" ? "yes" : "no", fixedFromInt(contracts), quoted, "BTC-USD", strike.strike, expiry.expiryMs) }, "bet");
     // Two cents under the ask is far past the house's limit of a quarter of a cent.
-    expect(await send("buy", yes.ask - SCALE / 50n, 1)).toBe(false);
+    expect(await send("buy", yes.ask - SCALE / 50n, 1)).toBeNull();
     expect(snapshot().notices.bet?.text).toBe("The price changed before your order reached the server, so it was not accepted. Check the new price and try again.");
-    expect(await send("sell", yes.bid, 6)).toBe(false);
+    expect(await send("sell", yes.bid, 6)).toBeNull();
     expect(snapshot().notices.bet?.text).toBe("This order would turn your Yes contracts into No contracts, or the reverse. Sell back the contracts you hold first.");
     expect(await buy(market, "yes", 10_000)).toBe(false);
     expect(snapshot().notices.bet?.text).toBe("Insufficient funds. The cost of this bet is more than the cash available in your account.");
@@ -132,7 +139,7 @@ describe("bets on a dev node", () => {
     for (let attempt = 0; attempt < 3 && snapshot().account?.binaries !== undefined; attempt += 1) {
       await rig.store.refresh(true); // so the sale back quotes the price the read shows now
       const held = snapshot().account?.binaries?.find((h) => h.market === market);
-      const order = held === undefined ? null : sellBackOrder(held);
+      const order = held === undefined ? null : sellBackOrder(held, boundBps());
       if (held === undefined || order === null) throw new Error("no holding to sell back");
       await placeBet(rig.store, { market, contracts: held.contracts, order, sellBack: true, summary: "sell back the bet" }, "betHoldings");
     }

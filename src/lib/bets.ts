@@ -68,17 +68,19 @@ export interface BetHolding {
   payoutIfWins: Fixed;
 }
 
-/** The ordinary market order a bet is: its side and the yes price it quotes. */
+/** The ordinary market order a bet is: its side, the yes price it quotes and the most that price may move against it before it is refused. */
 export interface BetOrder {
   side: Side;
   quoted: Fixed;
+  /** In bps of the 1 USD a contract pays, as the engine applies a binary's bound (`crates/core/src/binary/order.rs`); the engine tightens it to the market's own and never widens it. */
+  maxSlippageBps: number;
 }
 
 /** Why a bet is not sent: the contracts are not a whole number of at least one, past what the side takes, or cost more than the cash available. */
 export type BetProblem = { kind: "contracts" } | { kind: "capacity"; max: Fixed } | { kind: "cash"; cost: Fixed; available: Fixed };
 
 /** A bet the console may send, or why not. */
-export type BetCheck = { ok: true; contracts: Fixed; cost: Fixed } | { ok: false; problem: BetProblem };
+export type BetCheck = { ok: true; contracts: Fixed; cost: Fixed; maxCost: Fixed } | { ok: false; problem: BetProblem };
 
 const prices = (wire: { bid: string; ask: string } | undefined): BetPrices | null => (wire === undefined ? null : { bid: fixedFromWire(wire.bid), ask: fixedFromWire(wire.ask) });
 
@@ -145,34 +147,71 @@ export function underlyingOf(symbol: string): string {
   return parts.length > 3 ? parts.slice(0, -3).join("-") : symbol;
 }
 
-/** The order that buys `side` at the price shown, or sells a holding of it back: a buy of yes and a sale of no are buy orders, each quoting the yes price it deals at. */
-export function betOrder(side: BetSide, action: "buy" | "sell", yes: BetPrices): BetOrder {
+/**
+ * The order that buys `side` at the price shown, or sells a holding of it back, bounded by `boundBps`, the underlying's slippage limit,
+ * which a strike keeps from its listing: a buy of yes and a sale of no are buy orders, each quoting the yes price it deals at.
+ */
+export function betOrder(side: BetSide, action: "buy" | "sell", yes: BetPrices, boundBps: number): BetOrder {
   const buyOrder = (side === "yes") === (action === "buy");
-  return { side: buyOrder ? "buy" : "sell", quoted: buyOrder ? yes.ask : yes.bid };
+  return { side: buyOrder ? "buy" : "sell", quoted: buyOrder ? yes.ask : yes.bid, maxSlippageBps: boundBps };
 }
 
-/** The order that sells a holding back at the price its row shows, or null while the question has no price. */
-export function sellBackOrder(holding: BetHolding): BetOrder | null {
+/** The order that sells a holding back at the price its row shows, bounded by `boundBps`, or null while the question has no price. */
+export function sellBackOrder(holding: BetHolding, boundBps: number): BetOrder | null {
   if (holding.sellBack === null || holding.contracts <= 0n) return null;
   // The row's figure is the contracts at the yes bid, or at one less the yes ask for no, so it gives back the yes price it was read at.
   const each = (holding.sellBack * SCALE) / holding.contracts;
-  return holding.side === "yes" ? { side: "sell", quoted: each } : { side: "buy", quoted: SCALE - each };
+  return holding.side === "yes" ? { side: "sell", quoted: each, maxSlippageBps: boundBps } : { side: "buy", quoted: SCALE - each, maxSlippageBps: boundBps };
+}
+
+/**
+ * The most one contract bought at `price` can cost: the price moved against the order by its whole bound, `boundBps` of the 1 USD a
+ * contract pays, past which the engine refuses it, and never more than 1. A bound read as bps of the price instead is smaller, so this
+ * bounds the fill either way.
+ */
+export function worstPrice(price: Fixed, boundBps: number): Fixed {
+  const worst = price + (SCALE * BigInt(boundBps)) / 10_000n;
+  return worst > SCALE ? SCALE : worst;
 }
 
 /**
  * Whether `text` is a bet that may be sent at `price` a contract: whole contracts of at least one, within what the side still
- * takes (`capacity`, null while unknown) and costing no more than `available`, the account's withdrawable cash (null while unread).
+ * takes (`capacity`, null while unknown) and costing no more than `available`, the account's withdrawable cash (null while unread),
+ * with the cost at the price shown and the most it can be, the order's bound of `boundBps` included.
  */
-export function checkBet(text: string, price: Fixed, capacity: Fixed | null, available: Fixed | null): BetCheck {
+export function checkBet(text: string, price: Fixed, capacity: Fixed | null, available: Fixed | null, boundBps: number): BetCheck {
   const contracts = /^\d+$/.test(text.trim()) ? parseFixed(text.trim()) : null;
   if (contracts === null || contracts < SCALE || contracts > MAX_INPUT) return { ok: false, problem: { kind: "contracts" } };
   if (capacity !== null && contracts > capacity) return { ok: false, problem: { kind: "capacity", max: capacity } };
   const cost = mulFixed(contracts, price);
   if (available !== null && cost > available) return { ok: false, problem: { kind: "cash", cost, available } };
-  return { ok: true, contracts, cost };
+  return { ok: true, contracts, cost, maxCost: mulFixed(contracts, worstPrice(price, boundBps)) };
 }
 
-/** Whether `events` settle a question the account holds: its payout is a history row that no event of the command names. */
-export function settlesHeld(events: readonly EngineEvent[], holdings: readonly BetHolding[] | undefined): boolean {
-  return holdings !== undefined && events.some((event) => event.type === "binary_settled" && holdings.some((held) => held.market === event.market));
+/** Whether `events` settle a question in `held`, every bet market the account has held: its payout is a history row that no event of the command names. */
+export function settlesHeld(events: readonly EngineEvent[], held: ReadonlySet<MarketId>): boolean {
+  return events.some((event) => event.type === "binary_settled" && held.has(event.market));
+}
+
+/** The holding in `market` as the engine signs it, yes positive and no negative, or zero with none. */
+export function heldQty(holdings: readonly BetHolding[] | undefined, market: MarketId): Fixed {
+  const held = holdings?.find((holding) => holding.market === market);
+  return held === undefined ? 0n : held.side === "yes" ? held.contracts : -held.contracts;
+}
+
+/**
+ * `events` newest first by their history cursor, `seq:index`: a later command first, and a later event of one command first.
+ * Error cases:
+ * - a cursor that is not `seq:index`; the server never signs one
+ */
+export function newestFirst<T extends { cursor: string }>(events: readonly T[]): T[] {
+  const key = (cursor: string): [bigint, bigint] => {
+    const match = /^(\d+):(\d+)$/.exec(cursor);
+    if (match === null) throw new Error(`a history cursor is not seq:index: ${cursor}`);
+    return [BigInt(match[1] ?? "0"), BigInt(match[2] ?? "0")];
+  };
+  return [...events].sort((a, b) => {
+    const [[aSeq, aIndex], [bSeq, bIndex]] = [key(a.cursor), key(b.cursor)];
+    return aSeq !== bSeq ? (aSeq > bSeq ? -1 : 1) : aIndex === bIndex ? 0 : aIndex > bIndex ? -1 : 1;
+  });
 }

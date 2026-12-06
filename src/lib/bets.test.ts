@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BinariesView, BinaryHoldingWire } from "./engine/binary-types";
-import { betOrder, checkBet, decodeBoard, decodeHoldings, sellBackOrder, settlesHeld, strikeOf, underlyingOf, type BetHolding } from "./bets";
+import { betOrder, checkBet, decodeBoard, decodeHoldings, heldQty, newestFirst, sellBackOrder, settlesHeld, strikeOf, underlyingOf, worstPrice, type BetHolding } from "./bets";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -81,14 +81,14 @@ describe("underlyingOf", () => {
 
 describe("betOrder", () => {
   const yes = { bid: f("0.6"), ask: f("0.636") };
-  it("buys yes with a buy at the yes ask and no with a sell at the yes bid", () => {
-    expect(betOrder("yes", "buy", yes)).toEqual({ side: "buy", quoted: f("0.636") });
-    expect(betOrder("no", "buy", yes)).toEqual({ side: "sell", quoted: f("0.6") });
+  it("buys yes with a buy at the yes ask and no with a sell at the yes bid, each carrying its bound", () => {
+    expect(betOrder("yes", "buy", yes, 25)).toEqual({ side: "buy", quoted: f("0.636"), maxSlippageBps: 25 });
+    expect(betOrder("no", "buy", yes, 25)).toEqual({ side: "sell", quoted: f("0.6"), maxSlippageBps: 25 });
   });
 
   it("sells yes back with a sell at the yes bid and no back with a buy at the yes ask", () => {
-    expect(betOrder("yes", "sell", yes)).toEqual({ side: "sell", quoted: f("0.6") });
-    expect(betOrder("no", "sell", yes)).toEqual({ side: "buy", quoted: f("0.636") });
+    expect(betOrder("yes", "sell", yes, 5)).toEqual({ side: "sell", quoted: f("0.6"), maxSlippageBps: 5 });
+    expect(betOrder("no", "sell", yes, 5)).toEqual({ side: "buy", quoted: f("0.636"), maxSlippageBps: 5 });
   });
 });
 
@@ -96,38 +96,67 @@ describe("sellBackOrder", () => {
   const holding = (side: "yes" | "no", sellBack: string | null): BetHolding => ({ market: 11, underlying: "BTC-USD", strike: fixedFromInt(99_000), expiryMs: 9_000, side, contracts: fixedFromInt(5), paidPerContract: f("0.5"), sellBack: sellBack === null ? null : f(sellBack), payoutIfWins: fixedFromInt(5) });
 
   it("quotes the yes price behind the row's figure: the bid for yes, and one less the no price for no", () => {
-    expect(sellBackOrder(holding("yes", "3"))).toEqual({ side: "sell", quoted: f("0.6") });
-    expect(sellBackOrder(holding("no", "1.82"))).toEqual({ side: "buy", quoted: f("0.636") });
+    expect(sellBackOrder(holding("yes", "3"), 25)).toEqual({ side: "sell", quoted: f("0.6"), maxSlippageBps: 25 });
+    expect(sellBackOrder(holding("no", "1.82"), 25)).toEqual({ side: "buy", quoted: f("0.636"), maxSlippageBps: 25 });
   });
 
   it("is none while the question has no price", () => {
-    expect(sellBackOrder(holding("yes", null))).toBeNull();
+    expect(sellBackOrder(holding("yes", null), 25)).toBeNull();
+  });
+});
+
+describe("worstPrice", () => {
+  it("is the price moved against the order by its whole bound, in bps of the 1 a contract pays, and never more than 1", () => {
+    expect(worstPrice(f("0.636"), 25)).toBe(f("0.6385"));
+    expect(worstPrice(f("0.4"), 0)).toBe(f("0.4"));
+    expect(worstPrice(f("0.999"), 25)).toBe(fixedFromInt(1));
   });
 });
 
 describe("checkBet", () => {
-  it("takes whole contracts of at least one, at their cost", () => {
-    expect(checkBet(" 12 ", f("0.25"), null, null)).toEqual({ ok: true, contracts: fixedFromInt(12), cost: fixedFromInt(3) });
+  it("takes whole contracts of at least one, at their cost at the price shown and at the most the bound lets them cost", () => {
+    expect(checkBet(" 12 ", f("0.25"), null, null, 25)).toEqual({ ok: true, contracts: fixedFromInt(12), cost: fixedFromInt(3), maxCost: f("3.03") });
   });
 
   it("refuses a part contract, none, text and more than the server takes", () => {
-    for (const text of ["1.5", "0", "", "ten", "-2", "1000000001"]) expect(checkBet(text, f("0.25"), null, null)).toEqual({ ok: false, problem: { kind: "contracts" } });
+    for (const text of ["1.5", "0", "", "ten", "-2", "1000000001"]) expect(checkBet(text, f("0.25"), null, null, 25)).toEqual({ ok: false, problem: { kind: "contracts" } });
   });
 
   it("refuses more contracts than the side still takes, and more cost than the cash available, the capacity first", () => {
-    expect(checkBet("11", f("0.5"), fixedFromInt(10), fixedFromInt(5))).toEqual({ ok: false, problem: { kind: "capacity", max: fixedFromInt(10) } });
-    expect(checkBet("10", f("0.5"), fixedFromInt(10), fixedFromInt(5))).toEqual({ ok: true, contracts: fixedFromInt(10), cost: fixedFromInt(5) });
-    expect(checkBet("10", f("0.5"), fixedFromInt(10), f("4.99"))).toEqual({ ok: false, problem: { kind: "cash", cost: fixedFromInt(5), available: f("4.99") } });
+    expect(checkBet("11", f("0.5"), fixedFromInt(10), fixedFromInt(5), 25)).toEqual({ ok: false, problem: { kind: "capacity", max: fixedFromInt(10) } });
+    expect(checkBet("10", f("0.5"), fixedFromInt(10), fixedFromInt(5), 25)).toEqual({ ok: true, contracts: fixedFromInt(10), cost: fixedFromInt(5), maxCost: f("5.025") });
+    expect(checkBet("10", f("0.5"), fixedFromInt(10), f("4.99"), 25)).toEqual({ ok: false, problem: { kind: "cash", cost: fixedFromInt(5), available: f("4.99") } });
   });
 });
 
 describe("settlesHeld", () => {
-  const holdings = decodeHoldings({ "11": { symbol: "BTC-USD-20261029-D-99000", strike: "99000", expiry_ms: 9_000, side: "yes", contracts: "1", paid_per_contract: "0.5", payout_if_wins: "1" } });
   const settled = (market: number) => ({ type: "binary_settled" as const, market, strike: "99000", expiry_ms: 9_000, average: "100000", yes: true, void: false, holders: 1, paid: "1", payouts_root: "0x00" });
 
-  it("is true for a settlement of a question the account holds, and false for another's or with nothing held", () => {
-    expect(settlesHeld([settled(11)], holdings)).toBe(true);
-    expect(settlesHeld([settled(12)], holdings)).toBe(false);
-    expect(settlesHeld([settled(11)], undefined)).toBe(false);
+  it("is true for a settlement of a question the account has held, and false for another's or with none held", () => {
+    expect(settlesHeld([settled(11)], new Set([11, 14]))).toBe(true);
+    expect(settlesHeld([settled(12)], new Set([11, 14]))).toBe(false);
+    expect(settlesHeld([settled(11)], new Set())).toBe(false);
+  });
+});
+
+describe("heldQty", () => {
+  const holdings = decodeHoldings({
+    "11": { symbol: "BTC-USD-20261029-D-99000", strike: "99000", expiry_ms: 9_000, side: "yes", contracts: "3", paid_per_contract: "0.5", payout_if_wins: "3" },
+    "12": { symbol: "BTC-USD-20261029-D-98000", strike: "98000", expiry_ms: 9_000, side: "no", contracts: "2", paid_per_contract: "0.4", payout_if_wins: "2" },
+  });
+
+  it("signs a holding as the engine does, yes positive and no negative, and is zero with none", () => {
+    expect([heldQty(holdings, 11), heldQty(holdings, 12), heldQty(holdings, 13), heldQty(undefined, 11)]).toEqual([fixedFromInt(3), fixedFromInt(-2), 0n, 0n]);
+  });
+});
+
+describe("newestFirst", () => {
+  it("orders a later command first, and a later event of one command first, comparing whole numbers", () => {
+    const events = ["9:2", "10:0", "9:10", "100:1"].map((cursor) => ({ cursor }));
+    expect(newestFirst(events).map((e) => e.cursor)).toEqual(["100:1", "10:0", "9:10", "9:2"]);
+  });
+
+  it("refuses a cursor that is not seq:index", () => {
+    expect(() => newestFirst([{ cursor: "9:2" }, { cursor: "nine" }])).toThrow("a history cursor is not seq:index: nine");
   });
 });

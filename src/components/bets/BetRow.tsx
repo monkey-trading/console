@@ -5,6 +5,7 @@
 import { useId } from "react";
 
 import type { BetExpiry, BetSide, BetStrike } from "@/lib/bets";
+import type { Fixed } from "@/lib/fixed";
 import { sideOffer, type SideOffer } from "@/lib/bet-ticket";
 import { betQuestion, contractsOf, formatBetPrice, untradableText } from "@/lib/bet-words";
 
@@ -19,16 +20,22 @@ interface BetRowProps {
   underlying: string;
   expiry: BetExpiry;
   stale: boolean;
+  /** The underlying's slippage limit, which bounds a bet's order; null until the markets are read. */
+  boundBps: number | null;
+  /** Whether the question's last fill is not yet in the account read, which holds both sides. */
+  confirming: boolean;
   chosen: BetSide | null;
   onChoose: (side: BetSide | null) => void;
+  /** A fill of the ticket's bet, with what the account holds after it. */
+  onFilled: (held: Fixed) => void;
 }
 
 /** A question's row in the list. */
-export function BetRow({ strike, underlying, expiry, stale, chosen, onChoose }: BetRowProps) {
+export function BetRow({ strike, underlying, expiry, stale, boundBps, confirming, chosen, onChoose, onFilled }: BetRowProps) {
   const id = useId();
   const { store } = useSession();
   const held = useConsoleValue((state) => state.account?.binaries?.find((h) => h.market === strike.market));
-  const offers: Record<BetSide, SideOffer> = { yes: sideOffer(strike, "yes", held, underlying), no: sideOffer(strike, "no", held, underlying) };
+  const offers: Record<BetSide, SideOffer> = { yes: sideOffer(strike, "yes", held, underlying, confirming), no: sideOffer(strike, "no", held, underlying, confirming) };
   const why = strike.reason !== null ? untradableText(strike.reason, underlying) : null;
   const sideButton = (side: BetSide) => {
     const offer = offers[side];
@@ -65,9 +72,13 @@ export function BetRow({ strike, underlying, expiry, stale, chosen, onChoose }: 
       {/* Each side's reason is named by its button, and shown only where the row's own reason does not already say it. */}
       {(["yes", "no"] as const).map((side) => {
         const offer = offers[side];
-        return offer.open ? null : <p key={side} id={`${id}-${side}-why`} hidden={why !== null} className="px-2 text-label leading-relaxed text-fg-3">{offer.why}</p>;
+        // The same reason for both sides, as while the last fill is recorded, is said once.
+        if (offer.open) return null;
+        const yes = offers.yes;
+        const repeated = side === "no" && !yes.open && yes.why === offer.why;
+        return <p key={side} id={`${id}-${side}-why`} hidden={why !== null || repeated} className="px-2 text-label leading-relaxed text-fg-3">{offer.why}</p>;
       })}
-      {chosen !== null && <BetTicket strike={strike} side={chosen} offer={offers[chosen]} underlying={underlying} expiry={expiry} stale={stale} />}
+      {chosen !== null && <BetTicket strike={strike} side={chosen} offer={offers[chosen]} underlying={underlying} expiry={expiry} stale={stale} boundBps={boundBps} onFilled={onFilled} />}
     </li>
   );
 }

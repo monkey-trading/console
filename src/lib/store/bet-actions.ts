@@ -1,6 +1,6 @@
 /**
  * Buying a bet and selling one back: the ordinary market order in the question's market, signed with the session key as every
- * order is, at the price the trader saw and under the house's own slippage limit, in whole contracts (`docs/api.md`, "Binary options").
+ * order is, at the price the trader saw and bounded by the underlying's slippage limit, in whole contracts (`docs/api.md`, "Binary options").
  */
 
 import { enclaveOf } from "../engine/attestation";
@@ -8,9 +8,9 @@ import { orderTypedData } from "../engine/eip712";
 import type { EngineEvent, MarketId } from "../engine/types";
 import type { BetOrder } from "../bets";
 import { describeReject } from "../messages";
-import { fixedToWire, type Fixed } from "../fixed";
+import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
 import { notifyFor } from "./acting";
-import { betsKey } from "./bets-feed";
+import { betHistoryKey, betsKey } from "./bets-feed";
 import { sessionSigned } from "./session-signed";
 import { domainOf } from "./signing";
 import type { NoticeSurface } from "./state";
@@ -28,20 +28,23 @@ export interface BetRequest {
 }
 
 /**
- * Sends `request` from `surface`; true when it filled. A fill is the screen's to show, in the holdings and the history; a refusal
- * says why on `surface`. The account and the questions are read again, without waiting, as the notes' requests are.
+ * Sends `request` from `surface`; the contracts the account holds after the fill, yes positive and no negative, or null when it did not
+ * fill. A fill is the screen's to show, in the holdings and the history; a refusal says why on `surface`. The account, the questions and
+ * the bets' history are read again, without waiting, as the notes' requests are.
  */
-export async function placeBet(store: ConsoleStore, request: BetRequest, surface: NoticeSurface): Promise<boolean> {
+export async function placeBet(store: ConsoleStore, request: BetRequest, surface: NoticeSurface): Promise<Fixed | null> {
   const qty = fixedToWire(request.contracts);
-  // No `max_slippage_bps`: a bet's price is bounded by the house's own limit, in bps of the 1 a contract pays, not the trader's setting for prices.
-  const order = { client_id: store.id(), market: request.market, side: request.order.side, qty, kind: { kind: "market" as const, quoted: fixedToWire(request.order.quoted) }, reduce_only: request.sellBack };
+  // The order carries its bound, which the engine tightens to the market's own and never widens, so the most the ticket says it can cost holds.
+  const order = { client_id: store.id(), market: request.market, side: request.order.side, qty, kind: { kind: "market" as const, quoted: fixedToWire(request.order.quoted), max_slippage_bps: request.order.maxSlippageBps }, reduce_only: request.sellBack };
   const out = await sessionSigned(store, surface, request.summary, (t, account) => orderTypedData(domainOf(store), { ...order, account }, t), (auth, _wallet, account) =>
     store.deps.client.placeOrder({ ...order, account, auth }), "report",
   );
-  if (!out.ok) return false;
+  if (!out.ok) return null;
   const refused = out.result.events.find((event): event is Extract<EngineEvent, { type: "order_rejected" }> => event.type === "order_rejected");
   if (refused !== undefined) notifyFor(store, out.account, surface, describeReject(refused.reason));
   void store.refresh(true);
   store.houseStats.refresh(betsKey(enclaveOf(store.getSnapshot().attestation)));
-  return refused === undefined && out.result.events.some((event) => event.type === "binary_filled");
+  store.houseStats.refresh(betHistoryKey(out.account));
+  const filled = out.result.events.find((event): event is Extract<EngineEvent, { type: "binary_filled" }> => event.type === "binary_filled");
+  return refused === undefined && filled !== undefined ? fixedFromWire(filled.held) : null;
 }

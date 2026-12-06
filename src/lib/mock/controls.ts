@@ -7,6 +7,7 @@ import type { DistributionProof } from "../engine/stats-types";
 import type { DeploymentReads } from "../engine/registry";
 import type { StakeDelegations, StakingPosition } from "../engine/staking";
 import { delegatedOf } from "../staking/delegations";
+import { forgetBinaryHoldings } from "./binaries";
 import { chainDeposit, payQueue } from "./funds";
 import { claimDistribution, completeUnstake, distributionProof, stake, startUnstake, walletBalance } from "./monkey";
 import { delegationsOf, mockChainReads, moveDelegation, reduceForUnstake } from "./operators";
@@ -86,7 +87,7 @@ export class MockControls {
     return events;
   }
 
-  /** Removes an account from the node: its balance, positions, orders, queue entries and history, as if it had never existed. */
+  /** Removes an account from the node: its balance, positions, orders, bets, queue entries and history, as if it had never existed. */
   resetAccount(address: string): void {
     const { state } = this.client;
     const key = address.toLowerCase();
@@ -106,6 +107,7 @@ export class MockControls {
     state.emission.results.delete(key);
     for (let i = state.queue.length - 1; i >= 0; i--) if (state.queue[i]?.account === key) state.queue.splice(i, 1);
     state.notes.holdings.delete(key);
+    forgetBinaryHoldings(state, key);
     for (let i = state.notes.queue.length - 1; i >= 0; i--) if (state.notes.queue[i]?.account === key) state.notes.queue.splice(i, 1);
   }
 

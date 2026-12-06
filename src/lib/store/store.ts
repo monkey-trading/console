@@ -76,6 +76,7 @@ export class ConsoleStore {
   queueRead: Promise<void> | null = null;
   readonly subExits = new SubAccountExits(this); // each sub-account's proof, claim and balance in the vault's exit
   readonly exit = new ExitWatch(this); // keeps the account's exit proof at the vault's latest root
+  readonly heldBets = new Set<MarketId>(); // every bet market an account read held this session, which a settlement's frame may follow a read past
   constructor(deps: StoreDeps) {
     this.deps = deps;
     this.viewer = deps.initial.viewer; this.pricingRead = deps.initial.housePanel === undefined ? 0 : 1; // a mock session's first state carries its parameters
@@ -242,7 +243,7 @@ export class ConsoleStore {
     this.ledger.ingest(message);
     const lines = feedFrom([message], this.snapshot.markets, viewer, () => this.id());
     // A held bet's settlement pays it by a history row that no event of the command names, so the account is read with its history.
-    const settles = settlesHeld(message.events, state.account?.binaries);
+    const settles = settlesHeld(message.events, this.heldBets);
     // Price updates change nothing on screen by themselves; only the node's tick moves the clock and the log.
     if (message.cmd.type === "prices" && lines.length === 0 && !settles) return;
     this.patch({ now: message.ts, feed: [...lines, ...this.snapshot.feed].slice(0, FEED_LIMIT) });
