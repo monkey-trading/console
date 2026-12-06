@@ -96,9 +96,13 @@ export function cutoffText(expiryMs: number, cutoffMs: number, now: number): str
   return `Bets close in ${formatSpanWords(cutoffMs - now)}, ${formatSpanWords(expiryMs - cutoffMs)} before expiry. Nothing on this expiry can be bought or sold from then until it settles.`;
 }
 
-/** The sentence that names the question of the last Buy before what is said of it, where that question is not on screen. */
-export function lastOrderOn(question: string): string {
-  return `Your last order was on the question “${question}”`;
+/**
+ * `text`, said of the last Buy where its question is not on screen, with the question folded into its first sentence, so it says no more
+ * sentences than it does under the question. A first word that is not an ordinary capitalised word, such as BTC, keeps its case.
+ */
+export function onLastOrder(question: string, text: string): string {
+  const lead = /^[A-Z][a-z]/.test(text) ? `${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
+  return `For your last order, on the question “${question}”, ${lead}`;
 }
 
 /** Why a question cannot be bet on now, as its row says it. */
