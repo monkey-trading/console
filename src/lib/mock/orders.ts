@@ -4,6 +4,7 @@ import { EngineError, type ActionResult } from "../engine/client";
 import type { CancelRequest, EligibilityRequest, EngineEvent, OrderRequest, RequestAuth, Reject, RestingOrder } from "../engine/types";
 import { absFixed, fixedFromInt, fixedFromWire, minFixed, parseFixed, type Fixed } from "../fixed";
 import { growthOf, notionalOf } from "../pricing";
+import { binaryOrderEvents } from "./binary-orders";
 import { checkFilled } from "./closeout";
 import { addRefusal, heldOrder, knockOutSpec, levelRefusal, orderRefusal, traderEvent } from "./knock-out";
 import { fillEvents, fillOrder, liveQuote } from "./execute";
@@ -82,7 +83,8 @@ export function placeOrder(state: MockState, req: OrderRequest): ActionResult {
   const account = state.account(req.account);
   if (account.eligibility === null) throw new EngineError(403, "eligibility attestation required", { kind: "access", reason: "eligibility_required" });
   identifySigner(state, req.account, account, req.auth);
-  const events = knockOutSpec(state, req.market) === undefined ? orderEvents(state, req, account) : knockOutEvents(state, req, account);
+  const strike = state.binaries.strikes.get(req.market);
+  const events = strike !== undefined ? binaryOrderEvents(state, req, account, strike) : knockOutSpec(state, req.market) === undefined ? orderEvents(state, req, account) : knockOutEvents(state, req, account);
   events.push(...checkFilled(state, req.account, events));
   return { seq: state.emit({ type: "place_order" }, events).seq, events };
 }

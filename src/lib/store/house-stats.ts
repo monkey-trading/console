@@ -3,8 +3,9 @@
  * signed read, repeated on its own interval) and the feed runs only while such a page is open and a
  * panel follows it, so nothing here reads the node once the page is left. The node signs every
  * answer and its scan figures move once per `api.stats_interval`, so a feed is never read more than
- * once in `MIN_EVERY_MS`, except that a page's own request reads its feed again at once
- * (`refresh`), and a feed nothing follows is dropped once more than `MAX_IDLE` of them are kept.
+ * once in `MIN_EVERY_MS`, but a feed whose figures move with every price sets its own floor (`minEveryMs`),
+ * and a page's own request reads its feed again at once (`refresh`); a feed nothing follows is dropped
+ * once more than `MAX_IDLE` of them are kept.
  */
 
 import { EngineError } from "../engine/client";
@@ -36,6 +37,8 @@ export interface FeedState<T> {
 export interface FeedSpec<T> {
   key: string;
   everyMs: number;
+  /** The shortest wait between two reads, for a feed whose figures move with every price; `MIN_EVERY_MS` when absent. */
+  minEveryMs?: number;
   /** `alive` turns false once nothing follows the feed or the page has closed, so a read of several requests stops asking; it may throw `ReadInterrupted` to keep nothing it read. */
   read(previous: T | null, alive: () => boolean): Promise<T>;
 }
@@ -160,7 +163,7 @@ export class HouseStats {
   private schedule(entry: Entry): void {
     if (!this.active || entry.refs === 0 || entry.running) return;
     this.stop(entry);
-    const every = Math.max(entry.spec.everyMs, MIN_EVERY_MS);
+    const every = Math.max(entry.spec.everyMs, entry.spec.minEveryMs ?? MIN_EVERY_MS);
     const now = this.nowMs();
     // A refusal or failure fixes the next read at its own time, which the pace never shortens or extends.
     const wait = entry.notBefore > now ? entry.notBefore - now : Math.max(0, entry.doneAt + every - now);
@@ -193,7 +196,7 @@ export class HouseStats {
         backoffMs = WAITING_RETRY_MS;
         this.set(entry, { status: "waiting", data: had, stale: had !== null, error: null });
       } else {
-        backoffMs = Math.min(MAX_BACKOFF_MS, Math.max(entry.spec.everyMs, MIN_EVERY_MS) * 2 ** Math.min(entry.failures, 6));
+        backoffMs = Math.min(MAX_BACKOFF_MS, Math.max(entry.spec.everyMs, entry.spec.minEveryMs ?? MIN_EVERY_MS) * 2 ** Math.min(entry.failures, 6));
         const message = error instanceof Error ? error.message : "The server did not respond.";
         this.set(entry, { status: had === null ? "failed" : "ready", data: had, stale: had !== null, error: message });
       }

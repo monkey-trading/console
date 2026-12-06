@@ -14,7 +14,6 @@ import { fixedFromInt, fixedFromWire } from "../fixed";
 import { disconnectWallet, placeOrder, withdraw } from "./actions";
 import { ActionClient, BTC, connected, keyed, type Posted } from "./live-kit";
 import { installKey } from "./session";
-import { MAY_HAVE_RUN } from "./signing";
 import { ConsoleStore } from "./store";
 
 const FILL: Fill = { account: ACCOUNT, order_id: 7, market: 1, side: "buy", qty: "0.5", price: "100000", index: "100000", spread_bps: 0, realised_pnl: "0", profit_fee: "0", position: "0.5", liquidation: false };
@@ -125,7 +124,7 @@ describe("what the user is told of a request that stopped or went unanswered", (
       throw new UntrustedError("The node's answer did not verify.");
     };
     expect(await send(store)).toBe(false);
-    expect(store.getSnapshot().notices.ticket?.text).toBe(`The node's answer did not verify.${MAY_HAVE_RUN}`);
+    expect(store.getSnapshot().notices.ticket?.text).toBe("The node's answer did not verify, and the request may still have been executed, so check your positions, orders, withdrawals and history before you try again.");
   });
 });
 

@@ -3,6 +3,7 @@
 import { recoverTypedDataAddress, type Hex } from "viem";
 
 import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type NotesRoutes } from "../engine/client";
+import type { BinariesView } from "../engine/binary-types";
 import type { NotesRequest, NotesView } from "../engine/notes-types";
 import vectors from "../engine/eip712-vectors.json";
 import type { EntitlementProof } from "../engine/emissions";
@@ -60,6 +61,9 @@ export class ActionClient implements EngineClient {
   watch(listener: (event: ClientEvent) => void) { this.listener = listener; listener({ type: "feed", status: "live" }); return () => {}; }
   async markets() { this.marketReads++; return [BTC]; }
   async house() { return { cash: "0", nav: "0", gross_exposure: "0" }; }
+  /** The binaries read a test canned; null answers the node's 404 of a server that predates them. */
+  binariesView: BinariesView | null = null;
+  async binaries() { if (this.binariesView === null) throw new EngineError(404, "not found"); return this.binariesView; }
   async houseState() { return { seq: null, params: null, checkpoint: null, listingNotices: {}, governance: null }; }
   async protocolVersion() { return null; }
   async withdrawalTotals() { return { count: 0, remaining: 0n, largest: null, head: null, seq: null, complete: true, stable: true }; }

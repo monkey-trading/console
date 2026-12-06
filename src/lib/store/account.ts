@@ -48,6 +48,8 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
   try {
     // A read asked for with history follows an event, an action or a return of the feed: it reads everything. Otherwise what is held is the last read's, and nothing in it changes without an event.
     if (!withHistory && quiet?.resting(key) === true) return;
+    // Numbered as it starts: a fill answered before then is in it, which is what releases the bets page's hold on the fill.
+    const serial = (store.bets.started += 1);
     const [eligibility, queue, entitlement] = await Promise.all([
       client.eligibility(wallet.address), client.withdrawalQueue(wallet.address), client.emissions(wallet.address),
     ]);
@@ -61,9 +63,12 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     const account = settled === null ? mainAccount : view === null ? null : decodeAccount(view);
     const readFor = settled ?? wallet.address;
     target = readFor;
+    for (const held of account?.binaries ?? []) store.bets.held.add(held.market);
     if (account === null) quiet?.rest(uncreditedKey(readFor), NOT_CREDITED_MS, mark);
     // The wallet or the selection may have changed while the reads ran: an answer for another account is dropped.
     if (store.getSnapshot().wallet?.address !== wallet.address || actingAddress(store.getSnapshot()) !== acting) return;
+    // So is one that started before the read on screen: reads outside the refresh queue (a connection, a sub-account's opening) can land out of order.
+    if ((store.getSnapshot().account?.readSerial ?? 0) > serial) return;
     if (decided.deferred) {
       store.subKeys.deferred = true;
       return;
@@ -73,7 +78,8 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     commitSettled(store, wallet.address, decided);
     // A selection restored from the browser changes the account as a choice does: what was read for the other is dropped first.
     if (settled !== store.getSnapshot().subAccounts.acting) applyActing(store, settled, carried);
-    store.patch({ subAccounts: { acting: settled, owned, read: decided.restorable || store.getSnapshot().subAccounts.read }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
+    store.patch({ subAccounts: { acting: settled, owned, read: decided.restorable || store.getSnapshot().subAccounts.read }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account: account === null ? null : { ...account, readSerial: serial }, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
+    if (account !== null) store.bets.release(readFor, serial);
     decideSetup(store, keyAtRead);
     if (withHistory || (store.getSnapshot().history.length === 0 && quiet?.resting(emptyHistory) !== true)) {
       const read = await client.history(readFor, { limit: 100 }).catch((error: unknown) => {

@@ -6,6 +6,7 @@ import type { AccountView, CloseFee, EligibilityClass, HouseView, MarketId, Mark
 import { fixedFromWire, parseFixed, type Fixed } from "./fixed";
 import { decodeHouseScan, type HouseScan } from "./house-scan";
 import { knockOutOf } from "./knock-out";
+import { decodeHoldings, type BetHolding } from "./bets";
 import { decodeLevels, decodeTrailingStop, noLevels, type Levels } from "./levels";
 import { decodeHolding, type HoldingModel } from "./notes-view";
 import { decodePortfolio, type PortfolioModel } from "./portfolio";
@@ -113,6 +114,10 @@ export interface AccountModel {
   portfolio?: PortfolioModel;
   /** From V95, the account's senior notes; absent while it holds none. */
   notes?: HoldingModel;
+  /** From V107, the bets the account holds; absent while it holds none. */
+  binaries?: BetHolding[];
+  /** Which of the store's account reads this came from (`BetReads.started` when it began); absent outside a store's read. */
+  readSerial?: number;
 }
 
 /** The margin standing of the account read: the initial requirement (at the tier's margin floor), the maintenance requirement a close-out reads, the withdrawable cash and each market's maximum leverage. */
@@ -165,6 +170,7 @@ export function decodeAccount(view: AccountView): AccountModel {
     ...optional("toxicity", decodeToxicity(view)),
     ...optional("portfolio", decodePortfolio(view.portfolio_margin)),
     ...optional("notes", decodeHolding(view.notes)),
+    ...optional("binaries", decodeHoldings(view.binaries)),
   };
 }
 

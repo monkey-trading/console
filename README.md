@@ -12,6 +12,7 @@ solvency. The console has the following pages:
 | Page | What it shows |
 | --- | --- |
 | Trade | The watchlist, a candlestick chart, the deal ticket, and your positions, working orders, history and profit and loss ledger |
+| Bets | Yes or no questions on where BTC-USD and ETH-USD settle at each daily and weekly expiry, your bets with their sale-back value, and what settled bets paid |
 | Funding | Deposits, withdrawals and the withdrawal queue |
 | MONKEY | The MONKEY you have earned and claimed, and the latest activity |
 | Staking | Staking, delegation to operator candidates, USDC distributions, the operators and their rotation, and governance votes |
@@ -76,7 +77,7 @@ only.
 ### Signing
 
 You connect a browser wallet, or a wallet app through WalletConnect. Deposits, withdrawals, MONKEY
-claims, and subscribing to and redeeming senior notes are always signed by the wallet. Orders, cancellations, Cancel all and Close all are
+claims, and subscribing to and redeeming senior notes are always signed by the wallet. Orders, bets, cancellations, Cancel all and Close all are
 signed by a session key: a key held in this browser that places orders without a wallet prompt.
 The wallet authorises the session key with one signature. An account that has already declared its
 eligibility gives that signature right after it connects, and a new account gives it in the setup
@@ -291,6 +292,9 @@ position is executed when it is triggered, and Close hedge closes the hedge whol
 `TRADING_SCENARIO=notes` runs the senior notes scenario instead, on a server whose genesis opens the notes: a
 funded wallet is refused a subscription under 10 USDC and one above its cash, subscribes and holds the notes at
 par, and queues a redemption that the redemption queue lists with its due time.
+`TRADING_SCENARIO=bets` runs the bets scenario instead: once the operator sets the volatility levels, the server lists
+BTC-USD's and ETH-USD's daily and weekly questions, a funded wallet buys Yes at the price shown, is refused a bet at a
+moved price, a No against its Yes and a bet past its cash, and sells the bet back in full.
 
 Neither script loads the browser build. To check how the page loads the verifier, and its Content
 Security Policy, run `npm run dev:live`, or a production build with the same variables, against a

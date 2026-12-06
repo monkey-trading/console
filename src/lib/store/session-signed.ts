@@ -15,7 +15,7 @@ import { actingAddress, accountNameOf } from "../sub-accounts";
 import { actingKey, authorizeBrowser } from "./session";
 import { notifyFor, subKeyEnded } from "./acting";
 import { openSetup } from "./setup";
-import { DISCONNECTED, errorText, MAY_HAVE_RUN, mayHaveRun, notBusy, REQUEST_TTL_MS, signed, type OnNonceTaken, type Outcome, usableWallet, wentOut } from "./signing";
+import { DISCONNECTED, errorText, mayHaveRun, mayHaveRunText, notBusy, REQUEST_TTL_MS, signed, type OnNonceTaken, type Outcome, usableWallet, wentOut } from "./signing";
 import type { NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
 import { KEY_REFUSED, sessionEnded } from "./wallet-session";
@@ -105,10 +105,10 @@ export async function sessionSigned(
       return { ok: false };
     }
     if (store.noteAccess(error)) return { ok: false };
-    notifyFor(store, account, surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
+    notifyFor(store, account, surface, left && mayHaveRun(error) ? mayHaveRunText(error) : errorText(error));
     // A sent request the node refused, left unanswered, or answered unverifiably may still have run: the account is read again, but not waited for, since every tick can ask that read to run again and the controls would stay busy for as long as ticks keep coming.
     if (left) void store.refresh(true);
-    return { ok: false };
+    return left && mayHaveRun(error) ? { ok: false, mayHaveRun: { account } } : { ok: false };
   } finally {
     notBusy(store, wallet);
   }

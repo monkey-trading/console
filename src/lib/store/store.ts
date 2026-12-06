@@ -8,6 +8,7 @@ import type { MarketId, StreamMessage } from "../engine/types";
 import type { Wallet } from "../engine/wallet";
 import { MonkeySession } from "../monkey/wallet-queue";
 import { decodeAccount, decodeHouse, decodeMarket } from "../models";
+import { BetReads } from "./bet-reads";
 import { loadAccount } from "./account";
 import { tickBars } from "./bars-tick";
 import { BarsSeed } from "./bars-seed";
@@ -75,6 +76,7 @@ export class ConsoleStore {
   queueRead: Promise<void> | null = null;
   readonly subExits = new SubAccountExits(this); // each sub-account's proof, claim and balance in the vault's exit
   readonly exit = new ExitWatch(this); // keeps the account's exit proof at the vault's latest root
+  readonly bets = new BetReads(); // the bets held this session and the account reads started, for a settlement and a fill not yet read
   constructor(deps: StoreDeps) {
     this.deps = deps;
     this.viewer = deps.initial.viewer; this.pricingRead = deps.initial.housePanel === undefined ? 0 : 1; // a mock session's first state carries its parameters
@@ -89,12 +91,7 @@ export class ConsoleStore {
         : {}),
     };
   }
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => void this.listeners.delete(listener); };
 
   getSnapshot = (): ConsoleState => this.snapshot;
 
@@ -245,13 +242,16 @@ export class ConsoleStore {
     if (message.events.some((event) => event.type === "admin_applied")) stalePricing(this); // parameters, listings or notices may have changed
     this.ledger.ingest(message);
     const lines = feedFrom([message], this.snapshot.markets, viewer, () => this.id());
+    // A held bet's settlement pays it by a history row that no event of the command names, so the account is read with its history.
+    const settles = this.bets.settles(message.events);
     // Price updates change nothing on screen by themselves; only the node's tick moves the clock and the log.
-    if (message.cmd.type === "prices" && lines.length === 0) return;
+    if (message.cmd.type === "prices" && lines.length === 0 && !settles) return;
     this.patch({ now: message.ts, feed: [...lines, ...this.snapshot.feed].slice(0, FEED_LIMIT) });
     // An event for the connected account, from any command, may have changed its history too.
     const owned = ownedAddresses(this.snapshot);
     const own = message.events.some((e) => owned.includes(eventAccount(e) ?? ""));
-    if (own) ownEvents(this, message.events);
+    if (own) ownEvents(this, message.events, settles);
+    else if (settles) void this.refresh(true);
     else if (message.cmd.type === "tick") {
       const accountChanged = message.events.some((e) => "account" in e && e.account !== null);
       if (this.pacing) this.pacing.readOnTick(accountChanged);

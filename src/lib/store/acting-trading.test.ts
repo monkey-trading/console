@@ -134,6 +134,8 @@ describe("a change of account", () => {
   it("clears what is about the account in use and keeps the wallet's own notices", async () => {
     const { store } = await rig();
     store.notify("ticket", "refused");
+    store.notify("bet", "A bet refused.");
+    store.notify("betHoldings", "A sale back refused.");
     store.notify("account", "In Sub-account 2: Order 7 could not be filled, so it has been cancelled.");
     store.notify("deposit", "A deposit failed.");
     store.notify("exit", "An exit step failed.");

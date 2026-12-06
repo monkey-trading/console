@@ -19,7 +19,7 @@ import { type NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
 
 /** The surfaces of the account in use, which a change of account clears. */
-const ACCOUNT_SURFACES: readonly NoticeSurface[] = ["ticket", "orders", "positions", "levels", "accountRead", "notesSubscribe", "notesRedeem", "basket"];
+const ACCOUNT_SURFACES: readonly NoticeSurface[] = ["ticket", "orders", "positions", "levels", "accountRead", "notesSubscribe", "notesRedeem", "basket", "bet", "betHoldings"];
 
 const choiceName = (store: ConsoleStore, owner: string): string => `monkeytrading.account.${store.deps.client.deployment.chainId}.${store.deps.client.deployment.vault.toLowerCase()}.${owner.toLowerCase()}`;
 
@@ -161,14 +161,18 @@ export function forgetAccounts(store: ConsoleStore, wallet: Wallet): void {
   store.subKeys.clear();
 }
 
-/** Events of one of the wallet's accounts: a revoked key is dropped, a deposit to the main account is counted, and the account in use is read at once, not at the next rest's end, with its history when the events are its own. */
-export function ownEvents(store: ConsoleStore, events: StreamMessage["events"]): void {
+/**
+ * Events of one of the wallet's accounts: a revoked key is dropped, a deposit to the main account is counted, and the account in use is read
+ * at once, not at the next rest's end, with its history when the events are its own or `withHistory` says its history changed without them,
+ * as a held bet's settlement does.
+ */
+export function ownEvents(store: ConsoleStore, events: StreamMessage["events"], withHistory = false): void {
   noteSessionRevoked(store, events);
   noteSubKeysRevoked(store, events);
   const mine = store.getSnapshot().wallet?.address.toLowerCase();
   if (mine !== undefined) creditDeposits(store, events, mine);
   store.quiet.accountEvent();
   const acting = actingAddress(store.getSnapshot())?.toLowerCase();
-  void store.refresh(events.some((e) => eventAccount(e) === acting));
+  void store.refresh(withHistory || events.some((e) => eventAccount(e) === acting));
   store.houseStats.refresh(accountsKey(store.getSnapshot())); // the Accounts page's figures follow the stream
 }

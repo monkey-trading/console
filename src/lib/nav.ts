@@ -2,6 +2,7 @@
 
 export const PAGES = [
   { href: "/", label: "Trade" },
+  { href: "/bets", label: "Bets" },
   { href: "/house", label: "House" },
   { href: "/monkey", label: "MONKEY" },
   { href: "/staking", label: "Staking" },

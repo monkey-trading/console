@@ -1,8 +1,8 @@
 /**
  * The demo account's backstory, played through the node's own rules so every screen has data to read:
  * a first small account closed out, a fresh deposit, longs and shorts across markets (winners and
- * losers), overnight financing, a withdrawal waiting in the queue, resting orders, and an account
- * close to its close-out threshold. Deterministic: the same clock and seeds give the same history.
+ * losers), two bets settled and one held, overnight financing, a withdrawal waiting in the queue,
+ * resting orders, and an account close to its close-out threshold. Deterministic: the same clock and seeds give the same history.
  */
 
 import type { EngineEvent, Side } from "../engine/types";
@@ -16,6 +16,7 @@ import { chainDeposit, withdraw, withdrawable } from "./funds";
 import { liveQuote } from "./execute";
 import { setPositionLevels } from "./level-request";
 import { attestEligibility, placeOrder } from "./orders";
+import { strikeQuote } from "./binary-quotes";
 import { registerSessionKey } from "./session-keys";
 import { openSubAccount, subAccountAddress, transferFunds } from "./sub-accounts";
 import type { MockState } from "./state";
@@ -93,6 +94,20 @@ class Script {
     setPositionLevels(this.state, { account: DEMO_ADDRESS, market, take_profit: at(percent), stop_loss: at(-percent), auth: this.auth() });
   }
 
+  /** `contracts` of `side` on `underlying`'s soonest question nearest below its index, at the price the read shows. */
+  bet(underlying: number, side: "yes" | "no", contracts: number): void {
+    const mid = this.state.markets.get(underlying)?.mid ?? 0n;
+    const listed = [...this.state.binaries.strikes.values()].filter((s) => s.underlying === underlying && s.strike < mid);
+    const soonest = Math.min(...listed.map((s) => s.expiryMs));
+    const strike = listed.filter((s) => s.expiryMs === soonest).sort((a, b) => (a.strike > b.strike ? -1 : 1))[0];
+    const quote = strike === undefined ? null : strikeQuote(this.state, strike);
+    if (strike === undefined || quote === null) throw new Error("demo: no question to bet on");
+    placeOrder(this.state, {
+      account: DEMO_ADDRESS, client_id: this.state.seq, market: strike.market, side: side === "yes" ? "buy" : "sell", qty: String(contracts),
+      kind: { kind: "market", quoted: fixedToWire(side === "yes" ? quote.ask : quote.bid) }, auth: this.auth(),
+    });
+  }
+
   /** Moves a market's index by `bps` at the next step, then lets one step pass. */
   shock(market: number, bps: number): void {
     const runtime = this.state.markets.get(market);
@@ -158,6 +173,9 @@ export function seedDemoAccount(state: MockState, endMs: number): void {
   s.deposit(100_000);
   s.trade(BTC, "buy", 55_000);
   s.levels(BTC, 6);
+  // Two bets on Tuesday's 08:00 questions, which settle before the clock starts.
+  s.bet(BTC, "yes", 400);
+  s.bet(ETH, "no", 300);
   s.at(t0 + 25 * HOUR);
   s.trade(ETH, "sell", 30_000);
   s.at(t0 + 26 * HOUR);
@@ -183,6 +201,8 @@ export function seedDemoAccount(state: MockState, endMs: number): void {
   s.rest(BTC, "buy", "limit", 20_000, -5);
   s.rest(ETH, "sell", "stop", 15_000, -7);
   s.rest(XAU, "sell", "limit", 10_000, 4);
+  // A bet on Thursday's question, held when the clock starts.
+  s.bet(BTC, "yes", 250);
   s.at(t0 + 69 * HOUR);
   // The first sub-account, funded from a deposit made for it while the main account has room.
   s.subAccount(5_000);

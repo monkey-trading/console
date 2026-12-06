@@ -104,7 +104,7 @@ describe("signed actions with a fixed-key wallet", () => {
     const reads = client.marketReads;
     await cancelOrder(store, 42);
     expect(client.marketReads).toBeGreaterThan(reads);
-    expect(store.getSnapshot().notices.orders?.text).toBe("The server did not respond. The request may still have been executed, so check your positions, orders, withdrawals and history before you try again.");
+    expect(store.getSnapshot().notices.orders?.text).toBe("The server did not respond, and the request may still have been executed, so check your positions, orders, withdrawals and history before you try again.");
   });
 
   it("reads the account and says a sent request may have run when its answer does not verify, but not for a failure before sending", async () => {
@@ -113,7 +113,7 @@ describe("signed actions with a fixed-key wallet", () => {
     const reads = client.marketReads;
     await withdraw(store, fixedFromInt(10));
     expect(client.marketReads).toBeGreaterThan(reads);
-    expect(store.getSnapshot().notices.withdraw?.text).toBe("The server's response (HTTP 200) was not signed by the verified server, so it was rejected. The request may still have been executed, so check your positions, orders, withdrawals and history before you try again.");
+    expect(store.getSnapshot().notices.withdraw?.text).toBe("The server's response (HTTP 200) was not signed by the verified server, so it was rejected, and the request may still have been executed, so check your positions, orders, withdrawals and history before you try again.");
     const before = client.marketReads;
     client.nonce = async () => { throw new UntrustedError("The server has not yet been verified."); };
     await withdraw(store, fixedFromInt(10));

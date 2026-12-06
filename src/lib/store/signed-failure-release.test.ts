@@ -7,7 +7,6 @@ import { UntrustedError } from "../engine/trust";
 import { fixedFromInt, fixedFromWire } from "../fixed";
 import { placeOrder, withdraw } from "./actions";
 import { ActionClient, connected, keyed } from "./live-kit";
-import { MAY_HAVE_RUN } from "./signing";
 import type { ConsoleStore } from "./store";
 
 const send = (store: ConsoleStore) => placeOrder(store, { market: 1, side: "buy", qty: fixedFromWire("0.5"), kind: { kind: "market", quoted: fixedFromInt(100_000), slippageBps: 10 }, reduceOnly: false });
@@ -31,7 +30,7 @@ describe("a signed request that fails after it went out while a console read is 
       await settle();
       expect(finished).toBe(true);
       expect(store.getSnapshot().busy).toBe(false);
-      expect(store.getSnapshot().notices[surface]?.text).toBe(`The node's answer did not verify.${MAY_HAVE_RUN}`);
+      expect(store.getSnapshot().notices[surface]?.text).toBe("The node's answer did not verify, and the request may still have been executed, so check your positions, orders, withdrawals and history before you try again.");
     });
   }
 
