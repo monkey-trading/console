@@ -113,11 +113,13 @@ describe("the sweep of dead entries", () => {
     const storage = memoryStorage();
     const other = sessionKeyName({ ...SCOPE, account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" });
     saveSessionKey(storage, { ...SCOPE, account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" }, SessionKeySigner.generate(), NODE_TIME - 1);
-    const { store } = await tab(storage);
-    store.patch({ now: NODE_TIME });
+    const { client, store } = await tab(storage);
+    // The sweep reads the time of confirmed commands: each tick is shown and confirmed.
+    const tick = (ts: number) => client.deliver({ offset: `${ts}:0`, type: "command", seq: ts, ts, cmd: { type: "tick" }, events: [] });
+    tick(NODE_TIME);
     expect(storage.held.has(other)).toBe(true); // no connection yet
     await connectWallet(store, "injected");
-    store.patch({ now: NODE_TIME + 1 });
+    tick(NODE_TIME + 1);
     expect(storage.held.has(other)).toBe(false);
   });
 });

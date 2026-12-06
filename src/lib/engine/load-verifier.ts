@@ -11,6 +11,8 @@ export interface LoadDeps {
   loadGlue(): Promise<VerifierModule>;
   /** Whether the verifier may read a mock attestation: a dev build only. */
   allowMock: boolean;
+  /** Whether the build is for the alpha deployment, whose releases attest no ML-DSA key: no other build accepts an identity without one. */
+  alphaClassical: boolean;
   /** The SHA-256 the build pins, as lowercase hex; the build's own pin unless a test supplies another. */
   sha256?: string;
 }
@@ -29,5 +31,5 @@ export async function loadVerifier(deps: LoadDeps): Promise<Verifier> {
   if (actual !== expected) throw new Error("The verification software does not match this version of the app, so it was not run. Please reload the page.");
   const glue = await deps.loadGlue();
   await glue.default({ module_or_path: bytes });
-  return createWasmVerifier(glue, deps.allowMock);
+  return createWasmVerifier(glue, { allowMock: deps.allowMock, alphaClassical: deps.alphaClassical });
 }

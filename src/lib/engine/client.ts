@@ -61,7 +61,10 @@ export type Unsubscribe = () => void;
 /** What a client reports about its trust in the node, whether its feed is arriving, and why it dropped the stream. */
 export type ClientEvent =
   | { type: "attestation"; status: AttestationStatus }
-  /** `time` is the signed time of the frame that made the feed live, so the store can advance the node clock before it reads. */
+  /**
+   * `time` is the signed time of the frame that made the feed live, so the store can advance the node clock before it reads, or, as the
+   * feed goes stale, of the last frame a chain point confirmed, or the device's time before one, which the store's clock goes back to.
+   */
   | { type: "feed"; status: FeedStatus; time?: number }
   /** The node's answers now come from another enclave address than before. */
   | { type: "enclave" }
@@ -69,6 +72,11 @@ export type ClientEvent =
   | { type: "signer" }
   /** Why the stream was dropped, written for the user. */
   | { type: "problem"; reason: string }
+  /**
+   * Log messages the stream showed that no chain point confirmed and no later connection sent again, by offset: what they showed is withdrawn.
+   * `fromMs` is the earliest sequenced time a command among them carries, null when none is a command.
+   */
+  | { type: "unconfirmed"; offsets: readonly string[]; fromMs: number | null }
   /** A signed checkpoint the stream carried: the vault is about to be posted its root. */
   | { type: "checkpoint"; seq: number }
   /** An executable quote for the account the console asked about. */
@@ -251,6 +259,23 @@ export interface EngineClient {
   emissionSchedule(): Promise<EmissionSchedule | null>;
   /** `kind` keeps only events of that `type`, as the node's `kind` query does. */
   history(address: Address, params: { limit?: number; before?: string; kind?: string }): Promise<HistoryPage>;
-  /** Starts at the live end of the log and delivers each message once. */
+  /** Starts at the live end of the log and delivers each message once, as it is shown, before a chain point may have confirmed it. */
   subscribe(onMessage: (message: StreamMessage) => void): Unsubscribe;
+  /**
+   * Delivers each command once a chain point has confirmed it, for what acts on a message or keeps what it says. Absent from a client
+   * whose every message is final as it is shown, the mock's, which `subscribeConfirmed` serves from `subscribe`.
+   */
+  subscribeConfirmed?(onMessage: (message: StreamMessage) => void): Unsubscribe;
+  /** The sequenced time of the newest command a chain point has confirmed, 0 before one; absent where `subscribeConfirmed` is. */
+  confirmedMs?(): number;
+  /** The log messages shown that no chain point has confirmed yet, and the earliest time a command among them was shown at. */
+  unconfirmed?(): { offsets: string[]; fromMs: number | null };
+}
+
+/**
+ * Follows `client`'s confirmed commands: what may act on a message, or keep what it says where no later read can take it back, takes
+ * them here, never from `subscribe`.
+ */
+export function subscribeConfirmed(client: Pick<EngineClient, "subscribe" | "subscribeConfirmed">, onMessage: (message: StreamMessage) => void): Unsubscribe {
+  return client.subscribeConfirmed?.(onMessage) ?? client.subscribe(onMessage);
 }

@@ -152,6 +152,10 @@ for market in cfg["genesis"]["markets"]:
     # EUR-USD trades every day here, so the scenario runs on a weekend too.
     if market["id"] == 10:
         market["schedule"] = {"kind": "always_open"}
+if scenario == "trading":
+    # The dev genesis's BTC-USD and ETH-USD offset group closes both legs out together from V81; this scenario closes out a lone ETH-USD
+    # short and keeps the BTC-USD long open, so it runs without the group, which the portfolio scenario covers.
+    del cfg["genesis"]["params"]["portfolio_grid"]
 if scenario == "tiers":
     # The production genesis's shares, margin floors (5%, 2%, none) and the shape of its limits, with thresholds a fresh
     # wallet reaches in minutes: $50,000 of counted volume in a day takes tier 1, $5,000,000 tier 2. The orders a tier
@@ -172,8 +176,12 @@ if scenario == "portfolio":
     # The dev tiers with production's 5% margin floor at tier 0, under which closing one leg of a hedge can raise the initial margin past the equity.
     cfg["genesis"]["params"]["volume_tiers"][0]["margin_floor_bps"] = 500
 if scenario == "notes":
-    # The engine's labelled fixture (config/anvil.toml's [genesis.notes]) with a boost for tiers 1 and 2; the dev genesis names no staking, so the house's capital counts in full toward the capacity.
+    # The engine's labelled fixture (config/anvil.toml's [genesis.notes]) with a boost for tiers 1 and 2.
     cfg["genesis"]["notes"] = {"coupon_bps": 500, "tier_boosts_bps": [0, 500, 1000], "coverage_bps": 30000, "redemption_notice_ms": 2419200000, "cut_notice_ms": 3024000000}
+    # From V100 the notes have no capacity while staking is not initialised: a liquidity floor of 1 USD, the least the engine takes, so
+    # the house's capital above it counts in full toward the capacity, and a first epoch in 2100, as the engine's exit scenario names, so
+    # no epoch closes during the run.
+    cfg["genesis"]["staking"] = {"liquidity_floor": "1", "epoch_ms": 300000, "start_ms": 4102444800000, "cooldown_ms": 300000}
 if scenario in ("subaccounts", "accounts"):
     # Mock custody reads no factory from a chain, so the config names one (a dev build only; a production build refuses the section).
     cfg["custody"]["sub_accounts"] = {"factory": "0x00000000000000000000000000000000000000f1", "init_code_hash": "0x" + "5a" * 32,

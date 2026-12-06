@@ -15,7 +15,7 @@ import { BarsSeed } from "./bars-seed";
 import { ExitWatch } from "./exit";
 import { SubAccountExits } from "./exit-accounts";
 import { accountNotice } from "./account-notice";
-import { eventAccount, FEED_LIMIT, feedFrom } from "./feed";
+import { eventAccount, FeedHold, feedFrom } from "./feed";
 import { LedgerReads } from "./ledger";
 import { initialState, KEPT_ON_WALLET_CHANGE, seedAllBars, type ConsoleState, type Notice, type NoticeSurface } from "./state";
 import { readHousePanelSoon, stalePricing } from "./house";
@@ -28,6 +28,7 @@ import { accountNameOf, actingAddress, ownedAddresses } from "../sub-accounts";
 import { ownEvents } from "./acting";
 import { SubKeys } from "./sub-keys";
 import { followSessionKey } from "./wallet-session";
+import { dropProvisional, withdrawUnconfirmed } from "./unconfirmed";
 
 export class ConsoleStore {
   readonly deps: StoreDeps;
@@ -56,7 +57,7 @@ export class ConsoleStore {
   private rerun: { accountChanged: boolean } | null = null;
   private unsubscribe: (() => void) | null = null; private unwatch: (() => void) | null = null;
   /** Paces the reads and shows the stream's marks for a node across the network; null for the mock, which runs in this page and is read on every tick. */
-  private readonly pacing: PacedReads | null;
+  readonly pacing: PacedReads | null;
   /** Seeds the chart's bars from the marks endpoint once per market and timeframe. */
   readonly barsSeed = new BarsSeed(this);
   /** The P&L tab's reads, and the House page's dashboard feeds: each runs only while its page is open. */
@@ -66,8 +67,8 @@ export class ConsoleStore {
   /** When each market's bar bucket was last ticked from the node's mark; a merge tells a stale candle from a fresh one. Not part of the snapshot. */
   readonly barTicks: Record<number, Partial<Record<TimeframeId, Map<number, number>>>> = {};
   /** Whether the session moved to another node's store: what this one's work then comes to says nothing of the wallet's connection. */ movedAway = false;
-  /** Stand-down flags for pending history work, bumped on each start; not part of the snapshot. */
-  stopped = false; scanEpoch = 0;
+  /** The activity lines below the list's end, which a withdrawal shows again. */ readonly feedHold = new FeedHold(() => this.deps.client.unconfirmed?.().offsets ?? []);
+  /** Stand-down flags for pending history work, bumped on each start; not part of the snapshot. */ stopped = false; scanEpoch = 0;
   /** Whether trust in the node was lost (a failed check or a wrong clock) and not yet regained. */
   private trustLost = false;
   /** Whether the House page is on screen, when its reads run on every refresh; the house state is also read when a stream change makes the pricing it holds stale (`pricingAsked` above `pricingRead`). */
@@ -102,9 +103,9 @@ export class ConsoleStore {
 
   id = (): number => this.nextId++;
 
-  /** Puts `text` on `surface`, in place of what it held, with the level `field` it concerns, if any. It stays until the next action on that control or a change that makes it stale clears it. */
-  notify(surface: NoticeSurface, text: string, tone: Notice["tone"] = "error", field?: Notice["field"]): void {
-    this.patch({ notices: { ...this.snapshot.notices, [surface]: { id: this.id(), tone, text, ...(field === undefined ? {} : { field }) } } });
+  /** Puts `text` on `surface`, in place of what it held, with the level `field` it concerns and the log message at `offset` it is about, if any. It stays until the next action on that control or a change that makes it stale clears it. */
+  notify(surface: NoticeSurface, text: string, tone: Notice["tone"] = "error", field?: Notice["field"], offset?: string): void {
+    this.patch({ notices: { ...this.snapshot.notices, [surface]: { id: this.id(), tone, text, ...(field === undefined ? {} : { field }), ...(offset === undefined ? {} : { offset }) } } });
   }
 
   /** Clears what `surfaces` hold; nothing changes, and nothing is notified, when they hold nothing. */
@@ -131,7 +132,7 @@ export class ConsoleStore {
     const mine = wallet?.address.toLowerCase();
     // A deposit on its way belongs to the account it was sent to: another wallet drops it, a reconnect of the same one keeps it.
     const sameAccount = this.snapshot.wallet?.address.toLowerCase() === mine;
-    this.patch({ wallet, accountRead: false, accountHistory: "waiting", ...(sameAccount ? {} : { pendingDeposits: [] }), notices: Object.fromEntries(Object.entries(this.snapshot.notices).filter(([surface]) => KEPT_ON_WALLET_CHANGE.includes(surface as NoticeSurface))), feed: this.snapshot.feed.filter((line) => line.account === undefined || line.account === mine) });
+    this.patch({ wallet, accountRead: false, accountHistory: "waiting", ...(sameAccount ? {} : { pendingDeposits: [] }), notices: Object.fromEntries(Object.entries(this.snapshot.notices).filter(([surface]) => KEPT_ON_WALLET_CHANGE.includes(surface as NoticeSurface))), feed: this.feedHold.keep(this.snapshot.feed, (line) => line.account === undefined || line.account === mine) });
   }
 
   setPaused(paused: boolean): void {
@@ -182,20 +183,19 @@ export class ConsoleStore {
   /** Applies a change the client reports: the node's attestation, its feed, or a dropped stream. */
   private onClientEvent(event: ClientEvent): void {
     if (event.type === "feed") {
-      // A feed back from a failure resumes at the live end, so what it missed is read again. The
-      // first frame of the first connection does the same: the reads made while it was connecting
-      // may predate an event the stream, which starts at the live end, will never carry.
       const was = this.snapshot.stream;
-      const read = event.status === "live" && (was === "stale" || was === "connecting");
+      const read = event.status === "live" && (was === "stale" || was === "connecting"); // after an outage, or reads made while connecting, the stream may not carry what changed
       if (event.status === "live") this.clearNotice("feed");
-      // The frame's signed time moves the node clock first, so a read it prompts plots marks at node time, not the pre-outage time.
-      this.patch({ stream: event.status, ...(event.time !== undefined && event.time > this.snapshot.now ? { now: event.time } : {}) });
+      else if (event.status === "stale") dropProvisional(this, event.time);
+      // A live frame's signed time moves the node clock first, so a read it prompts plots marks at node time; a stale feed's only takes it back.
+      this.patch({ stream: event.status, ...(event.status !== "stale" && event.time !== undefined && event.time > this.snapshot.now ? { now: event.time } : {}) });
       if (read) {
         this.ledger.invalidate(); // the stream resumes at the live end: events from the gap are read again
         this.quiet.reset(); stalePricing(this); // a node that was away may have restarted with the route, credited the account, or changed its parameters
         void this.refresh(true);
       }
     } else if (event.type === "problem") this.notify("feed", event.reason);
+    else if (event.type === "unconfirmed") withdrawUnconfirmed(this, event.offsets, event.fromMs);
     // Data read under the old enclave is read again once the new one is trusted; a check that ends
     // at the same address changes nothing, so a read that keeps failing is not repeated by it.
     else if (event.type === "enclave") {
@@ -237,7 +237,7 @@ export class ConsoleStore {
     // The activity and the ledger follow the account the terminal acts for; notices come from every account the wallet owns, naming it once it owns more than one.
     const viewer = actingAddress(state) ?? this.viewer;
     const said = accountNotice(message, state.wallet === null ? this.viewer : ownedAddresses(state), state.houseParams, (id) => state.markets.find((m) => m.id === id)?.symbol ?? `market ${id}`, (id) => state.account?.orders.find((o) => o.order_id === id)?.link, (account) => (state.subAccounts.owned.length === 0 ? null : accountNameOf(state, account)), actingAddress(state) ?? undefined);
-    if (said !== null) this.notify("account", said.text, said.tone);
+    if (said !== null) this.notify("account", said.text, said.tone, undefined, message.offset);
     this.pacing?.observe(message);
     if (message.events.some((event) => event.type === "admin_applied")) stalePricing(this); // parameters, listings or notices may have changed
     this.ledger.ingest(message);
@@ -246,7 +246,7 @@ export class ConsoleStore {
     const settles = this.bets.settles(message.events);
     // Price updates change nothing on screen by themselves; only the node's tick moves the clock and the log.
     if (message.cmd.type === "prices" && lines.length === 0 && !settles) return;
-    this.patch({ now: message.ts, feed: [...lines, ...this.snapshot.feed].slice(0, FEED_LIMIT) });
+    this.patch({ now: Math.max(this.snapshot.now, message.ts), feed: this.feedHold.add(lines, this.snapshot.feed) }); // a resumed connection's catch-up does not move the clock back
     // An event for the connected account, from any command, may have changed its history too.
     const owned = ownedAddresses(this.snapshot);
     const own = message.events.some((e) => owned.includes(eventAccount(e) ?? ""));

@@ -1,7 +1,8 @@
 /**
  * Moving the session to another node: a fresh store over a fresh client, around the same wallet,
  * session key and setup state, since the connection has not ended. Nothing read from the old node
- * exists in the new store but the chart's bars, which the new node's marks then extend, and work
+ * exists in the new store but the chart's bars, less what the old stream showed that no chain point
+ * confirmed, which the new node's marks then extend, and work
  * the old store has in flight lands in a store no screen reads and finds its wallet gone, so it
  * sends nothing. The follower moves only once no request is in flight, so what a request's control
  * says of its outcome, such as an order sent as the old node went down, moves with the market and
@@ -16,6 +17,7 @@ import { connectWallet } from "./actions";
 import { installKey } from "./session";
 import type { Notices, NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
+import { withdrawUnconfirmed } from "./unconfirmed";
 
 /** The surfaces whose notices are about the node moved away from, its reads, feed and chart, rather than what a request came to. */
 const LEFT_BEHIND: ReadonlySet<NoticeSurface> = new Set(["node", "feed", "accountRead", "payoutReads", "chart"]);
@@ -31,6 +33,9 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
   const key = old.sessionKey;
   const { sessionExpiresAt, setup, subAccounts } = old.getSnapshot();
   old.movedAway = true;
+  // What the old stream showed that no chain point confirmed goes before anything moves, as a withdrawal takes it: no read of the next node takes it back.
+  const unconfirmed = old.deps.client.unconfirmed?.();
+  if (unconfirmed !== undefined && unconfirmed.offsets.length > 0) withdrawUnconfirmed(old, unconfirmed.offsets, unconfirmed.fromMs);
   next.exit.keeper.carry(old.getSnapshot().exit, old.exit.keeper); // a proof the browser would not keep, or the wallet has not checked, lives only in the page
   next.barsSeed.carry(old.getSnapshot()); // the chart keeps the verified bars it showed, and the new node's marks merge into them
   old.liveWallet = null;
@@ -60,7 +65,14 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
 function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
   const account = old.getSnapshot().wallet?.address.toLowerCase();
   const acting = old.getSnapshot().subAccounts.acting;
-  let carried = carriedNotices(old.getSnapshot().notices);
+  // A notice of a message the old stream showed with no chain point confirming it stays behind, as it is shown and after: a stopped stream
+  // names nothing unconfirmed, so every message seen so is remembered.
+  const unconfirmed = new Set<string>();
+  const confirmedOn = (notices: Notices): Notices => {
+    for (const offset of old.deps.client.unconfirmed?.().offsets ?? []) unconfirmed.add(offset);
+    return Object.fromEntries(Object.entries(carriedNotices(notices)).filter(([, notice]) => notice.offset === undefined || !unconfirmed.has(notice.offset)));
+  };
+  let carried = confirmedOn(old.getSnapshot().notices);
   let sentOnNext = false;
   // Outcomes that landed on the old store while the successor had not yet restored the account they belong to: said once it has.
   let waiting: [string, Notices[NoticeSurface] & object][] = [];
@@ -93,7 +105,7 @@ function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
   });
   // Never stopped: the listener goes with the old store, which nothing holds once its last request has ended.
   old.subscribe(() => {
-    const later = carriedNotices(old.getSnapshot().notices);
+    const later = confirmedOn(old.getSnapshot().notices);
     const fresh = Object.entries(later).filter(([surface, notice]) => carried[surface as NoticeSurface]?.id !== notice.id);
     carried = later;
     if (fresh.length === 0 || sentOnNext) return;

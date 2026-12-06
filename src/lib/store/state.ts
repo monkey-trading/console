@@ -14,21 +14,15 @@ import { fixedToNumber, type Fixed } from "../fixed";
 import { decodeHouse, decodeMarket, type AccountModel, type Eligibility, type HouseModel, type MarketModel } from "../models";
 import { NO_SUB_ACCOUNTS, type SubAccountsState } from "../sub-accounts";
 import { NO_EXIT, type ExitState } from "./exit-state";
+import type { FeedLine } from "./feed";
 import type { HousePanelInit } from "./store-deps";
 import { emptyLedgerState, type LedgerState } from "./ledger";
 import type { NoticeSurface, Notices } from "./notice-state";
 
 export { KEPT_ON_WALLET_CHANGE, NOTICE_SURFACES, type Notice, type NoticeSurface, type Notices } from "./notice-state";
+export type { FeedLine } from "./feed";
 
 export type BlockReason = "united_states" | "sanctioned_jurisdiction";
-
-export interface FeedLine {
-  id: number;
-  ts: number;
-  text: string;
-  /** The account the line is about, when it is about one. */
-  account?: string;
-}
 
 export type HistoryEntry = HistoryEvent;
 

@@ -11,7 +11,7 @@ import type { PinnedRelease } from "./manifests";
 import type { VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
 import { SIGNER_AWAITING_VAULT, SIGNER_CONFLICT, SIGNER_SUPERSEDED, SIGNER_UNREAD, type OperatorClaim } from "./signer-naming";
-import { mockAttestation, settle } from "./test-kit";
+import { MOCK_PQ_KEY, mockAttestation, settle } from "./test-kit";
 import { NodeTrust } from "./trust";
 import type { Verifier } from "./verifier";
 
@@ -22,7 +22,7 @@ const CONFIG = `0x${"c0".repeat(32)}` as const;
 /** The config hash `mockAttestation` serves. */
 const MOCK_CONFIG = `0x${"01".repeat(32)}` as const;
 const DIGEST = `0x${"1d".repeat(48)}` as const;
-const RELEASE: PinnedRelease = { name: "test-release-v1", launchDigest: DIGEST, policy: "0x30000", minimumTcb: { bootLoader: 3, tee: 0, snp: 8, microcode: 115 } };
+const RELEASE: PinnedRelease = { name: "test-release-v1", launchDigest: DIGEST, policy: "0x30000", guestFeatures: "0x201", cpuModels: [{ productName: "Genoa", family: 0x19, model: 0xa0, stepping: 0x02, minimumTcb: { bootLoader: 3, tee: 0, snp: 8, microcode: 115 } }] };
 const HARDWARE = JSON.stringify({ provider: "sev_snp", config_sha256: CONFIG });
 const PROVIDERS = ["hardware", "mock"] as const;
 
@@ -33,7 +33,7 @@ const PROVIDERS = ["hardware", "mock"] as const;
 function silentTrust(provider: (typeof PROVIDERS)[number], devDigests: readonly string[] = provider === "mock" ? [DIGEST] : []) {
   const held: { address: string; claim: OperatorClaim | Error; checks: number } = { address: KA, claim: {}, checks: 0 };
   const vault: { facts: VaultFacts | Error | null } = { facts: null };
-  const verifier: Verifier = { ...dev, verifyAttestation: () => ({ ok: true, enclave: { address: held.address, release: RELEASE.name, config: "attested" } }) };
+  const verifier: Verifier = { ...dev, verifyAttestation: () => ({ ok: true, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: RELEASE.name, config: "attested" } }) };
   const trust = new NodeTrust({
     attestation: async () => { held.checks += 1; return provider === "mock" ? mockAttestation(held.address) : HARDWARE; }, collateral: async () => (provider === "mock" ? null : "{}"),
     verifier: async () => verifier, releases: [RELEASE], devDigests, acceptsMock: true, nowMs: () => 0,

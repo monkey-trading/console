@@ -12,6 +12,7 @@
 import { fixedToNumber, type Fixed } from "../fixed";
 import { foldQuotes, indexFixed, type QuoteBook } from "./mark-index";
 import { sessionRule, type SessionRule } from "./mark-session";
+import { isBarePoint } from "./live-frames";
 import { atOrPast, position, type ScanDeps } from "./log-scan";
 import type { MarketId, PriceRules, Schedule, SourceQuote } from "./types";
 import { parseFrameMessage, parseSignedFrame } from "./wire";
@@ -129,8 +130,9 @@ export class MarkFolder {
 /**
  * Reads the log from seq `fromSeq`, folding each `prices` command into the book for `rules`' markets
  * and keeping the index each yields. The read ends when the cursor reaches the head a heartbeat
- * names, when the budget is spent, or on a failure; it resolves with the marks within `coverMs` of
- * the newest mark kept, and rejects when the log gave nothing readable or a failure left no marks.
+ * names, when the budget is spent, or on a failure; it resolves with the marks a chain point confirmed
+ * within `coverMs` of the newest such mark, and rejects when the log gave nothing readable or a failure
+ * left no confirmed marks.
  * Error cases:
  * - the first entries: a frame is out of order or does not verify, or the connection fails
  * - a failure or the time budget after entries that yielded no marks
@@ -140,34 +142,65 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
   return new Promise((resolve, reject) => {
     const challenge = deps.challenge();
     const path = `/v1/stream?signed=1&challenge=${challenge}&from=${fromSeq}`;
-    const frames = deps.verifier.openFrames({ signer: deps.signer, chainId: deps.chainId, vault: deps.vault, challenge, pathAndQuery: path });
+    const frames = deps.verifier.openFrames({ signer: deps.signer, chainId: deps.chainId, vault: deps.vault, challenge, pathAndQuery: path, heartbeatMs: deps.heartbeatMs });
     const socket = deps.openSocket(deps.origin + path);
     const folder = new MarkFolder(budget.stepMs, rules, sessions);
     let expected = 0;
     let read = 0;
     let last: [number, number] | null = null;
+    /** How many of the folder's marks a chain point has confirmed: only those are kept. */
+    let confirmed = 0;
+    /** The timer on the oldest unconfirmed frame's deadline, so a scan that falls silent holding one ends too. */
+    let deadline: unknown = null;
     let done = false;
     const finish = (error: Error | null) => {
       if (done) return;
       done = true;
       deps.scheduler.clearTimeout(timer);
+      if (deadline !== null) deps.scheduler.clearTimeout(deadline);
       socket.onmessage = socket.onclose = socket.onerror = null;
       socket.close();
+      frames.free();
+      const marks = folder.marks.slice(0, confirmed);
       // A scan its caller gave up on answers with nothing, however it ended; one that read anything answers with what it kept; an empty read fails, on error or interruption.
       if (dead?.()) reject(new Error("The scan was cancelled."));
-      else if (error && (last === null || folder.marks.length === 0)) reject(error);
-      else resolve(nearestHead(folder.marks, budget.coverMs));
+      else if (error && (last === null || marks.length === 0)) reject(error);
+      else resolve(nearestHead(marks, budget.coverMs));
     };
     const timer = deps.scheduler.setTimeout(() => finish(new Error("scanning the log for the chart's history took too long.")), budget.maxMs);
+    const expire = () => {
+      deadline = null;
+      const checked = frames.check(deps.monotonicMs());
+      if (!checked.ok) finish(new Error(`A log frame did not verify: ${checked.reason}.`));
+      else if (frames.waiting()) deadline = deps.scheduler.setTimeout(expire, 100);
+    };
+    /** Runs the deadline while a frame waits for its chain point, and stops it once none does. */
+    const watch = () => {
+      if (frames.waiting()) deadline ??= deps.scheduler.setTimeout(expire, deps.heartbeatMs + 2_000 + 1);
+      else if (deadline !== null) {
+        deps.scheduler.clearTimeout(deadline);
+        deadline = null;
+      }
+    };
     socket.onmessage = (event) => {
       if (done) return;
       // The store stopped or restarted, or the signer was refused, while the read ran: close the socket and answer nothing.
       if (dead?.()) return finish(new Error("The scan was cancelled."));
       const text = typeof event.data === "string" ? event.data : null;
+      if (text !== null && isBarePoint(text)) {
+        const point = frames.confirmPoint(text, deps.monotonicMs());
+        if (!point.ok) return finish(new Error(`A log frame did not verify: ${point.reason}.`));
+        confirmed = folder.marks.length;
+        return watch();
+      }
       const frame = text === null ? null : parseSignedFrame(text);
       if (text === null || frame === null || frame.n !== expected) return finish(new Error("The node's log stream skipped or sent an unsigned frame."));
-      const checked = frames.verify(text);
+      const checked = frames.verify(text, deps.monotonicMs());
       if (!checked.ok) return finish(new Error(`A log frame did not verify: ${checked.reason}.`));
+      // A chain point confirms its frame and every frame before it, the marks this one folds included.
+      const point = !frames.waiting();
+      if (point) confirmed = folder.marks.length;
+      watch();
       expected++;
       read++;
       const message = parseFrameMessage(checked.msg);
@@ -200,6 +233,7 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
         // Every other command — a tick, an order — advances the books all the same.
         folder.advance(message.ts);
       }
+      if (point) confirmed = folder.marks.length;
       if (read >= budget.maxMessages) return finish(null);
     };
     socket.onclose = (event) => finish(new Error(`The connection to the node closed while scanning the log${closeDetail(event)}.`));

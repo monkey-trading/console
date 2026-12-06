@@ -49,6 +49,12 @@ export class PacedReads {
     return this.marks.reconcile(read, this.store.deps.client.headSeq);
   }
 
+  /** Drops the books and the marks they made, which a withdrawal of the messages they came from takes with it: marks resume after the next read. */
+  forget(): void {
+    this.shows.cancel();
+    this.marks.reset();
+  }
+
   /** Cancels both timers and drops what they held and the books, so nothing fires once the store stops. */
   stop(): void {
     this.reads.cancel();

@@ -1,7 +1,8 @@
 /**
  * Tests only: the engine's known-answer vectors (engine-wire's `vectors.json`, signed by the
- * published mock enclave key) and the real verifier loaded from the vendored `.wasm`, so the
- * console's handling of tampered, replayed and misdirected answers runs against real signatures.
+ * published mock enclave identity's ECDSA key and ML-DSA seed) and the real verifier loaded from the
+ * vendored `.wasm`, so the console's handling of tampered, replayed and misdirected answers runs
+ * against real signatures.
  */
 
 import { readFile } from "node:fs/promises";
@@ -13,13 +14,20 @@ import type { SignedFrame } from "./wire";
 
 interface VectorResponse {
   name: string; chain_id: number; vault: string; challenge: string; method: string; path_and_query: string; request_body: string;
-  status: number; time_ms: number; head_seq: number; body: string; signature: string; error: string | null;
+  status: number; time_ms: number; head_seq: number; body: string; signature: string; pq_signature: string | null; error: string | null;
 }
 interface VectorConnection {
   name: string; chain_id: number; vault: string; challenge: string; path_and_query: string; error: string | null; frames: SignedFrame[];
+  /** Each frame's arrival on the verifier's monotonic clock, and the server's heartbeat interval the deadline is measured with. */
+  arrivals: number[]; heartbeat_interval_ms: number;
+  /** The last frame a chain point confirmed, the newest log message's offset it holds, and the first and last frames left unconfirmed. */
+  confirmed: number | null; confirmed_offset: string | null; unconfirmed: [number, number] | null;
+  /** A bare chain point over the last frame, and its arrival. */
+  point?: { type: "point"; n: number; pq: string }; point_arrival?: number;
 }
 
-export const VECTORS = vectors as unknown as { signer: string; responses: VectorResponse[]; connections: VectorConnection[] };
+// The JSON's own shape; its `point` and `unconfirmed` read as these literal types.
+export const VECTORS = vectors as unknown as { signer: string; pq_public_key: string; responses: VectorResponse[]; connections: VectorConnection[] };
 
 export function vectorResponse(name: string): VectorResponse {
   const found = VECTORS.responses.find((r) => r.name === name);
@@ -39,5 +47,5 @@ export const readWasm = async () => new Uint8Array(await readFile(new URL("../..
 /** The glue, from the app's public directory as the browser imports it. */
 export const loadGlue = () => import("../../../public/engine-verify/engine_verify.js");
 
-/** The real verifier, with the dev-only mock entry point unless `allowMock` is false. */
-export const realVerifier = (allowMock = true): Promise<Verifier> => loadVerifier({ allowMock, fetchWasm: readWasm, loadGlue });
+/** The real verifier, with the dev-only mock entry point unless `allowMock` is false, taking an identity with no ML-DSA key only when `alphaClassical`. */
+export const realVerifier = (allowMock = true, alphaClassical = false): Promise<Verifier> => loadVerifier({ allowMock, alphaClassical, fetchWasm: readWasm, loadGlue });

@@ -13,7 +13,7 @@ import { LiveEngineClient } from "./live";
 import type { PinnedRelease } from "./manifests";
 import type { VaultFacts } from "./registry";
 import { manifestText, releaseName } from "./release-check";
-import { acceptAll, FakeNode, FakeScheduler, OPERATOR_CLAIM, UNCHECKED } from "./test-kit";
+import { acceptAll, FakeNode, FakeScheduler, MOCK_PQ_KEY, OPERATOR_CLAIM, UNCHECKED } from "./test-kit";
 import { loadGlue, readWasm } from "./test-vectors";
 import { CONNECT_TO_CHECK, NodeTrust, NOT_NAMED, NOT_THE_SIGNER, NotSentError } from "./trust";
 import type { Verifier } from "./verifier";
@@ -23,7 +23,7 @@ const CONFIG = `0x${"c0".repeat(32)}` as const;
 const OTHER_CONFIG = `0x${"c1".repeat(32)}` as const;
 const DIGEST = `0x${"1d".repeat(48)}` as const;
 const OLDER_DIGEST = `0x${"0d".repeat(48)}` as const;
-const RELEASE: PinnedRelease = { name: "test-release-v1", launchDigest: DIGEST, policy: "0x30000", minimumTcb: { bootLoader: 3, tee: 0, snp: 8, microcode: 115 } };
+const RELEASE: PinnedRelease = { name: "test-release-v1", launchDigest: DIGEST, policy: "0x30000", guestFeatures: "0x201", cpuModels: [{ productName: "Genoa", family: 0x19, model: 0xa0, stepping: 0x02, minimumTcb: { bootLoader: 3, tee: 0, snp: 8, microcode: 115 } }] };
 const OLDER: PinnedRelease = { ...RELEASE, name: "test-release-v0", launchDigest: OLDER_DIGEST };
 /** Inside the fixture's certificates and revocation list. */
 const NOW_MS = Date.UTC(2026, 10, 2);
@@ -38,7 +38,7 @@ function realVerifier(seen: (readonly string[])[]): Verifier {
       seen.push(input.manifests);
       try {
         const attested = glue.verifyAttestation(input.attestation, [...input.manifests], input.collateral, input.nowMs, fixture.root);
-        return { ok: true, enclave: { address: attested.enclaveAddress, release: attested.releaseName ?? null, config: attested.configName ?? null } };
+        return { ok: true, enclave: { address: attested.enclaveAddress, pqPublicKey: attested.pqPublicKey ?? null, release: attested.releaseName ?? null, config: attested.configName ?? null } };
       } catch (error) {
         return { ok: false, reason: String(error) };
       }
@@ -80,7 +80,7 @@ describe("a quote the vault names", () => {
     const { status, seen, signer } = await judge({ vault: NAMED });
     expect(status).toEqual({ kind: "verified", release: "test-release-v1", config: "attested", address: ENCLAVE });
     expect(seen).toEqual([[manifestText(RELEASE, CONFIG)]]);
-    await expect(signer()).resolves.toBe(ENCLAVE);
+    await expect(signer()).resolves.toEqual({ address: ENCLAVE, pqPublicKey: MOCK_PQ_KEY });
   });
 });
 
@@ -89,7 +89,7 @@ describe("with the vault not read", () => {
     const { status, seen, signer } = await judge();
     expect(status).toEqual({ kind: "attested", release: "test-release-v1", address: ENCLAVE, why: CONNECT_TO_CHECK });
     expect(seen).toEqual([[manifestText(RELEASE, CONFIG), manifestText(OLDER, CONFIG)]]);
-    await expect(signer()).resolves.toBe(ENCLAVE);
+    await expect(signer()).resolves.toEqual({ address: ENCLAVE, pqPublicKey: MOCK_PQ_KEY });
   });
 
   it("says why when the wallet could not read the vault, and never counts that as the vault's word", async () => {
@@ -105,7 +105,7 @@ describe("a wallet that answers the vault's read late", () => {
     const scheduler = new FakeScheduler();
     const client = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: ENCLAVE, heartbeatMs: 5_000, loadVerifier: async () => verifier, releases: [RELEASE], acceptsMock: false,
-      fetch: async (input, init) => predatesRoute(input, init) ?? new Response(String(input).endsWith("/collateral") ? fixture.collateral : fixture.attestation), openSocket: () => { throw new Error("no stream in these tests"); }, scheduler, nowMs: () => NOW_MS,
+      fetch: async (input, init) => predatesRoute(input, init) ?? new Response(String(input).endsWith("/collateral") ? fixture.collateral : fixture.attestation), openSocket: () => { throw new Error("no stream in these tests"); }, scheduler, monotonicMs: () => 0, nowMs: () => NOW_MS,
     });
     let answer: (facts: VaultFacts) => void = () => {};
     const reads = { vault: () => new Promise<VaultFacts>((resolve) => { answer = resolve; }), operator: async () => null, candidates: async () => null, delegateOf: async () => null };
@@ -128,7 +128,7 @@ describe("a late answer to a check still running", () => {
     let releaseCollateral = () => {};
     let holdCollateral = true;
     const client = new LiveEngineClient({
-      origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: ENCLAVE, heartbeatMs: 5_000, loadVerifier: async () => verifier, releases: [RELEASE], acceptsMock: false, scheduler, nowMs: () => NOW_MS,
+      origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: ENCLAVE, heartbeatMs: 5_000, loadVerifier: async () => verifier, releases: [RELEASE], acceptsMock: false, scheduler, monotonicMs: () => 0, nowMs: () => NOW_MS,
       openSocket: () => { throw new Error("no stream in these tests"); },
       fetch: async (input, init) => {
         const claim = predatesRoute(input, init);
@@ -160,7 +160,7 @@ describe("a signed request to a node the vault has not judged", () => {
   it("is not sent, whatever the screen checked before it asked for a nonce, while a read still may be", async () => {
     const posts: string[] = [];
     const client = new LiveEngineClient({
-      origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: ENCLAVE, heartbeatMs: 5_000, loadVerifier: async () => realVerifier([]), releases: [RELEASE], acceptsMock: false, scheduler: new FakeScheduler(), nowMs: () => NOW_MS,
+      origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: ENCLAVE, heartbeatMs: 5_000, loadVerifier: async () => realVerifier([]), releases: [RELEASE], acceptsMock: false, scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => NOW_MS,
       openSocket: () => { throw new Error("no stream in these tests"); },
       fetch: async (input, init) => {
         if (init?.method === "POST" || init?.method === "DELETE") posts.push(String(input));
@@ -234,7 +234,7 @@ describe("what a hostile node, candidate or RPC gets", () => {
   });
 
   it("refuses a reported TCB below the pinned minimum", async () => {
-    const release = { ...RELEASE, minimumTcb: { ...RELEASE.minimumTcb, microcode: 206 } };
+    const release = { ...RELEASE, cpuModels: RELEASE.cpuModels.map((cpu) => ({ ...cpu, minimumTcb: { ...cpu.minimumTcb, microcode: 206 } })) };
     expect((await judge({ releases: [release], vault: NAMED })).status).toMatchObject({ kind: "unverified", reason: expect.stringContaining("TCB") });
   });
 

@@ -85,3 +85,17 @@ describe("a recovery led by a heartbeat", () => {
     expect(store.getSnapshot().now).toBe(after);
   });
 });
+
+describe("a resumed connection's catch-up", () => {
+  it("moves the node clock forward with each message, never back to an older one sent again after an interruption", async () => {
+    const { client, store } = setup();
+    store.start(0);
+    await settle();
+    const live = Date.UTC(2026, 9, 29, 12, 0, 30);
+    client.listener?.({ type: "feed", status: "live", time: live });
+    client.onMessage?.(tick(live - 5_000));
+    expect(store.getSnapshot().now).toBe(live);
+    client.onMessage?.(tick(live + 1_000));
+    expect(store.getSnapshot().now).toBe(live + 1_000);
+  });
+});

@@ -63,11 +63,20 @@ checks the attestation:
   `currentRelease()`, and the attested enclave must be the vault's `checkpointSigner()`. Until both
   checks pass, the console reads the server but signs nothing for it.
 
-From then on, the console shows an answer only if the attested enclave signed it for that request,
-and shows a stream message only if it carries the enclave's signature. The checks run in the
-engine's own verifier, compiled to WebAssembly, which is checked in under `public/engine-verify/`
-and pinned by SHA-256 in `src/lib/engine/wasm-pin.json`. `npm run build` refuses a package whose
-hashes do not match.
+The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
+From then on, the console shows an answer only if the enclave signed it for that request with both
+keys. It shows a stream message once the message's ECDSA signature verifies, and holds the message
+as confirmed once a post-quantum signature on it, or on a later message in the same stream, covers
+it. Only a confirmed message changes the house's parameters, checkpoints and withdrawal
+authorisations, revokes a session key, or adds to the deposit and distribution histories. A
+connection is closed when a post-quantum signature fails, or when none arrives within the server's
+heartbeat interval and two seconds. After an interruption of up to a minute, the console resumes
+the stream after the last confirmed message, and the server must send again, unchanged, every
+message shown after it. After a longer one, the console removes what it showed from unconfirmed
+messages and reads the server again from signed answers. The
+checks run in the engine's own verifier, compiled to WebAssembly, which is checked in under
+`public/engine-verify/` and pinned by SHA-256 in `src/lib/engine/wasm-pin.json`. `npm run build`
+refuses a package whose hashes do not match.
 
 A development server simulates its enclave, and its attestation proves nothing. A `live` build
 refuses such an attestation. A `live-dev` build accepts one only from the servers that its build
@@ -234,10 +243,11 @@ values in the bundle:
 | `NEXT_PUBLIC_ENGINE_REGISTRY` | The operator registry. Without it, the build does not follow a change of operator, and the Staking page lists no operators |
 | `NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY` | The sub-account factory. Without it, the exit panel can sweep only a sub-account whose contract already stands |
 | `NEXT_PUBLIC_ENGINE_CANDIDATE_ORIGINS` | A comma-separated list of the `https://` origins of every approved operator candidate, which the build may move to |
-| `NEXT_PUBLIC_ENGINE_HEARTBEAT_MS` | The server's `[api] heartbeat_interval`, in milliseconds. The default is 5000 |
+| `NEXT_PUBLIC_ENGINE_HEARTBEAT_MS` | The server's `[api] heartbeat_interval`, in milliseconds, from 1000 to 5000. The default is 5000 |
 | `NEXT_PUBLIC_ENGINE_RPC_URL` | An RPC address to offer a wallet that does not know the chain, such as a local Anvil chain. In a `live-dev` build, the faucet also uses it. Optional |
 | `NEXT_PUBLIC_ENGINE_DEV_ORIGINS` | In a `live-dev` build, the comma-separated servers whose simulated attestation the build accepts |
 | `NEXT_PUBLIC_ENGINE_DEV_LAUNCH_DIGESTS` | In a `live-dev` build, comma-separated 48-byte values that stand in for the launch digest a simulated attestation cannot measure, so that a local stack can run the vault's release check |
+| `NEXT_PUBLIC_ENGINE_ALPHA_CLASSICAL` | `true` only in a build for the alpha deployment, whose servers attest no post-quantum key and sign with ECDSA alone. Every other build requires both signatures and refuses such a server. The default is `false` |
 | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | A WalletConnect project id of 32 lowercase hexadecimal characters. Without it, the build does not offer WalletConnect |
 
 ## Verifying it
@@ -252,10 +262,12 @@ ENGINE_DIR=../engine scripts/dev-live-client.sh
 
 `dev-live-client.sh` starts a development server on port 8080 and its metrics on port 9464, or on
 `LIVE_CLIENT_API_PORT` and `LIVE_CLIENT_METRICS_PORT` when set, and runs the live client against it
-through a proxy that tampers with answers. It checks that the client's reads equal the server's,
-and that the client refuses a changed byte, a replayed response, a dropped stream message, and a
-simulated attestation in a production build. It ends with
-`PASS: signed reads verify; tamper, replay, gap and mock-in-production are refused`.
+through a proxy that tampers with answers. It checks that the client's reads equal the server's and
+verify with both signatures, and that the stream's messages are confirmed by the server's
+post-quantum signatures. It also checks that the client refuses a changed byte, a replayed
+response, a missing or altered post-quantum signature on an answer or in the stream, a dropped
+stream message, and a simulated attestation in a production build. It ends with
+`PASS: signed reads verify with both signatures and frames are confirmed; tamper, a bad ML-DSA signature or chain point, replay, gap and mock-in-production are refused`.
 
 ```shell
 ENGINE_DIR=../engine scripts/dev-trading.sh
@@ -331,8 +343,8 @@ dashboard. The rule matches the request's country against the list and rewrites 
 writes: `engine_verify_bg.wasm`, its JavaScript glue and types, and `SHA256SUMS`. The package is
 copied in unchanged, and `src/lib/engine/wasm-pin.json` records the engine commit it was built from
 and the hashes of the `.wasm` file and its glue. To update it, build the package in the engine
-repository, copy the files over the old ones, and update `wasm-pin.json` with the new commit and
-hashes.
+repository on x86_64 Linux, the one host on which the engine's build gives the same bytes, copy the
+files over the old ones, and update `wasm-pin.json` with the new commit and hashes.
 
 ## Contributing
 

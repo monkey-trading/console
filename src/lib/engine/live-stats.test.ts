@@ -14,7 +14,7 @@ function client(verifier: Verifier = acceptAll) {
   const live = new LiveEngineClient({
     origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: vectorResponse("markets").vault, heartbeatMs: 5_000,
     loadVerifier: async () => verifier, releases: [], acceptsMock: true, fetch: node.fetch,
-    openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), nowMs: () => 1, challenge: () => "ab".repeat(32),
+    openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => 1, challenge: () => "ab".repeat(32),
   });
   const reply = (path: string, status: number, body: object) => node.signed(path, () => ({ status, body: JSON.stringify(body), signature: "0x", timeMs: 1, seq: 1 }));
   return { node, live, reply };

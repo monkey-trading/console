@@ -16,6 +16,8 @@ export interface Notice {
   text: string;
   /** The level a refusal of a take profit or stop loss concerns, under whose field the levels dialog shows it. */
   field?: LevelKind;
+  /** The log message a notice from the stream is about, whose withdrawal takes the notice with it. */
+  offset?: string;
 }
 
 export type Notices = Partial<Record<NoticeSurface, Notice>>;

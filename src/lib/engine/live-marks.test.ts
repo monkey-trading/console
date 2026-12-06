@@ -3,9 +3,57 @@
 import { describe, expect, it } from "vitest";
 
 import { BUDGET, frame, prices, rejectFrames, RULES, scanWith, scanning, sessionRulesFor, SESSIONS } from "./live-marks-kit";
-import { acceptAll, type FakeScheduler, FakeSocket } from "./test-kit";
+import { acceptAll, acceptingFrames, type FakeScheduler, FakeSocket, scriptedFrames } from "./test-kit";
 import type { PriceRules } from "./types";
 import type { Verifier } from "./verifier";
+
+describe("a scan's chain points", () => {
+  /** Any signature verifies, and `pq` marks a chain point. */
+  const scripted: Verifier = { ...acceptAll, openFrames: () => scriptedFrames() };
+  const point = (n: number, msg: object) => JSON.stringify({ ...(JSON.parse(frame(n, msg)) as object), pq: "p" });
+
+  it("keeps only the marks a chain point confirmed, a bare point included, when the read ends", async () => {
+    for (const bare of [false, true]) {
+      const sockets: FakeSocket[] = [];
+      const { found } = scanWith(sockets, RULES, SESSIONS, undefined, scripted);
+      await Promise.resolve();
+      const socket = sockets[0];
+      if (!socket) throw new Error("no socket");
+      socket.receive(frame(0, prices(40, 10_000, "100"))); // warms up
+      socket.receive(frame(1, prices(41, 11_001, "101"))); // a mark, waiting for a point
+      socket.receive(point(2, prices(42, 12_002, "102"))); // a mark, and the point that confirms both
+      socket.receive(frame(3, prices(43, 13_003, "103"))); // a mark no point confirms, unless a bare one follows
+      if (bare) socket.receive('{"type":"point","n":3,"pq":"p"}');
+      socket.drop("close");
+      const kept = [{ market: 1, ts: 11_001, mid: 101 }, { market: 1, ts: 12_002, mid: 102 }, ...(bare ? [{ market: 1, ts: 13_003, mid: 103 }] : [])];
+      await expect(found, bare ? "a bare point" : "no point").resolves.toEqual(kept);
+    }
+  });
+});
+
+describe("a scan's deadline", () => {
+  const scripted: Verifier = { ...acceptAll, openFrames: (c) => scriptedFrames(c.heartbeatMs + 2_000) };
+  const point = (n: number, msg: object) => JSON.stringify({ ...(JSON.parse(frame(n, msg)) as object), pq: "p" });
+
+  it("ends a silent read once its oldest unconfirmed frame waits past the heartbeat interval and 2 s, keeping what was confirmed", async () => {
+    for (const confirmedFirst of [false, true]) {
+      const sockets: FakeSocket[] = [];
+      const { found, scheduler } = scanWith(sockets, RULES, SESSIONS, undefined, scripted);
+      await Promise.resolve();
+      const socket = sockets[0];
+      if (!socket) throw new Error("no socket");
+      socket.receive(frame(0, prices(40, 10_000, "100"))); // warms up
+      if (confirmedFirst) socket.receive(point(1, prices(41, 11_001, "101"))); // a mark a point confirms
+      socket.receive(frame(confirmedFirst ? 2 : 1, prices(42, 12_002, "102"))); // a mark that waits, and then nothing
+      scheduler.advance(7_000);
+      expect(socket.closed).toBe(false);
+      scheduler.advance(1);
+      expect(socket.closed).toBe(true);
+      if (confirmedFirst) await expect(found).resolves.toEqual([{ market: 1, ts: 11_001, mid: 101 }]);
+      else await expect(found).rejects.toThrow("A log frame did not verify: no chain point in time.");
+    }
+  });
+});
 
 describe("scanning the log for marks", () => {
   it("opens from the seq given, folds prices commands into index marks, and ends once the cursor reaches the head a heartbeat names", async () => {
@@ -166,6 +214,7 @@ describe("scanning the log for marks", () => {
       openFrames: () => {
         let seen = 0;
         return {
+          ...acceptingFrames(),
           verify: (text) => {
             seen += 1;
             if (seen > 2) return { ok: false, reason: "bad signature" };

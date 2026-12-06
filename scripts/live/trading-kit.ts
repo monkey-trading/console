@@ -64,7 +64,7 @@ export async function startRig(): Promise<Rig> {
     loadVerifier: async () => verifier, releases: [], acceptsMock: true,
     fetch: recordingFetch, openSocket: (url) => new WebSocket(url),
     scheduler: { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
-    nowMs: () => Date.now(),
+    monotonicMs: () => performance.now(), nowMs: () => Date.now(),
   });
   const wallet = new ProviderWallet(ACCOUNT, "Scenario wallet", new StubProvider(), { chainId: 31337, vault: VAULT, usdc: "0x00000000000000000000000000000000000000cc", add: null }, { wait: async () => {} });
   const store = new ConsoleStore({ client, wallets: { options: [], connect: async () => wallet }, history: () => [], initial: { markets: [], house: { cash: "0", nav: "0", gross_exposure: "0" }, startMs: 0 } });
@@ -111,7 +111,8 @@ export function curl(path: string, body?: unknown): unknown {
 export function admin(args: string[]): void {
   const keyFile = `${WORK}/operator.key`;
   writeFileSync(keyFile, "4242424242424242424242424242424242424242424242424242424242424242\n");
-  const pin = (curl("/v1/attestation") as { bundle: string }).bundle.replace(/^0x/, "").slice(-64);
+  // The attestation's own field: the bundle ends with the ML-DSA key's id since the hybrid identity.
+  const pin = (curl("/v1/attestation") as { tls_public_key_sha256: string }).tls_public_key_sha256;
   execFileSync(ENGINE_BIN, ["admin", "--config", NODE_CONFIG, "--node", NODE, "--pin", pin, "--key-file", keyFile, ...args], { stdio: "pipe" });
 }
 

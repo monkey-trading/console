@@ -4,6 +4,12 @@
  * Who must have signed an answer, for which deployment, and the challenge the request carried.
  */
 export class ExpectedSigner {
+    static __wrap(ptr) {
+        const obj = Object.create(ExpectedSigner.prototype);
+        obj.__wbg_ptr = ptr;
+        ExpectedSignerFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -15,23 +21,53 @@ export class ExpectedSigner {
         wasm.__wbg_expectedsigner_free(ptr, 0);
     }
     /**
-     * `signer` is the verified attestation's `enclaveAddress`, `chainId` and `vault` the
-     * deployment's, and `challenge` the 64 hex digits the request or connection sent.
+     * The alpha deployment's signer, whose releases attest v1 bundles: its responses verify with
+     * ECDSA alone. Only a page configured for the alpha takes this path; nothing an attestation or
+     * a response carries selects it, and every other deployment's page builds `new ExpectedSigner`.
      * Error cases:
-     * - an address is not `0x` and 40 hex digits, or the challenge is not 64 hex digits
+     * - as `new`, but for the key
      * @param {string} signer
      * @param {bigint} chain_id
      * @param {string} vault
      * @param {string} challenge
+     * @returns {ExpectedSigner}
      */
-    constructor(signer, chain_id, vault, challenge) {
+    static classicalOnly(signer, chain_id, vault, challenge) {
         const ptr0 = passStringToWasm0(signer, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(vault, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passStringToWasm0(challenge, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len2 = WASM_VECTOR_LEN;
-        const ret = wasm.expectedsigner_new(ptr0, len0, chain_id, ptr1, len1, ptr2, len2);
+        const ret = wasm.expectedsigner_classicalOnly(ptr0, len0, chain_id, ptr1, len1, ptr2, len2);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ExpectedSigner.__wrap(ret[0]);
+    }
+    /**
+     * `signer` and `pqPublicKey` are the verified attestation's `enclaveAddress` and `pqPublicKey`,
+     * `chainId` and `vault` the deployment's, and `challenge` the 64 hex digits the request or
+     * connection sent. A response then verifies only with both of its signatures.
+     * Error cases:
+     * - an address is not `0x` and 40 hex digits, the key is not base64 of an ML-DSA-65 key, or the
+     *   challenge is not 64 hex digits
+     * @param {string} signer
+     * @param {string} pq_public_key
+     * @param {bigint} chain_id
+     * @param {string} vault
+     * @param {string} challenge
+     */
+    constructor(signer, pq_public_key, chain_id, vault, challenge) {
+        const ptr0 = passStringToWasm0(signer, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(pq_public_key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passStringToWasm0(vault, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(challenge, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ret = wasm.expectedsigner_new(ptr0, len0, ptr1, len1, chain_id, ptr2, len2, ptr3, len3);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
@@ -43,8 +79,11 @@ export class ExpectedSigner {
 if (Symbol.dispose) ExpectedSigner.prototype[Symbol.dispose] = ExpectedSigner.prototype.free;
 
 /**
- * Checks one signed stream connection's frames in the order received. Once a frame fails, every
- * later one does too, and the page closes the connection.
+ * Checks one signed stream connection's frames in the order received, and which of them an ML-DSA
+ * chain point has confirmed. A page may show a frame once `verifyFrame` returns it, and holds it as
+ * final once `confirmed` reaches it. Once a frame fails, or the page's `check` finds the oldest
+ * unconfirmed frame past its deadline, every later call fails too, and the page closes the
+ * connection.
  */
 export class FrameVerifier {
     __destroy_into_raw() {
@@ -58,35 +97,108 @@ export class FrameVerifier {
         wasm.__wbg_frameverifier_free(ptr, 0);
     }
     /**
+     * Checks at `nowMs` that the oldest unconfirmed frame is within its deadline, failing the
+     * connection once it is not; a page calls it on a timer, so a connection that falls silent while it
+     * holds an unconfirmed frame fails too.
+     * Error cases:
+     * - `nowMs` is not a finite number of zero or more
+     * - see `engine_wire::FrameVerifier::check`
+     * @param {number} now_ms
+     */
+    check(now_ms) {
+        const ret = wasm.frameverifier_check(this.__wbg_ptr, now_ms);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Checks a bare chain point, its JSON text as received at `nowMs`, which a server sends when its
+     * trusted time halts its frames and before a message of 64 KiB or more: the point confirms the last
+     * frame and every frame before it. A
+     * page routes a message to this by its top-level `type`, `point`.
+     * Error cases:
+     * - `nowMs` is not a finite number of zero or more
+     * - see `engine_wire::FrameVerifier::confirm_text`
+     * @param {string} point
+     * @param {number} now_ms
+     */
+    confirmPoint(point, now_ms) {
+        const ptr0 = passStringToWasm0(point, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.frameverifier_confirmPoint(this.__wbg_ptr, ptr0, len0, now_ms);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * The offset of the newest log message a chain point confirmed, `<seq>:<index>`: once the connection
+     * ends, the page resumes the stream after it (`after=`) and takes what the new connection sends in
+     * place of what it showed after it; `undefined` before one.
+     * @returns {string | undefined}
+     */
+    get confirmedOffset() {
+        const ret = wasm.frameverifier_confirmedOffset(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * The last frame an ML-DSA chain point has confirmed, with every frame before it, or for the
+     * alpha's identity the last verified; `undefined` before one.
+     * @returns {bigint | undefined}
+     */
+    get confirmed() {
+        const ret = wasm.frameverifier_confirmed(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : BigInt.asUintN(64, ret[1]);
+    }
+    /**
      * A verifier for the connection that `GET` of `pathAndQuery`, exactly as sent, opened with
-     * `expected`'s challenge.
+     * `expected`'s challenge, from a server whose heartbeat interval is `heartbeatIntervalMs`, or
+     * 5,000, the longest a server runs, when it is not given. Frames verify under `expected`'s identity:
+     * ECDSA on every frame and ML-DSA at its chain points, which only the alpha's
+     * `ExpectedSigner.classicalOnly` does without.
      * @param {ExpectedSigner} expected
      * @param {string} path_and_query
+     * @param {number | null} [heartbeat_interval_ms]
      */
-    constructor(expected, path_and_query) {
+    constructor(expected, path_and_query, heartbeat_interval_ms) {
         _assertClass(expected, ExpectedSigner);
         const ptr0 = passStringToWasm0(path_and_query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.frameverifier_new(expected.__wbg_ptr, ptr0, len0);
+        const ret = wasm.frameverifier_new(expected.__wbg_ptr, ptr0, len0, isLikeNone(heartbeat_interval_ms) ? Number.MAX_SAFE_INTEGER : (heartbeat_interval_ms) >>> 0);
         this.__wbg_ptr = ret;
         FrameVerifierFinalization.register(this, this.__wbg_ptr, this);
         return this;
     }
     /**
-     * Checks the connection's next frame, its JSON text as received, and returns its message: the
-     * unsigned stream's frame, as JSON text.
+     * The first frame verified since the last chain point, which a connection that ends here leaves
+     * unconfirmed with every frame after it; `undefined` when there is none.
+     * @returns {bigint | undefined}
+     */
+    get unconfirmedFrom() {
+        const ret = wasm.frameverifier_unconfirmedFrom(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : BigInt.asUintN(64, ret[1]);
+    }
+    /**
+     * Checks the connection's next frame, its JSON text as received at `nowMs` on the page's monotonic
+     * clock (`performance.now()`), and returns its message: the unsigned stream's frame, as JSON text.
      * Error cases:
+     * - `nowMs` is not a finite number of zero or more
      * - see `engine_wire::FrameVerifier::verify_text`
      * @param {string} frame
+     * @param {number} now_ms
      * @returns {string}
      */
-    verifyFrame(frame) {
+    verifyFrame(frame, now_ms) {
         let deferred3_0;
         let deferred3_1;
         try {
             const ptr0 = passStringToWasm0(frame, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.frameverifier_verifyFrame(this.__wbg_ptr, ptr0, len0);
+            const ret = wasm.frameverifier_verifyFrame(this.__wbg_ptr, ptr0, len0, now_ms);
             var ptr2 = ret[0];
             var len2 = ret[1];
             if (ret[3]) {
@@ -160,6 +272,34 @@ export class VerifiedAttestation {
     get mock() {
         const ret = wasm.__wbg_get_verifiedattestation_mock(this.__wbg_ptr);
         return ret !== 0;
+    }
+    /**
+     * `0x` and 64 hex digits: the PQ key id, keccak-256 of that key, which the bundle binds; absent
+     * for a v1 bundle.
+     * @returns {string | undefined}
+     */
+    get pqKeyId() {
+        const ret = wasm.__wbg_get_verifiedattestation_pqKeyId(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * The enclave's ML-DSA-65 public key in base64, which `ExpectedSigner` takes; absent for a v1
+     * bundle, of a release from before the hybrid identity.
+     * @returns {string | undefined}
+     */
+    get pqPublicKey() {
+        const ret = wasm.__wbg_get_verifiedattestation_pqPublicKey(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
     }
     /**
      * The release manifest that admitted the quote; absent for a mock.
@@ -261,7 +401,8 @@ if (Symbol.dispose) VerifiedResponse.prototype[Symbol.dispose] = VerifiedRespons
  * Verifies the attestation `/v1/attestation` served against the release manifests' TOML texts, with
  * the collateral `/v1/attestation/collateral` served, checking every date at `nowMs`, and pinning
  * the chain to the vendor roots plus `extraRootPem` when given (a test or private chain only). A
- * mock quote never verifies.
+ * v1 bundle, which binds no ML-DSA key, verifies only with `alphaClassical` true, which a page
+ * passes for the alpha deployment alone. A mock quote never verifies.
  * Error cases:
  * - `nowMs` is not a finite number, or an input does not parse
  * - see `engine_verify::verify_attestation`
@@ -270,9 +411,10 @@ if (Symbol.dispose) VerifiedResponse.prototype[Symbol.dispose] = VerifiedRespons
  * @param {string} collateral
  * @param {number} now_ms
  * @param {string | null} [extra_root_pem]
+ * @param {boolean | null} [alpha_classical]
  * @returns {VerifiedAttestation}
  */
-export function verifyAttestation(attestation, manifests, collateral, now_ms, extra_root_pem) {
+export function verifyAttestation(attestation, manifests, collateral, now_ms, extra_root_pem, alpha_classical) {
     const ptr0 = passStringToWasm0(attestation, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArrayJsValueToWasm0(manifests, wasm.__wbindgen_malloc);
@@ -281,7 +423,7 @@ export function verifyAttestation(attestation, manifests, collateral, now_ms, ex
     const len2 = WASM_VECTOR_LEN;
     var ptr3 = isLikeNone(extra_root_pem) ? 0 : passStringToWasm0(extra_root_pem, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     var len3 = WASM_VECTOR_LEN;
-    const ret = wasm.verifyAttestation(ptr0, len0, ptr1, len1, ptr2, len2, now_ms, ptr3, len3);
+    const ret = wasm.verifyAttestation(ptr0, len0, ptr1, len1, ptr2, len2, now_ms, ptr3, len3, isLikeNone(alpha_classical) ? 0xFFFFFF : alpha_classical ? 1 : 0);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -310,9 +452,10 @@ export function verifyMockAttestation(attestation) {
 
 /**
  * Verifies a response as `expected`'s answer to the request sent: its method, path and query, and
- * body exactly as sent; the status; the values of `X-Engine-Signature`, `X-Engine-Time`,
- * `X-Engine-Seq`, and `X-Engine-Challenge` (`null` or `undefined` when absent); and the body as
- * received. A response without a signature is never relied on.
+ * body exactly as sent; the status; the values of `X-Engine-Signature`, `X-Engine-Signature-PQ`,
+ * `X-Engine-Time`, `X-Engine-Seq`, and `X-Engine-Challenge` (`null` or `undefined` when absent); and
+ * the body as received. A response without a signature is never relied on, nor one without its
+ * ML-DSA signature unless `expected` is classical-only.
  * Error cases:
  * - see `engine_wire::verify_received`
  * @param {ExpectedSigner} expected
@@ -321,13 +464,14 @@ export function verifyMockAttestation(attestation) {
  * @param {Uint8Array} request_body
  * @param {number} status
  * @param {string | null | undefined} signature
+ * @param {string | null | undefined} pq_signature
  * @param {string | null | undefined} time
  * @param {string | null | undefined} seq
  * @param {string | null | undefined} challenge
  * @param {Uint8Array} body
  * @returns {VerifiedResponse}
  */
-export function verifyResponse(expected, method, path_and_query, request_body, status, signature, time, seq, challenge, body) {
+export function verifyResponse(expected, method, path_and_query, request_body, status, signature, pq_signature, time, seq, challenge, body) {
     _assertClass(expected, ExpectedSigner);
     const ptr0 = passStringToWasm0(method, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
@@ -337,15 +481,17 @@ export function verifyResponse(expected, method, path_and_query, request_body, s
     const len2 = WASM_VECTOR_LEN;
     var ptr3 = isLikeNone(signature) ? 0 : passStringToWasm0(signature, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     var len3 = WASM_VECTOR_LEN;
-    var ptr4 = isLikeNone(time) ? 0 : passStringToWasm0(time, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var ptr4 = isLikeNone(pq_signature) ? 0 : passStringToWasm0(pq_signature, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     var len4 = WASM_VECTOR_LEN;
-    var ptr5 = isLikeNone(seq) ? 0 : passStringToWasm0(seq, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var ptr5 = isLikeNone(time) ? 0 : passStringToWasm0(time, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     var len5 = WASM_VECTOR_LEN;
-    var ptr6 = isLikeNone(challenge) ? 0 : passStringToWasm0(challenge, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var ptr6 = isLikeNone(seq) ? 0 : passStringToWasm0(seq, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     var len6 = WASM_VECTOR_LEN;
-    const ptr7 = passArray8ToWasm0(body, wasm.__wbindgen_malloc);
-    const len7 = WASM_VECTOR_LEN;
-    const ret = wasm.verifyResponse(expected.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, status, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7);
+    var ptr7 = isLikeNone(challenge) ? 0 : passStringToWasm0(challenge, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len7 = WASM_VECTOR_LEN;
+    const ptr8 = passArray8ToWasm0(body, wasm.__wbindgen_malloc);
+    const len8 = WASM_VECTOR_LEN;
+    const ret = wasm.verifyResponse(expected.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, status, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

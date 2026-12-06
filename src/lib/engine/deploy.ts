@@ -38,6 +38,8 @@ export interface Deploy {
   candidateOrigins: readonly string[];
   /** A `live-dev` build's stand-ins for the launch digest a mock quote cannot measure; empty leaves its mock node unchecked against the vault. */
   devLaunchDigests: readonly string[];
+  /** Whether the build is for the alpha deployment, whose releases attest no post-quantum key and sign with ECDSA alone; every other build requires both signatures. */
+  alphaClassical: boolean;
 }
 
 /** The raw `NEXT_PUBLIC_ENGINE_*` values. */
@@ -58,9 +60,12 @@ export interface RawDeploy {
   subAccountFactory?: string | undefined;
   candidateOrigins?: string | undefined;
   devLaunchDigests?: string | undefined;
+  alphaClassical?: string | undefined;
 }
 
 const DEFAULT_HEARTBEAT_MS = 5_000;
+/** The longest heartbeat interval the engine runs (`MAX_HEARTBEAT_INTERVAL_MS`), which bounds how long a frame waits for its chain point. */
+const MAX_HEARTBEAT_MS = 5_000;
 
 /** WalletConnect's relay: the one origin besides the node's that a build with a project id talks to. The connector pins the SDK to it and the CSP names it. */
 export const WALLETCONNECT_RELAY = "wss://relay.walletconnect.org";
@@ -87,6 +92,7 @@ export function rawDeploy(): RawDeploy {
     subAccountFactory: process.env.NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY,
     candidateOrigins: process.env.NEXT_PUBLIC_ENGINE_CANDIDATE_ORIGINS,
     devLaunchDigests: process.env.NEXT_PUBLIC_ENGINE_DEV_LAUNCH_DIGESTS,
+    alphaClassical: process.env.NEXT_PUBLIC_ENGINE_ALPHA_CLASSICAL,
   };
 }
 
@@ -151,17 +157,21 @@ function address(value: string | undefined, name: string): string {
  * - a `live-dev` origin that is not listed as a dev origin
  * - an RPC URL that is not http(s), or a WalletConnect project id that is not 32 hex characters
  * - a candidate origin with a wildcard or anything but a plain host and port, or dev launch digests outside a `live-dev` build
+ * - an alpha setting other than `true` or `false`, or one set in a mock build
  */
 export function parseDeploy(raw: RawDeploy): Deploy {
   const mode = raw.mode === undefined || raw.mode === "" ? "mock" : raw.mode;
   if (mode !== "mock" && mode !== "live-dev" && mode !== "live") throw new Error(`NEXT_PUBLIC_ENGINE_MODE must be mock, live-dev or live: ${mode}`);
-  if (mode === "mock") return { mode, origin: null, chainId: null, vault: null, usdc: null, staking: null, minter: null, monkey: null, heartbeatMs: DEFAULT_HEARTBEAT_MS, devOrigins: [], rpcUrl: null, walletConnectProjectId: null, registry: null, subAccountFactory: null, candidateOrigins: [], devLaunchDigests: [] };
+  const alpha = raw.alphaClassical === undefined || raw.alphaClassical === "" ? "false" : raw.alphaClassical;
+  if (alpha !== "true" && alpha !== "false") throw new Error(`NEXT_PUBLIC_ENGINE_ALPHA_CLASSICAL must be true or false: ${alpha}`);
+  if (mode === "mock" && alpha === "true") throw new Error("NEXT_PUBLIC_ENGINE_ALPHA_CLASSICAL applies only to a live build: the mock has no server to verify");
+  if (mode === "mock") return { mode, origin: null, chainId: null, vault: null, usdc: null, staking: null, minter: null, monkey: null, heartbeatMs: DEFAULT_HEARTBEAT_MS, devOrigins: [], rpcUrl: null, walletConnectProjectId: null, registry: null, subAccountFactory: null, candidateOrigins: [], devLaunchDigests: [], alphaClassical: false };
   if (raw.origin === undefined) throw new Error(`NEXT_PUBLIC_ENGINE_ORIGIN is required in ${mode} mode`);
   const origin = httpsOrigin(raw.origin, "NEXT_PUBLIC_ENGINE_ORIGIN");
   const chain = Number(raw.chainId);
   if (raw.chainId === undefined || !Number.isSafeInteger(chain) || chain <= 0) throw new Error(`NEXT_PUBLIC_ENGINE_CHAIN_ID must be a positive integer: ${raw.chainId ?? "unset"}`);
   const heartbeatMs = raw.heartbeatMs === undefined ? DEFAULT_HEARTBEAT_MS : Number(raw.heartbeatMs);
-  if (!Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1_000) throw new Error(`NEXT_PUBLIC_ENGINE_HEARTBEAT_MS must be at least 1000: ${raw.heartbeatMs ?? ""}`);
+  if (!Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1_000 || heartbeatMs > MAX_HEARTBEAT_MS) throw new Error(`NEXT_PUBLIC_ENGINE_HEARTBEAT_MS must be from 1000 to ${MAX_HEARTBEAT_MS}: ${raw.heartbeatMs ?? ""}`);
   const devOrigins = listOf(raw.devOrigins).map((item) => httpsOrigin(item, "NEXT_PUBLIC_ENGINE_DEV_ORIGINS"));
   if (mode === "live-dev" && !devOrigins.includes(origin)) throw new Error(`NEXT_PUBLIC_ENGINE_ORIGIN ${origin} is not in NEXT_PUBLIC_ENGINE_DEV_ORIGINS, so a dev build will not talk to it`);
   const projectId = raw.walletConnectProjectId === undefined || raw.walletConnectProjectId === "" ? null : raw.walletConnectProjectId;
@@ -176,7 +186,7 @@ export function parseDeploy(raw: RawDeploy): Deploy {
     minter: address(raw.minter, "NEXT_PUBLIC_ENGINE_MINTER"), monkey: raw.monkey === undefined ? null : address(raw.monkey, "NEXT_PUBLIC_ENGINE_MONKEY"), heartbeatMs, devOrigins,
     rpcUrl: raw.rpcUrl === undefined || raw.rpcUrl === "" ? null : httpUrl(raw.rpcUrl, "NEXT_PUBLIC_ENGINE_RPC_URL"), walletConnectProjectId: projectId,
     registry: raw.registry === undefined || raw.registry === "" ? null : address(raw.registry, "NEXT_PUBLIC_ENGINE_REGISTRY"), subAccountFactory: raw.subAccountFactory === undefined || raw.subAccountFactory === "" ? null : address(raw.subAccountFactory, "NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY"),
-    candidateOrigins: listOf(raw.candidateOrigins).map(candidateOrigin), devLaunchDigests,
+    candidateOrigins: listOf(raw.candidateOrigins).map(candidateOrigin), devLaunchDigests, alphaClassical: alpha === "true",
   };
 }
 

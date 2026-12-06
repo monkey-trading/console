@@ -7,6 +7,7 @@ import vectors from "../engine/eip712-vectors.json";
 import { SESSION_KEY_TTL_MS, SessionKeySigner } from "../engine/session-key";
 import { saveSessionKey, sessionKeyName, type KeyScope } from "../engine/session-key-store";
 import { settle } from "../engine/test-kit";
+import type { StreamMessage } from "../engine/types";
 import { ACCOUNT, memoryStorage } from "../engine/wallet-kit";
 import { loadChoice, saveChoice } from "../engine/wallet-persist";
 import { fixedFromInt, fixedFromWire } from "../fixed";
@@ -15,7 +16,7 @@ import { authorizedTab, loadedTab, NODE_TIME, tab, VAULT } from "./live-kit";
 import { reconnectWallet } from "./reconnect";
 import { liveSessionKey } from "./session";
 import type { ConsoleStore } from "./store";
-import { noteSessionRevoked } from "./wallet-session";
+import { noteSessionRevoked, storedKeyChanged } from "./wallet-session";
 
 const SCOPE: KeyScope = { account: ACCOUNT, chainId: vectors.chain_id, vault: VAULT };
 const NAME = sessionKeyName(SCOPE);
@@ -30,6 +31,7 @@ describe("a stored key that expired", () => {
     saveChoice(storage, { kind: "injected" });
     const { client, provider, store } = await tab(storage);
     store.patch({ now: EXPIRES });
+    client.confirmedTs = EXPIRES; // a command a chain point confirmed names the clock
     expect(await connectWallet(store, "injected", true)).toBe(false);
     expect(store.getSnapshot().wallet).toBeNull();
     expect(loadChoice(storage)).toBeNull();
@@ -37,6 +39,24 @@ describe("a stored key that expired", () => {
     expect(store.getSnapshot().notices.wallet).toMatchObject({ tone: "info", text: expect.stringContaining("expired") });
     expect(client.posted).toEqual([]);
     expect(provider.calls.filter((c) => c.method !== "eth_requestAccounts")).toEqual([]);
+  });
+
+  it("keeps a reload's key, and the wallet, while only a frame no chain point confirmed has moved the clock past its end", async () => {
+    const storage = memoryStorage();
+    saveSessionKey(storage, SCOPE, SessionKeySigner.generate(), EXPIRES);
+    saveChoice(storage, { kind: "injected" });
+    const { client, store } = await tab(storage);
+    const tick = (seq: number, ts: number): StreamMessage => ({ offset: `${seq}:0`, type: "command", seq, ts, cmd: { type: "tick" }, events: [] });
+    client.deliver(tick(1, EXPIRES - 1));
+    const past = tick(2, EXPIRES);
+    client.deliver(past, false);
+    expect(await connectWallet(store, "injected", true)).toBe(true);
+    expect([store.getSnapshot().wallet?.address, storage.held.has(NAME), store.getSnapshot().notices.wallet]).toEqual([ACCOUNT, true, undefined]);
+    // Another tab's write is judged at the same clock: the key it finds is live.
+    storedKeyChanged(store, NAME);
+    expect([store.getSnapshot().wallet?.address, storage.held.has(NAME)]).toEqual([ACCOUNT, true]);
+    client.confirm(past);
+    expect([store.getSnapshot().wallet, storage.held.has(NAME)]).toEqual([null, false]);
   });
 
   it("ends a reload that learns the clock later, at the first frame, with no popup first", async () => {
@@ -60,6 +80,7 @@ describe("a stored key that expired", () => {
     let released = 0;
     wallet.disconnect = async () => void (released += 1);
     store.patch({ now: NODE_TIME });
+    client.confirmedTs = NODE_TIME;
     await reconnectWallet(store, { resume: async () => null, pairing: () => ({ status: "idle" }) }, () => false);
     expect(store.getSnapshot().wallet?.address).toBe(ACCOUNT);
     expect(released).toBe(0);
@@ -74,9 +95,10 @@ describe("a stored key that expired", () => {
     const storage = memoryStorage();
     saveSessionKey(storage, SCOPE, SessionKeySigner.generate(), EXPIRES);
     saveChoice(storage, { kind: "walletconnect", topic: "topic-1" });
-    const { store, wallet } = await tab(storage);
+    const { client, store, wallet } = await tab(storage);
     wallet.topic = "topic-1";
     store.patch({ now: EXPIRES });
+    client.confirmedTs = EXPIRES; // a command a chain point confirmed names the clock
     await reconnectWallet(store, { resume: async () => wallet, pairing: () => ({ status: "idle" }) }, () => false);
     expect(store.getSnapshot().wallet).toBeNull();
     expect(loadChoice(storage)).toBeNull();
@@ -90,6 +112,7 @@ describe("a stored key that expired", () => {
     const { client, provider, store } = await tab(storage);
     client.credited = true;
     store.patch({ now: NODE_TIME });
+    client.confirmedTs = NODE_TIME;
     expect(await connectWallet(store, "injected")).toBe(true);
     expect(store.getSnapshot().wallet?.address).toBe(ACCOUNT);
     await settle();
@@ -150,6 +173,27 @@ describe("a key that dies while connected", () => {
     await order(store);
     expect(store.getSnapshot().wallet).toBeNull();
     expect(storage.held.has(NAME)).toBe(false);
+  });
+
+  it("keeps the key and the wallet while the stream shows a revocation no chain point has confirmed, and ends them once one does", async () => {
+    const { client, storage, store } = await authorizedTab();
+    const key = liveSessionKey(store)?.address;
+    if (key === undefined) throw new Error("no key");
+    const revocation: StreamMessage = { offset: "1:0", type: "command", seq: 1, ts: NODE_TIME, cmd: { type: "revoke_session_key" }, events: [{ type: "session_key_revoked", account: ACCOUNT, session_key: key }] };
+    client.deliver(revocation, false);
+    expect([store.getSnapshot().wallet?.address, storage.held.has(NAME)]).toEqual([ACCOUNT, true]);
+    client.confirm(revocation);
+    expect([store.getSnapshot().wallet, storage.held.has(NAME)]).toEqual([null, false]);
+  });
+
+  it("keeps the key while a tick no chain point has confirmed passes its expiry, and ends it once one does", async () => {
+    const { client, storage, store } = await authorizedTab();
+    const expiry = store.getSnapshot().sessionExpiresAt;
+    const tick: StreamMessage = { offset: "2:0", type: "command", seq: 2, ts: expiry + 1, cmd: { type: "tick" }, events: [] };
+    client.deliver(tick, false);
+    expect([store.getSnapshot().wallet?.address, storage.held.has(NAME)]).toEqual([ACCOUNT, true]);
+    client.confirm(tick);
+    expect([store.getSnapshot().wallet, storage.held.has(NAME)]).toEqual([null, false]);
   });
 
   it("disconnects on a stream revocation naming this key, and ignores one naming another key or account", async () => {

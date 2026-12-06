@@ -10,7 +10,7 @@ import { buy, open, rig, sub, walletOf } from "./acting-kit";
 import { chooseAccount, noteSubKeysRevoked } from "./acting";
 import { disconnectWallet, placeOrder } from "./actions";
 import { replaceOldestKey } from "./key-slot";
-import { keyScope } from "./session";
+import { actingKey, keyScope } from "./session";
 import { storedKeyChanged } from "./wallet-session";
 
 /** The rig acting for the first sub-account with its key registered, so the next request signs with it. */
@@ -201,6 +201,23 @@ describe("the key limit", () => {
     expect([...(keys?.values() ?? [])].filter((k) => !k.revoked).length).toBeLessThanOrEqual(10);
     expect(store.subKeys.accounts()).toEqual([sub(0)]);
   });
+
+  it("revokes the oldest key by the confirmed clock, though a frame no chain point confirmed has moved the shown one past its end", async () => {
+    const { node, store } = await authorized();
+    const sig = `0x${"ab".repeat(65)}`;
+    const oldestEnds = node.client.state.now + 60_000; // live on the node's clock throughout
+    for (let i = 0; i < 9; i += 1) {
+      node.client.state.now += 1_000;
+      await node.client.registerSessionKey({ account: sub(0), session_key: `0x${String(i + 1).padStart(40, "0")}`, expires_at: i === 0 ? oldestEnds : node.client.state.now + 3_600_000, auth: { nonce: node.client.state.account(sub(0)).nextNonce, expires_at: node.client.state.now + 60_000, signature: sig } });
+    }
+    store.subKeys.drop(sub(0));
+    store.patch({ sessionRefusal: { kind: "too_many_session_keys", max: 10 } });
+    Object.assign(store.deps.client, { confirmedMs: () => oldestEnds - 1 });
+    store.patch({ now: oldestEnds });
+    expect(await replaceOldestKey(store, "ticket")).toBe(true);
+    const revoked = [...(node.client.state.sessionKeys.get(sub(0))?.entries() ?? [])].flatMap(([address, key]) => (key.revoked ? [address] : []));
+    expect(revoked).toEqual([`0x${"1".padStart(40, "0")}`]);
+  });
 });
 
 describe("another tab ending the sub-account's key", () => {
@@ -210,6 +227,37 @@ describe("another tab ending the sub-account's key", () => {
     storage.held.delete(name);
     storedKeyChanged(store, name);
     expect(store.getSnapshot().wallet).toBeNull();
+  });
+});
+
+describe("a clock no chain point has confirmed", () => {
+  /** The rig acting for the first sub-account, its key held in storage only, with the shown clock past the key's end and the confirmed one before it. */
+  async function pastItsEnd() {
+    const made = await authorized();
+    const { store } = made;
+    const expiresAt = store.subKeys.entries()[0]?.expiresAt ?? 0;
+    chooseAccount(store, null);
+    await settle();
+    store.subKeys.drop(sub(0)); // as a page load that has not taken it up
+    Object.assign(store.deps.client, { confirmedMs: () => expiresAt - 1 });
+    store.patch({ now: expiresAt });
+    return { ...made, name: sessionKeyName(keyScope(store, walletOf(store), sub(0))) };
+  }
+
+  it("takes a sub-account's stored key up, and removes nothing", async () => {
+    const { store, storage, name } = await pastItsEnd();
+    chooseAccount(store, sub(0));
+    await settle();
+    expect([storage.held.has(name), store.subKeys.accounts()]).toEqual([true, [sub(0)]]);
+    expect(actingKey(store)).not.toBeNull(); // a request signs with it, with no prompt
+  });
+
+  it("keeps this tab acting for the sub-account when another tab writes its key", async () => {
+    const { store, name } = await pastItsEnd();
+    chooseAccount(store, sub(0));
+    await settle();
+    storedKeyChanged(store, name);
+    expect(store.getSnapshot().wallet).not.toBeNull();
   });
 });
 

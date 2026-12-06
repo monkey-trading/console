@@ -7,7 +7,7 @@ import { LiveEngineClient } from "./live";
 import type { DeploymentReads, VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
 import { SIGNER_SUPERSEDED } from "./signer-naming";
-import { acceptAll, FakeNode, FakeScheduler, FakeSocket, OPERATOR_CLAIM, settle } from "./test-kit";
+import { acceptAll, FakeNode, FakeScheduler, FakeSocket, MOCK_PQ_KEY, OPERATOR_CLAIM, settle } from "./test-kit";
 import { vectorResponse } from "./test-vectors";
 
 /** The enclave `acceptAll` reads out of a mock attestation. */
@@ -28,7 +28,7 @@ describe("a stream under a signer the wallet's vault read puts aside", () => {
     const client = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: vectorResponse("markets").vault, heartbeatMs: 5_000,
       loadVerifier: async () => acceptAll, releases: [], devDigests: [DIGEST], acceptsMock: true, fetch: node.fetch,
-      openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler: new FakeScheduler(), nowMs: () => 1, challenge: () => "ab".repeat(32),
+      openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => 1, challenge: () => "ab".repeat(32),
     });
     const events: ClientEvent[] = [];
     client.watch((event) => events.push(event));
@@ -59,7 +59,7 @@ describe("a stream opened under a key a later epoch replaces", () => {
     const node = new FakeNode();
     const held = { address: ENCLAVE };
     node.attestation(() => held.address);
-    const verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true as const, enclave: { address: held.address, release: null, config: null } }) };
+    const verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true as const, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
     const operator = (epoch: number, address: string) => node.signed(OPERATOR_CLAIM, () => ({
       status: 200, signature: "0x", timeMs: 1, seq: 1,
       body: JSON.stringify({ operator: ENCLAVE, pending_rotation: null, rotation_enabled: true, last_election: null, enclave: address, signer: { epoch, address } }),
@@ -68,7 +68,7 @@ describe("a stream opened under a key a later epoch replaces", () => {
     const client = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: vectorResponse("markets").vault, heartbeatMs: 5_000,
       loadVerifier: async () => verifier, releases: [], acceptsMock: true, fetch: node.fetch,
-      openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler: new FakeScheduler(), nowMs: () => 1, challenge: () => "ab".repeat(32),
+      openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => 1, challenge: () => "ab".repeat(32),
     });
     const events: ClientEvent[] = [];
     client.watch((event) => events.push(event));
@@ -100,7 +100,7 @@ describe("a stream under a key another node's word puts aside (monkey-trading/co
     const client = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: vectorResponse("markets").vault, heartbeatMs: 5_000,
       loadVerifier: async () => acceptAll, releases: [], acceptsMock: true, fetch: node.fetch,
-      openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler: new FakeScheduler(), nowMs: () => 1, challenge: () => "ab".repeat(32),
+      openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => 1, challenge: () => "ab".repeat(32),
     });
     const events: ClientEvent[] = [];
     client.watch((event) => events.push(event));

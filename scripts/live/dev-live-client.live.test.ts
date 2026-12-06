@@ -1,4 +1,4 @@
-/** The dev scenario: the live client against a running dev node, with a man in the middle between them. */
+/** The dev scenario: the live client against a running dev node built from the engine's main, with a man in the middle between them. */
 
 import { execFileSync } from "node:child_process";
 
@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MOCK_REFUSED } from "../../src/lib/engine/attestation";
 import type { ClientEvent } from "../../src/lib/engine/client";
 import { LiveEngineClient } from "../../src/lib/engine/live";
+import { UNCONFIRMED } from "../../src/lib/engine/live-stream";
 import { realVerifier } from "../../src/lib/engine/test-vectors";
 import { SignatureError, UntrustedError } from "../../src/lib/engine/trust";
 import type { Verifier } from "../../src/lib/engine/verifier";
@@ -28,7 +29,7 @@ beforeAll(async () => {
   production = await realVerifier(false);
 });
 beforeEach(() => {
-  Object.assign(proxy.tamper, { flipBodyByte: false, replay: false, dropFrame: null });
+  Object.assign(proxy.tamper, { flipBodyByte: false, replay: false, dropFrame: null, pqHeader: null, pqFrames: null });
 });
 afterAll(async () => {
   for (const stop of unsubscribes) stop();
@@ -41,7 +42,7 @@ function clientFor(origin: string, options: { production?: boolean } = {}) {
     loadVerifier: async () => (options.production ? production : dev), releases: [], acceptsMock: !options.production,
     fetch: (input, init) => fetch(input, init), openSocket: (url) => new WebSocket(url),
     scheduler: { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
-    nowMs: () => Date.now(),
+    monotonicMs: () => performance.now(), nowMs: () => Date.now(),
   });
   clients.push(client);
   return client;
@@ -95,6 +96,16 @@ describe("reads", () => {
     await expect(client.house()).rejects.toBeInstanceOf(SignatureError);
   });
 
+  it("are refused when the proxy strips or alters the ML-DSA signature the attested identity requires", async () => {
+    for (const pqHeader of ["strip", "alter"] as const) {
+      const client = clientFor(proxy.url);
+      await client.house();
+      proxy.tamper.pqHeader = pqHeader;
+      await expect(client.house(), pqHeader).rejects.toThrow(pqHeader === "strip" ? "no ML-DSA signature, which the attested identity requires" : "the ML-DSA signature is not the attested key's");
+      proxy.tamper.pqHeader = null;
+    }
+  });
+
   it("refuse a mock attestation in a production build, with the message", async () => {
     await expect(clientFor(proxy.url, { production: true }).verify()).resolves.toEqual({ kind: "unverified", reason: MOCK_REFUSED });
   });
@@ -116,6 +127,29 @@ describe("the stream", () => {
     await until(() => seen.messages >= 5);
     expect(seen.feed).toContain("live");
     expect(seen.problems).toEqual([]);
+  });
+
+  it("confirms the frames it shows through the server's chain points", async () => {
+    const client = clientFor(proxy.url);
+    const seen = follow(client);
+    await until(() => seen.messages >= 5 && client.confirmedOffset() !== null);
+    expect(seen.problems).toEqual([]);
+  });
+
+  it("drops the connection when the proxy strips the chain points, once the oldest frame waits past the heartbeat interval and 2 s", async () => {
+    proxy.tamper.pqFrames = "strip";
+    const client = clientFor(proxy.url);
+    const seen = follow(client);
+    await until(() => seen.problems.length > 0);
+    expect([seen.problems[0], client.confirmedOffset()]).toEqual([UNCONFIRMED, null]);
+    expect(seen.feed).toContain("stale");
+  });
+
+  it("drops the connection at once when the proxy alters a chain point", async () => {
+    proxy.tamper.pqFrames = "alter";
+    const seen = follow(clientFor(proxy.url));
+    await until(() => seen.problems.length > 0, 3_000);
+    expect(seen.problems[0]).toBe(UNCONFIRMED);
   });
 
   it("drops the connection and goes stale when the proxy drops one frame", async () => {

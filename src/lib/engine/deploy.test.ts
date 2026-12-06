@@ -25,6 +25,8 @@ describe("parseDeploy", () => {
     expect(() => parseDeploy({ ...live, vault: "0x12" })).toThrow("VAULT");
     expect(() => parseDeploy({ ...live, vault: undefined })).toThrow("VAULT");
     expect(() => parseDeploy({ ...live, heartbeatMs: "500" })).toThrow("HEARTBEAT");
+    expect(parseDeploy({ ...live, heartbeatMs: "5000" }).heartbeatMs).toBe(5_000);
+    expect(() => parseDeploy({ ...live, heartbeatMs: "5001" })).toThrow("NEXT_PUBLIC_ENGINE_HEARTBEAT_MS must be from 1000 to 5000: 5001");
     expect(() => parseDeploy({ ...live, mode: "staging" })).toThrow("must be mock, live-dev or live");
   });
 
@@ -89,6 +91,14 @@ describe("the nodes a build may follow", () => {
     expect(parseDeploy({ ...live, devLaunchDigests: digest }).devLaunchDigests).toEqual([digest.toLowerCase()]);
     expect(() => parseDeploy({ ...live, mode: "live", devLaunchDigests: digest })).toThrow("only to a live-dev build");
     expect(() => parseDeploy({ ...live, devLaunchDigests: "0x12" })).toThrow("48-byte");
+  });
+
+  it("takes the alpha's classical identity only when a live build says so, and refuses any other value", () => {
+    expect([parseDeploy(live).alphaClassical, parseDeploy({ ...live, alphaClassical: "" }).alphaClassical, parseDeploy({}).alphaClassical]).toEqual([false, false, false]);
+    expect(parseDeploy({ ...live, mode: "live", alphaClassical: "true" }).alphaClassical).toBe(true);
+    expect(parseDeploy({ ...live, alphaClassical: "false" }).alphaClassical).toBe(false);
+    expect(() => parseDeploy({ ...live, alphaClassical: "1" })).toThrow("NEXT_PUBLIC_ENGINE_ALPHA_CLASSICAL must be true or false");
+    expect(() => parseDeploy({ alphaClassical: "true" })).toThrow("only to a live build");
   });
 
   it("accepts a mock quote only from an origin the dev build lists as a dev origin", () => {

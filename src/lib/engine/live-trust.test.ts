@@ -99,7 +99,7 @@ describe("a verifier that never loads", () => {
     const client = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: markets.vault, heartbeatMs: 5_000,
       loadVerifier: () => (++loads === 1 ? new Promise<Verifier>(() => {}) : Promise.resolve(dev)),
-      releases: [], acceptsMock: true, fetch: node.fetch, openSocket: () => { throw new Error("unused"); }, scheduler, nowMs: () => markets.time_ms,
+      releases: [], acceptsMock: true, fetch: node.fetch, openSocket: () => { throw new Error("unused"); }, scheduler, monotonicMs: () => 0, nowMs: () => markets.time_ms,
     });
     const first = client.verify();
     await settle();
@@ -126,7 +126,7 @@ describe("a stalled node", () => {
           });
     const client = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: markets.vault, heartbeatMs: 5_000, loadVerifier: async () => dev,
-      releases: [], acceptsMock: true, fetch: hanging, openSocket: () => { throw new Error("unused"); }, scheduler: new FakeScheduler(), nowMs: () => markets.time_ms,
+      releases: [], acceptsMock: true, fetch: hanging, openSocket: () => { throw new Error("unused"); }, scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => markets.time_ms,
       signal: () => deadline.signal,
     });
     const read = client.markets();

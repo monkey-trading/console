@@ -9,7 +9,7 @@ import { dev } from "./live-setup";
 import type { PinnedRelease } from "./manifests";
 import type { VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
-import { mockAttestation } from "./test-kit";
+import { MOCK_PQ_KEY, mockAttestation } from "./test-kit";
 import { NodeTrust, NOT_NAMED, NOT_THE_SIGNER } from "./trust";
 import type { Verifier } from "./verifier";
 
@@ -18,7 +18,7 @@ const NEW = "0x00000000000000000000000000000000000000bb";
 const CONFIG = `0x${"c0".repeat(32)}` as const;
 const DIGEST = `0x${"1d".repeat(48)}` as const;
 const UNPINNED = `0x${"0d".repeat(48)}` as const;
-const RELEASE: PinnedRelease = { name: "test-release-v1", launchDigest: DIGEST, policy: "0x30000", minimumTcb: { bootLoader: 3, tee: 0, snp: 8, microcode: 115 } };
+const RELEASE: PinnedRelease = { name: "test-release-v1", launchDigest: DIGEST, policy: "0x30000", guestFeatures: "0x201", cpuModels: [{ productName: "Genoa", family: 0x19, model: 0xa0, stepping: 0x02, minimumTcb: { bootLoader: 3, tee: 0, snp: 8, microcode: 115 } }] };
 const HARDWARE = JSON.stringify({ provider: "sev_snp", config_sha256: CONFIG });
 
 /** What the next check meets: the vault's facts, the collateral the node serves, and whether its quote verifies. */
@@ -36,7 +36,7 @@ interface Node {
 /** A hardware node trusted under OLD, whose vault, collateral and quote each test then changes. */
 async function trustedHardware() {
   const node: Node = { answers: true, vault: { release: releaseName(DIGEST, CONFIG), signer: OLD }, collateral: "{}", held: Promise.resolve(), asked: () => {}, verifies: true };
-  const verifier: Verifier = { ...dev, verifyAttestation: () => (node.verifies ? { ok: true, enclave: { address: OLD, release: "test-release-v1", config: "attested" } } : { ok: false, reason: "the quote does not verify" }) };
+  const verifier: Verifier = { ...dev, verifyAttestation: () => (node.verifies ? { ok: true, enclave: { address: OLD, pqPublicKey: MOCK_PQ_KEY, release: "test-release-v1", config: "attested" } } : { ok: false, reason: "the quote does not verify" }) };
   const trust = new NodeTrust({
     attestation: async () => { if (!node.answers) throw new Error("The server did not respond."); return HARDWARE; }, collateral: async () => { node.asked(); await node.held; return node.collateral; }, verifier: async () => verifier, releases: [RELEASE], devDigests: [], acceptsMock: false, nowMs: () => 0,
     vaultFacts: () => (node.vault === null ? null : Promise.resolve(node.vault)), onStatus: () => {}, onEnclaveChanged: () => {},

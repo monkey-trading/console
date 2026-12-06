@@ -44,9 +44,11 @@ describe("the session-key login", () => {
   });
 
   it("treats the key as dead once its registration expires by the node's clock", async () => {
-    const { store } = await connected();
+    const { client, store } = await connected();
     await loginSession(store, "setup");
     store.patch({ now: NODE_TIME + SESSION_KEY_TTL_MS });
+    expect(liveSessionKey(store)).not.toBeNull(); // a clock no chain point has confirmed ends no key
+    client.confirmedTs = NODE_TIME + SESSION_KEY_TTL_MS;
     expect(liveSessionKey(store)).toBeNull();
   });
 

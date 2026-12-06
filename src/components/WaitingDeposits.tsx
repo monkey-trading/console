@@ -10,6 +10,7 @@
 
 import { useEffect, useState } from "react";
 
+import { subscribeConfirmed } from "@/lib/engine/client";
 import { waitText } from "@/lib/deposit-wait";
 import { WaitingFollower } from "@/lib/deposit-wait-follow";
 import { EMPTY_VIEW, STALE_STATUS, UNCHECKED_STATUS, coverageNote, waitingHeading, waitingStatus, type WaitingView } from "@/lib/deposit-wait-reads";
@@ -33,7 +34,8 @@ export function WaitingDeposits() {
     const reads = { history: client.history.bind(client), pendingDeposit: client.stats.pendingDeposit, heldDeposit: client.stats.heldDeposit };
     const clock = { setTimeout: (run: () => void, ms: number) => setTimeout(run, ms), clearTimeout: (timer: ReturnType<typeof setTimeout> | undefined) => clearTimeout(timer), hidden: () => document.visibilityState === "hidden" };
     const follower = new WaitingFollower(reads, account, store.getSnapshot().stream, clock, (view) => setStored({ account, view }));
-    const stopEvents = client.subscribe((message) => follower.onMessage(message));
+    // Its rows follow only commands a chain point has confirmed.
+    const stopEvents = subscribeConfirmed(client, (message) => follower.onMessage(message));
     const stopFeed = client.watch((event) => {
       if (event.type === "feed") follower.onFeed(event.status);
     });

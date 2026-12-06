@@ -20,7 +20,7 @@ describe("the live client's queue totals", () => {
     const live = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: markets.vault, heartbeatMs: 5_000,
       loadVerifier: async () => acceptAll, releases: [], acceptsMock: true, fetch: node.fetch,
-      openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), nowMs: () => 1, challenge: () => "ab".repeat(32),
+      openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => 1, challenge: () => "ab".repeat(32),
     });
     await expect(live.withdrawalTotals()).resolves.toEqual({ count: 2, remaining: 9_000_000_000n, largest: 6_000_000_000n, head: 3_000_000_000n, seq: 5, complete: true, stable: true });
     // A second read within the walk's TTL reuses the answer instead of re-walking the queue's pages.
@@ -40,7 +40,7 @@ describe("the live client's queue totals", () => {
     const live = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: markets.vault, heartbeatMs: 5_000,
       loadVerifier: async () => acceptAll, releases: [], acceptsMock: true, fetch: node.fetch,
-      openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), nowMs: () => now, challenge: () => "ab".repeat(32),
+      openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => now, challenge: () => "ab".repeat(32),
     });
     // A queue longer than the walk's page cap reports a lower bound.
     node.signed("/v1/withdrawals?limit=200", () => page(1));
@@ -76,7 +76,7 @@ describe("the live client's queue totals", () => {
     const live = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: markets.vault, heartbeatMs: 5_000,
       loadVerifier: async () => acceptAll, releases: [], acceptsMock: true, fetch: node.fetch,
-      openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), nowMs: () => now, challenge: () => "ab".repeat(32),
+      openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => now, challenge: () => "ab".repeat(32),
     });
     const walked = () => node.requests.filter((r) => r.path.startsWith("/v1/withdrawals?limit=200")).length;
     // A walk succeeds and caches its answer; past the cache's TTL the next read walks again.

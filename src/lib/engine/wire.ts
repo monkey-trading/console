@@ -6,6 +6,8 @@ import type { MarketQuote, SignedWithdrawal, StreamMessage } from "./types";
 
 export const CHALLENGE_HEADER = "X-Engine-Challenge";
 export const SIGNATURE_HEADER = "X-Engine-Signature";
+/** The enclave's ML-DSA-65 signature over the same digest, which an identity with an ML-DSA key requires. */
+export const PQ_SIGNATURE_HEADER = "X-Engine-Signature-PQ";
 export const TIME_HEADER = "X-Engine-Time";
 export const SEQ_HEADER = "X-Engine-Seq";
 
@@ -22,13 +24,17 @@ export function isChallenge(value: string): boolean {
   return CHALLENGE_HEX.test(value);
 }
 
-/** One frame of a signed stream connection: `msg` is the message as the JSON text that was signed. */
+/**
+ * One frame of a signed stream connection: `msg` is the message as the JSON text that was signed, and `pq`, on a chain point, the
+ * ML-DSA-65 signature that confirms it and every frame before it. The verifier decides which versions the expected identity takes.
+ */
 export interface SignedFrame {
-  v: 1;
+  v: 1 | 2;
   n: number;
   time: number;
   msg: string;
   sig: string;
+  pq?: string;
 }
 
 /** A signed heartbeat: `head` is the last log offset the node has flushed, or null before the first. */
@@ -46,9 +52,10 @@ export function parseSignedFrame(text: string): SignedFrame | null {
     return null;
   }
   if (typeof value !== "object" || value === null) return null;
-  const { v, n, time, msg, sig } = value as Record<string, unknown>;
-  if (v !== 1 || !Number.isSafeInteger(n) || !Number.isSafeInteger(time) || typeof msg !== "string" || typeof sig !== "string") return null;
-  return { v, n: n as number, time: time as number, msg, sig };
+  const { v, n, time, msg, sig, pq } = value as Record<string, unknown>;
+  if ((v !== 1 && v !== 2) || !Number.isSafeInteger(n) || !Number.isSafeInteger(time) || typeof msg !== "string" || typeof sig !== "string") return null;
+  if (pq !== undefined && typeof pq !== "string") return null;
+  return { v, n: n as number, time: time as number, msg, sig, ...(pq === undefined ? {} : { pq }) };
 }
 
 /** A refusal of the connection's `quotes` op: an uncredited account, an unknown market, too many markets. */
@@ -78,9 +85,15 @@ export interface NoticeFrame {
   notice: StatusNotice | null;
 }
 
-export type FrameMessage = StreamMessage | Heartbeat | MarketQuote | QuoteError | WithdrawalEntry | CheckpointEntry | StatusFrame | NoticeFrame;
+/** The server's last frame when it ends a connection while it can still sign, such as when it stops: a chain point. */
+export interface CloseFrame {
+  type: "close";
+  reason: string;
+}
 
-/** Reads a verified frame's message: a log entry, a heartbeat, a quote, the server's status or the operator's notice; null for any other shape. */
+export type FrameMessage = StreamMessage | Heartbeat | MarketQuote | QuoteError | WithdrawalEntry | CheckpointEntry | StatusFrame | NoticeFrame | CloseFrame;
+
+/** Reads a verified frame's message: a log entry, a heartbeat, a quote, the server's status or the operator's notice, or its close; null for any other shape. */
 export function parseFrameMessage(msg: string): FrameMessage | null {
   let value: unknown;
   try {
@@ -101,6 +114,10 @@ export function parseFrameMessage(msg: string): FrameMessage | null {
   if (type === "notice") {
     const notice = noticeOf(value);
     return notice === undefined ? null : { type, notice };
+  }
+  if (type === "close") {
+    const { reason } = value as { reason?: unknown };
+    return typeof reason === "string" ? { type, reason } : null;
   }
   // The enclave signed these, so past their tag their shape is the engine's.
   if (type === "command" || type === "quote" || type === "withdrawal" || type === "checkpoint" || type === "status") return value as FrameMessage;

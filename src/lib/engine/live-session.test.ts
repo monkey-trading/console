@@ -18,7 +18,7 @@ async function browserFor() {
   const wasm = await readWasm();
   const browser: Browser = {
     fetch: async (input, init) => (String(input) === WASM_PATH ? new Response(wasm) : node.fetch(input, init)),
-    openSocket: () => { throw new Error("unused"); }, scheduler: new FakeScheduler(), nowMs: () => 0, loadGlue,
+    openSocket: () => { throw new Error("unused"); }, scheduler: new FakeScheduler(), nowMs: () => 0, monotonicMs: () => 0, loadGlue,
   };
   return browser;
 }
@@ -47,7 +47,7 @@ describe("createLiveClient", () => {
   });
 
   it("refuses a deployment with no node", async () => {
-    expect(() => createLiveClient(parseDeploy({}), { fetch, openSocket: () => { throw new Error("unused"); }, scheduler: new FakeScheduler(), nowMs: () => 0, loadGlue })).toThrow("missing its server, chain or vault settings");
+    expect(() => createLiveClient(parseDeploy({}), { fetch, openSocket: () => { throw new Error("unused"); }, scheduler: new FakeScheduler(), nowMs: () => 0, monotonicMs: () => 0, loadGlue })).toThrow("missing its server, chain or vault settings");
   });
 });
 

@@ -2,7 +2,16 @@
 
 import type { EngineEvent, MarketId, StreamMessage } from "../engine/types";
 import { describeEvent } from "../messages";
-import type { FeedLine } from "./state";
+
+export interface FeedLine {
+  id: number;
+  ts: number;
+  text: string;
+  /** The account the line is about, when it is about one. */
+  account?: string;
+  /** The log message the line comes from, whose withdrawal takes the line with it. */
+  offset?: string;
+}
 
 export const FEED_LIMIT = 150;
 
@@ -31,8 +40,48 @@ export function feedFrom(messages: readonly StreamMessage[], markets: readonly {
     message.events.flatMap((event) => {
       if (!isMine(event, mine)) return [];
       const text = describeEvent(event, symbolOf);
-      return text === null ? [] : [{ id: nextId(), ts: message.ts, text, ...("account" in event && event.account !== null ? { account: event.account.toLowerCase() } : {}) }];
+      return text === null ? [] : [{ id: nextId(), ts: message.ts, text, offset: message.offset, ...("account" in event && event.account !== null ? { account: event.account.toLowerCase() } : {}) }];
     }),
   );
   return lines.reverse().slice(0, FEED_LIMIT);
+}
+
+/** How many lines below the list's end are kept for a withdrawal to show again, of those a chain point has confirmed and, apart, of the rest. */
+const HELD_LIMIT = 4 * FEED_LIMIT;
+
+/**
+ * The lines the activity list's limit cut off, newest first, kept so that withdrawing lines no chain point confirmed shows the ones
+ * they pushed below the end again, as a list that never showed them would. The confirmed lines count against their own limit and the
+ * unconfirmed against theirs, so no run of unconfirmed lines evicts a confirmed one. Not part of the snapshot.
+ */
+export class FeedHold {
+  private held: FeedLine[] = [];
+
+  /** `unconfirmed` names the log messages shown that no chain point has confirmed yet. */
+  constructor(private readonly unconfirmed: () => readonly string[]) {}
+
+  /** `lines` above `feed`, cut to the limit, keeping what the cut takes. */
+  add(lines: readonly FeedLine[], feed: readonly FeedLine[]): FeedLine[] {
+    const all = [...lines, ...feed];
+    this.held = [...all.slice(FEED_LIMIT), ...this.held];
+    if (this.held.length > HELD_LIMIT) this.bound();
+    return all.slice(0, FEED_LIMIT);
+  }
+
+  /** `feed`'s lines that `keep` holds to, filled to the limit from the kept lines below its end. */
+  keep(feed: readonly FeedLine[], keep: (line: FeedLine) => boolean): FeedLine[] {
+    const kept = feed.filter(keep);
+    const held = this.held.filter(keep);
+    const refill = held.slice(0, Math.max(0, FEED_LIMIT - kept.length));
+    this.held = held.slice(refill.length);
+    return [...kept, ...refill];
+  }
+
+  /** Keeps the newest `HELD_LIMIT` confirmed lines and, apart, the newest `HELD_LIMIT` unconfirmed ones. */
+  private bound(): void {
+    const unconfirmed = new Set(this.unconfirmed());
+    let confirmed = 0;
+    let pending = 0;
+    this.held = this.held.filter((line) => (line.offset !== undefined && unconfirmed.has(line.offset) ? ++pending : ++confirmed) <= HELD_LIMIT);
+  }
 }

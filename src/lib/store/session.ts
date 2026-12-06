@@ -22,6 +22,7 @@ import { notifyFor } from "./acting";
 import { DISCONNECTED, domainOf, errorText, notBusy, prompting, REQUEST_TTL_MS } from "./signing";
 import type { NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
+import { confirmedNow } from "./unconfirmed";
 
 /** What the login asks the wallet to sign, shown in the prompt and passed to the wallet. */
 const authorizeSummary = (expiresAt: number, name: string | null) => `authorize this browser to trade on ${name === null ? "your account" : name} until ${formatStamp(expiresAt)} UTC`;
@@ -29,14 +30,13 @@ const authorizeSummary = (expiresAt: number, name: string | null) => `authorize 
 /** The live session key, or null when none is registered or the node's clock has passed its registration. */
 export function liveSessionKey(store: ConsoleStore): SessionKeySigner | null {
   const key = store.sessionKey;
-  const { sessionExpiresAt, now } = store.getSnapshot();
-  return key !== null && sessionExpiresAt > now ? key : null;
+  return key !== null && store.getSnapshot().sessionExpiresAt > confirmedNow(store) ? key : null;
 }
 
 /** The live key of the account the terminal acts for: the connection's own for the main account, otherwise the sub-account's. */
 export function actingKey(store: ConsoleStore): SessionKeySigner | null {
-  const { subAccounts, now } = store.getSnapshot();
-  return subAccounts.acting === null ? liveSessionKey(store) : store.subKeys.live(subAccounts.acting, now);
+  const { acting } = store.getSnapshot().subAccounts;
+  return acting === null ? liveSessionKey(store) : store.subKeys.live(acting, confirmedNow(store));
 }
 
 /** What a stored key for `account` (the wallet's own unless a sub-account is named) is scoped to. */
