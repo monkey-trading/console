@@ -148,12 +148,11 @@ export function underlyingOf(symbol: string): string {
 }
 
 /**
- * The order that buys `side` at the price shown, or sells a holding of it back, bounded by `boundBps`, the underlying's slippage limit,
- * which a strike keeps from its listing: a buy of yes and a sale of no are buy orders, each quoting the yes price it deals at.
+ * The order that buys `side` at the price shown, bounded by `boundBps`, the underlying's slippage limit, which a strike keeps from its
+ * listing: yes is a buy order at the yes ask, and no a sell order at the yes bid, one less the no ask. A sale back is `sellBackOrder`.
  */
-export function betOrder(side: BetSide, action: "buy" | "sell", yes: BetPrices, boundBps: number): BetOrder {
-  const buyOrder = (side === "yes") === (action === "buy");
-  return { side: buyOrder ? "buy" : "sell", quoted: buyOrder ? yes.ask : yes.bid, maxSlippageBps: boundBps };
+export function betOrder(side: BetSide, yes: BetPrices, boundBps: number): BetOrder {
+  return side === "yes" ? { side: "buy", quoted: yes.ask, maxSlippageBps: boundBps } : { side: "sell", quoted: yes.bid, maxSlippageBps: boundBps };
 }
 
 /** The order that sells a holding back at the price its row shows, bounded by `boundBps`, or null while the question has no price. */

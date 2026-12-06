@@ -36,9 +36,10 @@ export function formatStrike(strike: Fixed): string {
   return `$${formatFixedPlaces(strike, strike % SCALE === 0n ? 0 : 2)}`;
 }
 
-/** A contract's price to the tenth of a cent, such as `$0.423`. */
-export function formatBetPrice(price: Fixed): string {
-  return `$${formatFixedPlaces(price, 3)}`;
+/** A contract's price to the tenth of a cent, such as `$0.423`; `up` rounds an averaged price up, so it never shows less than was paid. */
+export function formatBetPrice(price: Fixed, up = false): string {
+  const tenth = SCALE / 1_000n;
+  return `$${formatFixedPlaces(up && price % tenth !== 0n ? (price / tenth + 1n) * tenth : price, 3)}`;
 }
 
 /**
@@ -163,7 +164,8 @@ export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_fil
     // a price strictly between 0 and 1 a contract, so a payout between nothing and the contracts is a refund
     // (the engine's `docs/trading-rules.md`, "Binary options": Prices, Settlement).
     if (paid === 0n) return `Bet lost: ${contracts}, nothing paid`;
-    return paid === abs(held) ? `Bet won: ${contracts}, ${formatBetAmount(paid)} received` : `Bet cancelled: ${contracts}, the price paid of ${formatBetAmount(paid)} refunded in full`;
+    // A refund repays an averaged price, which the engine rounds down past the tenth of a cent, so it is shown rounded up to what was paid.
+    return paid === abs(held) ? `Bet won: ${contracts}, ${formatBetAmount(paid)} received` : `Bet cancelled: ${contracts}, the price paid of ${formatBetAmount(paid, true)} refunded in full`;
   }
   const qty = fixedFromWire(event.qty);
   const after = fixedFromWire(event.held);
@@ -179,4 +181,11 @@ export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_fil
 /** The account's latest bets bought, sold back and settled from its history, newest first, at most `limit` of them, each with its time and line. */
 export function betHistoryLines(history: readonly HistoryEvent[], limit: number): { cursor: string; ts: number; text: string }[] {
   return history.flatMap((entry) => (entry.type === "binary_filled" || entry.type === "binary_payout" ? [{ cursor: entry.cursor, ts: entry.ts, text: describeBetEvent(entry) }] : [])).slice(0, limit);
+}
+
+/** What a buy of `contracts` of `side` did, from what the account held in its question before (`before`) and after (`held`), yes positive: told as bought, or as sold back when it reduced a holding of the other side. */
+export function describeBetFill(side: BetSide, contracts: Fixed, before: Fixed, held: Fixed): string {
+  const abs = (value: Fixed) => (value < 0n ? -value : value);
+  if (abs(held) > abs(before) && (held > 0n) === (side === "yes")) return `Bought ${contractsOf(contracts, side)}.`;
+  return `Your order sold back ${contractsOf(contracts, side === "yes" ? "no" : "yes")} you held on this question.`;
 }

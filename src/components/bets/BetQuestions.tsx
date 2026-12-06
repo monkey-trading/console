@@ -5,7 +5,7 @@
 import { useState } from "react";
 
 import type { BetBoard, BetSide } from "@/lib/bets";
-import { knownQty, pendingStands, type PendingFill } from "@/lib/bet-ticket";
+import { knownQty, standingFills, withFill, type PendingFill } from "@/lib/bet-ticket";
 import type { ConsoleState } from "@/lib/store/state";
 import { actingAddress } from "@/lib/sub-accounts";
 import { expiryName, SETTLE_NOTE } from "@/lib/bet-words";
@@ -30,12 +30,12 @@ export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean
   const [underlyingId, setUnderlyingId] = useState<number | null>(null);
   const [expiryKey, setExpiryKey] = useState<string | null>(null);
   const [chosenBet, setChosenBet] = useState<{ market: number; side: BetSide } | null>(null);
-  // The last fill, until the account read moves past it: until then the read may not hold it, and a buy of the other side could sell it back.
-  const [pending, setPending] = useState<PendingFill | null>(null);
+  // Each question's last fill, until the account read moves past it: until then the read may not hold it, and a buy of the other side could sell it back.
+  const [pending, setPending] = useState<readonly PendingFill[]>([]);
   const holdings = useConsoleValue((s) => s.account?.binaries);
   const account = useSelected(selectAccount);
-  const standing = pendingStands(pending, account, holdings) ? pending : null;
-  if (pending !== null && standing === null) setPending(null);
+  const standing = standingFills(pending, account, holdings);
+  if (standing.length !== pending.length) setPending(standing);
   const underlying = board.underlyings.find((u) => u.market === underlyingId) ?? board.underlyings[0];
   // A bet is bounded by its underlying's slippage limit, which each of its strikes keeps from its listing.
   const boundBps = useConsoleValue((s) => s.markets.find((m) => m.id === underlying?.market)?.view.max_slippage_bps ?? null);
@@ -81,7 +81,7 @@ export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean
                     held={knownQty(strike.market, holdings, standing)}
                     chosen={chosenBet?.market === strike.market ? chosenBet.side : null}
                     onChoose={(side) => setChosenBet(side === null ? null : { market: strike.market, side })}
-                    onFilled={(held, before) => { if (account !== null) setPending({ account: account.toLowerCase(), market: strike.market, before, held }); }}
+                    onFilled={(held, before) => { if (account !== null) setPending((fills) => withFill(fills, { account: account.toLowerCase(), market: strike.market, before, held })); }}
                   />
                 ))}
               </ul>

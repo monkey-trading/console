@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BetHolding, BetStrike } from "./bets";
-import { knownQty, pendingStands, sellBackBlock, sideOffer } from "./bet-ticket";
+import { knownQty, pendingStands, sellBackBlock, sideOffer, standingFills, withFill } from "./bet-ticket";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -42,14 +42,26 @@ describe("a fill the account read does not show yet", () => {
     expect(pendingStands({ ...pending, before: fixedFromInt(5), held: fixedFromInt(8) }, ME, [holding("yes")])).toBe(true);
     expect(pendingStands(pending, "0xdef", [])).toBe(false);
     expect(pendingStands(pending, null, [])).toBe(false);
-    expect(pendingStands(null, ME, [])).toBe(false);
+  });
+
+  it("keeps each question's fill on its own, so a fill on one question never releases another's", () => {
+    const second = { account: "0xabc", market: 12, before: 0n, held: fixedFromInt(-3) };
+    const fills = withFill(withFill([], pending), second);
+    expect(fills).toEqual([pending, second]);
+    // The read shows the second fill: the first still stands.
+    const read = [{ ...holding("no"), market: 12, contracts: fixedFromInt(3) }];
+    expect(standingFills(fills, ME, read)).toEqual([pending]);
+    // A later fill on the same question takes the earlier one's place.
+    expect(withFill(fills, { ...pending, held: fixedFromInt(8) })).toEqual([second, { ...pending, held: fixedFromInt(8) }]);
+    // Another account's fills do not stand for this one.
+    expect(standingFills([...fills, { ...pending, account: "0xdef" }], ME, [])).toEqual(fills);
   });
 
   it("is what the account holds in its question while it stands, so the other side of a fresh Yes is not offered", () => {
-    expect(knownQty(11, [], pending)).toBe(fixedFromInt(5));
-    expect(knownQty(12, [], pending)).toBe(0n);
-    expect(knownQty(11, [holding("no")], null)).toBe(fixedFromInt(-5));
-    expect(sideOffer(STRIKE, "no", knownQty(11, [], pending), "BTC-USD")).toEqual({ open: false, why: "You hold Yes contracts on this question. Sell them back before you buy No." });
+    expect(knownQty(11, [], [pending])).toBe(fixedFromInt(5));
+    expect(knownQty(12, [], [pending])).toBe(0n);
+    expect(knownQty(11, [holding("no")], [])).toBe(fixedFromInt(-5));
+    expect(sideOffer(STRIKE, "no", knownQty(11, [], [pending]), "BTC-USD")).toEqual({ open: false, why: "You hold Yes contracts on this question. Sell them back before you buy No." });
   });
 });
 

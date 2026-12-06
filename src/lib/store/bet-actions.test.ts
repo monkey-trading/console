@@ -14,7 +14,7 @@ const DOMAIN = requestDomain(vectors.chain_id, VAULT);
 const ME = vectors.account;
 const TERMS = { nonce: 4, expiresAt: NODE_TIME + REQUEST_TTL_MS };
 const STRIKE = 1_073_741_830;
-const BUY: BetRequest = { market: STRIKE, contracts: fixedFromInt(5), order: { side: "sell", quoted: parseFixed("0.6") ?? 0n, maxSlippageBps: 25 }, sellBack: false, summary: "buy 5 No contracts at $0.400 each on whether BTC will be at or above $99,000 at 08:00 UTC on 29 October" };
+const BUY: BetRequest = { market: STRIKE, contracts: fixedFromInt(5), order: { side: "sell", quoted: parseFixed("0.6") ?? 0n, maxSlippageBps: 25 }, sellBack: false, summary: "buy 5 No contracts at $0.400 each on whether BTC will settle at or above $99,000 at 08:00 UTC on 29 October" };
 const filled: EngineEvent[] = [{ type: "order_accepted", account: ME, client_id: 1, order_id: 9 }, { type: "binary_filled", account: ME, market: STRIKE, side: "sell", qty: "5", price: "0.6", cash: "-2", held: "-5" }];
 
 /** A logged-in store over a node that answers `events`. */

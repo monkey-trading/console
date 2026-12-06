@@ -49,7 +49,7 @@ async function buy(market: number, side: "yes" | "no", contracts: number): Promi
     const { expiry, strike } = await questionOf(market);
     const yes = strike.yes;
     if (yes === null) throw new Error(`question ${market} has no price`);
-    const order = betOrder(side, "buy", yes, boundBps());
+    const order = betOrder(side, yes, boundBps());
     const summary = describeBetRequest("buy", side, fixedFromInt(contracts), side === "yes" ? yes.ask : SCALE - yes.bid, "BTC-USD", strike.strike, expiry.expiryMs);
     if ((await placeBet(rig.store, { market, contracts: fixedFromInt(contracts), order, sellBack: false, summary }, "bet")) !== null) return true;
     if (snapshot().notices.bet?.text.startsWith("The price changed before your order reached the server") !== true) return false;

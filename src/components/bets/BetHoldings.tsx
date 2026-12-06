@@ -5,7 +5,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { heldQty, sellBackOrder, strikeOf, type BetBoard, type BetHolding } from "@/lib/bets";
-import { pendingStands, sellBackBlock, type PendingFill } from "@/lib/bet-ticket";
+import { sellBackBlock, standingFills, withFill, type PendingFill } from "@/lib/bet-ticket";
 import { betQuestion, contractsOf, describeBetRequest, formatBetAmount, formatBetPrice, SELL_BACK_TIP } from "@/lib/bet-words";
 import { SCALE } from "@/lib/fixed";
 import { placeBet } from "@/lib/store/bet-actions";
@@ -43,11 +43,11 @@ interface RowProps {
 export function BetHoldings({ board }: { board: BetBoard }) {
   const { connected, readOnly, read, readFailed, holdings, account } = useSelected(selectHolder);
   const [selling, setSelling] = useState<number | null>(null);
-  // The last sale back that filled, until the account read moves past it: until then the read still lists the holding it sold.
-  const [sold, setSold] = useState<PendingFill | null>(null);
-  const standing = pendingStands(sold, account, holdings) ? sold : null;
-  if (sold !== null && standing === null) setSold(null);
-  const shown = (holdings ?? []).filter((holding) => standing === null || standing.market !== holding.market || standing.held !== 0n);
+  // Each sale back that filled, until the account read moves past it: until then the read still lists the holding it sold.
+  const [sold, setSold] = useState<readonly PendingFill[]>([]);
+  const standing = standingFills(sold, account, holdings);
+  if (standing.length !== sold.length) setSold(standing);
+  const shown = (holdings ?? []).filter((holding) => !standing.some((fill) => fill.market === holding.market && fill.held === 0n));
   const [lastSold, setLastSold] = useState<number | null>(null);
   const [announce, setAnnounce] = useState("");
   const gate = useSignGate(`${useId()}-gate`);
@@ -67,7 +67,7 @@ export function BetHoldings({ board }: { board: BetBoard }) {
               <HoldingRow
                 key={holding.market} holding={holding} board={board} readOnly={readOnly} gate={gate} selling={selling} lastSold={lastSold} account={account}
                 onSell={(market) => { setSelling(market); setLastSold(market); setAnnounce(""); }}
-                onSold={(fill, said) => { setSelling(null); setAnnounce(said); if (fill !== null) setSold(fill); }}
+                onSold={(fill, said) => { setSelling(null); setAnnounce(said); if (fill !== null) setSold((fills) => withFill(fills, fill)); }}
               />
             ))}
           </ul>
@@ -116,7 +116,7 @@ function HoldingRow({ holding, board, readOnly, gate, selling, lastSold, account
       <p id={`${id}-question`} className="text-data text-fg">{betQuestion(holding.underlying, holding.strike, holding.expiryMs)}</p>
       <dl className="mt-1 space-y-1">
         <Row label="Holding" tip="This is the answer your contracts pay out on, and the number of contracts you hold." value={contractsOf(holding.contracts, holding.side)} tone="glow" />
-        <Row label="Price paid" tip="This is the average price you paid for each contract." value={formatBetPrice(holding.paidPerContract)} />
+        <Row label="Price paid" tip="This is the average price you paid for each contract." value={formatBetPrice(holding.paidPerContract, true)} />
         <Row label="Selling back pays" tip={SELL_BACK_TIP} value={holding.sellBack === null ? "—" : formatBetAmount(holding.sellBack)} />
         <Row label="Pays if right" tip="This is what the holding pays at expiry if your answer is right, which is 1 USDC for each contract." value={formatBetAmount(holding.payoutIfWins)} />
       </dl>

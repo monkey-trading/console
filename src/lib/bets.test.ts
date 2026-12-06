@@ -82,13 +82,8 @@ describe("underlyingOf", () => {
 describe("betOrder", () => {
   const yes = { bid: f("0.6"), ask: f("0.636") };
   it("buys yes with a buy at the yes ask and no with a sell at the yes bid, each carrying its bound", () => {
-    expect(betOrder("yes", "buy", yes, 25)).toEqual({ side: "buy", quoted: f("0.636"), maxSlippageBps: 25 });
-    expect(betOrder("no", "buy", yes, 25)).toEqual({ side: "sell", quoted: f("0.6"), maxSlippageBps: 25 });
-  });
-
-  it("sells yes back with a sell at the yes bid and no back with a buy at the yes ask", () => {
-    expect(betOrder("yes", "sell", yes, 5)).toEqual({ side: "sell", quoted: f("0.6"), maxSlippageBps: 5 });
-    expect(betOrder("no", "sell", yes, 5)).toEqual({ side: "buy", quoted: f("0.636"), maxSlippageBps: 5 });
+    expect(betOrder("yes", yes, 25)).toEqual({ side: "buy", quoted: f("0.636"), maxSlippageBps: 25 });
+    expect(betOrder("no", yes, 5)).toEqual({ side: "sell", quoted: f("0.6"), maxSlippageBps: 5 });
   });
 });
 

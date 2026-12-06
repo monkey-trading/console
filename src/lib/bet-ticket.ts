@@ -27,13 +27,23 @@ export interface PendingFill {
  * which shows it has read the fill or something newer, the signed fill's holding is what the account holds. No time releases it, so a read
  * that fails or lags leaves the fill in force; a fill of another account (the terminal acting for another) does not stand.
  */
-export function pendingStands(pending: PendingFill | null, account: string | null, holdings: readonly BetHolding[] | undefined): pending is PendingFill {
-  return pending !== null && account !== null && pending.account === account.toLowerCase() && heldQty(holdings, pending.market) === pending.before;
+export function pendingStands(pending: PendingFill, account: string | null, holdings: readonly BetHolding[] | undefined): boolean {
+  return account !== null && pending.account === account.toLowerCase() && heldQty(holdings, pending.market) === pending.before;
 }
 
-/** What the account holds in `market`, yes positive and no negative, as far as the page knows: a standing fill's holding, else the read's. */
-export function knownQty(market: MarketId, holdings: readonly BetHolding[] | undefined, standing: PendingFill | null): Fixed {
-  return standing !== null && standing.market === market ? standing.held : heldQty(holdings, market);
+/** The fills of `fills` that still stand for `account`, each question's on its own, so one question's fill never releases another's. */
+export function standingFills(fills: readonly PendingFill[], account: string | null, holdings: readonly BetHolding[] | undefined): PendingFill[] {
+  return fills.filter((fill) => pendingStands(fill, account, holdings));
+}
+
+/** `fills` with `fill` in place of an earlier fill of its account and question, which it follows on from. */
+export function withFill(fills: readonly PendingFill[], fill: PendingFill): PendingFill[] {
+  return [...fills.filter((held) => held.account !== fill.account || held.market !== fill.market), fill];
+}
+
+/** What the account holds in `market`, yes positive and no negative, as far as the page knows: its standing fill's holding, else the read's. */
+export function knownQty(market: MarketId, holdings: readonly BetHolding[] | undefined, standing: readonly PendingFill[]): Fixed {
+  return standing.find((fill) => fill.market === market)?.held ?? heldQty(holdings, market);
 }
 
 /**

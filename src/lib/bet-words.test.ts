@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BinaryEvent, BinaryUntradable } from "./engine/binary-types";
 import type { HistoryEvent } from "./engine/types";
-import { betHistoryLines, betQuestion, describeBetEvent, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, formatBetBound, formatBetPrice, formatStrike, untradableText } from "./bet-words";
+import { betHistoryLines, betQuestion, describeBetEvent, describeBetFill, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, formatBetBound, formatBetPrice, formatStrike, untradableText } from "./bet-words";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -26,8 +26,9 @@ describe("the question", () => {
 });
 
 describe("figures", () => {
-  it("shows a price to the tenth of a cent and a strike as dollars", () => {
+  it("shows a price to the tenth of a cent and a strike as dollars, an averaged price rounded up so it never shows less than was paid", () => {
     expect(formatBetPrice(f("0.4"))).toBe("$0.400");
+    expect([formatBetPrice(f("0.423666666"), true), formatBetPrice(f("0.423"), true), formatBetPrice(f("0.423666666"))]).toEqual(["$0.424", "$0.423", "$0.423"]);
     expect(formatStrike(fixedFromInt(1_234_567))).toBe("$1,234,567");
   });
 
@@ -98,6 +99,18 @@ describe("describeBetRefusal", () => {
   });
 });
 
+describe("describeBetFill", () => {
+  it("tells a buy that added to the side bought as bought", () => {
+    expect(describeBetFill("yes", fixedFromInt(5), 0n, fixedFromInt(5))).toBe("Bought 5 Yes contracts.");
+    expect(describeBetFill("no", fixedFromInt(1), fixedFromInt(-2), fixedFromInt(-3))).toBe("Bought 1 No contract.");
+  });
+
+  it("tells a buy that reduced a holding of the other side, which the page had not yet read, as a sale back of it", () => {
+    expect(describeBetFill("no", fixedFromInt(3), fixedFromInt(5), fixedFromInt(2))).toBe("Your order sold back 3 Yes contracts you held on this question.");
+    expect(describeBetFill("yes", fixedFromInt(2), fixedFromInt(-2), 0n)).toBe("Your order sold back 2 No contracts you held on this question.");
+  });
+});
+
 describe("describeBetEvent", () => {
   const filled = (side: "buy" | "sell", qty: string, price: string, cash: string, held: string): Extract<BinaryEvent, { type: "binary_filled" }> => ({ type: "binary_filled", account: ME, market: 11, side, qty, price, cash, held });
   const payout = (qty: string, paid: string): Extract<BinaryEvent, { type: "binary_payout" }> => ({ type: "binary_payout", account: ME, market: 11, qty, payout: paid });
@@ -117,6 +130,8 @@ describe("describeBetEvent", () => {
     expect(describeBetEvent(payout("6", "6"))).toBe("Bet won: 6 Yes contracts, $6.00 received");
     expect(describeBetEvent(payout("-2", "0"))).toBe("Bet lost: 2 No contracts, nothing paid");
     expect(describeBetEvent(payout("3", "1.269"))).toBe("Bet cancelled: 3 Yes contracts, the price paid of $1.269 refunded in full");
+    // 1 Yes at $0.423 and 2 at $0.424 average down to 0.423666666 a contract, which the refund repays: what was paid, $1.271, is shown.
+    expect(describeBetEvent(payout("3", "1.270999998"))).toBe("Bet cancelled: 3 Yes contracts, the price paid of $1.271 refunded in full");
   });
 
   it("lists the history's bets newest first, at most the number asked, and nothing else", () => {

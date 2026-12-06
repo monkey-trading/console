@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { withdrawableOf } from "@/lib/account-figures";
 import { betOrder, checkBet, heldQty, type BetExpiry, type BetSide, type BetStrike } from "@/lib/bets";
 import type { SideOffer } from "@/lib/bet-ticket";
-import { contractsOf, describeBetProblem, describeBetRequest, describeMaxLoss, formatBetAmount, formatBetPrice, formatContracts } from "@/lib/bet-words";
+import { describeBetFill, describeBetProblem, describeBetRequest, describeMaxLoss, formatBetAmount, formatBetPrice, formatContracts } from "@/lib/bet-words";
 import type { Fixed } from "@/lib/fixed";
 import { placeBet } from "@/lib/store/bet-actions";
 
@@ -57,7 +57,7 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale, boun
   const submit = () => {
     if (!ready || check?.ok !== true || price === null || strike.yes === null || boundBps === null) return;
     // The order quotes the yes price behind the price shown, the ask for Yes and the bid, one less the No ask, for No, and carries its bound.
-    const order = betOrder(side, "buy", strike.yes, boundBps);
+    const order = betOrder(side, strike.yes, boundBps);
     const before = heldQty(account?.binaries, strike.market);
     const summary = describeBetRequest("buy", side, check.contracts, price, underlying, strike.strike, expiry.expiryMs);
     setPending(true);
@@ -65,7 +65,7 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale, boun
     void placeBet(store, { market: strike.market, contracts: check.contracts, order, sellBack: false, summary }, "bet").then((held) => {
       if (held === null) return;
       onFilled(held, before);
-      setAnnounce(`Bought ${contractsOf(check.contracts, side)}.`);
+      setAnnounce(describeBetFill(side, check.contracts, before, held));
     }).finally(() => setPending(false));
   };
   return (
