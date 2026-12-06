@@ -181,7 +181,8 @@ export class SessionList {
     if (account === undefined) return;
     for (const event of message.events) {
       if ((event.type !== "session_key_registered" && event.type !== "session_key_revoked") || event.account.toLowerCase() !== account) continue;
-      // A revocation of this browser's own key has already ended the connection, on every page, in the store (`noteSessionRevoked`), so no read starts.
+      // A revocation of this browser's own key ends the connection once a chain point confirms it (`noteSessionRevoked`); a read started
+      // before then finds the wallet gone, and its answer is dropped.
       if (this.mayRead()) void this.read();
       return;
     }

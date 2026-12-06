@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { RESUME_WINDOW_MS } from "./live-frames";
 import { UNCONFIRMED } from "./live-stream";
-import { connection, HEARTBEAT_MS, sendOf, started } from "./live-stream-kit";
-import { acceptAll, scriptedFrames, settle } from "./test-kit";
+import { connection, HEARTBEAT_MS, OTHER, sendOf, started } from "./live-stream-kit";
+import { acceptAll, MOCK_PQ_KEY, scriptedFrames, settle } from "./test-kit";
 import { vectorConnection } from "./test-vectors";
 import type { Verifier } from "./verifier";
 
@@ -80,6 +80,26 @@ describe("what only a confirmed message may change", () => {
     expect([t.messages.map((m) => m.offset), t.confirmed]).toEqual([["1206:0"], []]);
     t.sockets[0]?.receive('{"type":"point","n":2,"pq":"p"}');
     expect(t.confirmed).toEqual(["1206:0", "1206:1", "withdrawal 3"]);
+  });
+
+  it("takes nothing more from the moment another signer is named, by a frame's point or a bare one, until the node attests that signer", async () => {
+    const FIRST = "0x0000000000000000000000000000000000000001"; // the scripted verifier's enclave
+    for (const point of [frame(1, command(1207), true), '{"type":"point","n":1,"pq":"p"}']) {
+      let attested = FIRST;
+      const t = await started({ verifier: { ...scripted, verifyMockAttestation: () => ({ ok: true, enclave: { address: attested, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) } });
+      t.sockets[0]?.receive(frame(0, command(1206)));
+      t.trust.heedSigner({ epoch: 2, address: OTHER });
+      t.sockets[0]?.receive(point);
+      expect([t.messages.map((m) => m.offset), t.confirmed, t.sockets[0]?.closed], point).toEqual([["1206:0"], [], true]);
+      expect(t.problems, point).toEqual([t.trust.whyRefused(FIRST)]);
+      // No connection opens while the node attests the key put aside; the one to the signer named resumes from nothing confirmed, so what the other showed is withdrawn.
+      await reconnect(t);
+      expect(t.sockets, point).toHaveLength(1);
+      attested = OTHER;
+      t.scheduler.advance(2_000);
+      await settle();
+      expect([t.sockets.length, t.unconfirmed, t.confirmed], point).toEqual([2, [{ offsets: ["1206:0"], fromMs: time }], []]);
+    }
   });
 
   it("never takes them from a connection that ends before a chain point confirms them", async () => {
@@ -202,6 +222,23 @@ describe("a connection that ends", () => {
     t.sockets[0]?.drop("close");
     expect(t.feeds).toEqual(["live", "stale"]);
     expect(t.feedTimes.at(-1)).toBe(time);
+  });
+
+  it("names what it showed and no chain point has confirmed, on the open connection and once it ends", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(frame(0, command(1205), true));
+    t.sockets[0]?.receive(frame(1, command(1206)));
+    expect(t.stream.unconfirmed()).toEqual({ offsets: ["1206:0"], fromMs: time });
+    t.sockets[0]?.drop("close");
+    expect(t.stream.unconfirmed()).toEqual({ offsets: ["1206:0"], fromMs: time });
+  });
+
+  it("names the device's time as the feed goes stale when no chain point has confirmed a frame, never a frame's own", async () => {
+    const clock = { ms: time - 20_000 };
+    const t = await started({ verifier: scripted, clock });
+    t.sockets[0]?.receive(frame(0, command(1205)));
+    t.sockets[0]?.drop("close");
+    expect([t.feeds, t.feedTimes.at(-1)]).toEqual([["live", "stale"], time - 20_000]);
   });
 
   it("is resumed at the live end after the window, withdrawing what no chain point confirmed", async () => {

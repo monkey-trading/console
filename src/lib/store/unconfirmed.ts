@@ -1,8 +1,9 @@
 /**
  * What the store does when the stream withdraws log messages that no chain point confirmed, as a connection that resumes at the live
  * end after a long interruption does: nothing they showed stays on screen. What they showed alone is taken away here: their activity
- * lines and account notice, the stream's marks, and the chart's candles from their time on. The feed's return then reads the rest again
- * from signed answers: markets and the house, the account's positions, orders and history, and the chart's series.
+ * lines, which bring back the lines they pushed below the list's end, their account notice, the stream's marks, and the chart's candles
+ * from their time on. The feed's return then reads the rest again from signed answers: markets and the house, the account's positions,
+ * orders and history, and the chart's series.
  */
 
 import { TIMEFRAMES, type Bar, type TimeframeId } from "../bars";
@@ -11,8 +12,9 @@ import type { ConsoleStore } from "./store";
 
 /**
  * The stream's connection ended: nothing a frame no chain point confirmed may hold state that a later confirmed frame or signed read
- * cannot take back. The streamed marks go, and the node clock goes back to the last frame a chain point confirmed, `confirmedMs`; the
- * feed's return reads the rest again. What acts on a message, a revoked key or a credited deposit, takes only confirmed ones.
+ * cannot take back. The streamed marks go, and the node clock goes back to `confirmedMs`, the time of the last frame a chain point
+ * confirmed, or the device's before one; the feed's return reads the rest again. What acts on a message, a revoked key or a credited
+ * deposit, takes only confirmed ones.
  */
 export function dropProvisional(store: ConsoleStore, confirmedMs: number | undefined): void {
   store.pacing?.forget();
@@ -27,7 +29,7 @@ export function withdrawUnconfirmed(store: ConsoleStore, offsets: readonly strin
   const shown = (offset: string | undefined) => offset !== undefined && offsets.includes(offset);
   const notices = { ...state.notices };
   if (shown(notices.account?.offset)) delete notices.account;
-  store.patch({ feed: state.feed.filter((line) => !shown(line.offset)), notices, ...(fromMs === null ? {} : { bars: barsBefore(store, fromMs) }) });
+  store.patch({ feed: store.feedHold.keep(state.feed, (line) => !shown(line.offset)), notices, ...(fromMs === null ? {} : { bars: barsBefore(store, fromMs) }) });
   // The series are read again from the signed marks route as the chart asks for them.
   if (fromMs !== null) store.barsSeed.reset();
 }

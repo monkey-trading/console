@@ -20,12 +20,12 @@ function session(resume: Resume | null = null, budgetMs = 7_000) {
     scheduler, monotonicMs: () => scheduler.now, heartbeatMs: budgetMs - 2_000, onDeadline: (reason) => deadlines.push(reason),
     onConfirmed: (shown) => { points += 1; if (shown.length > 0) confirmed.push(shown.map((s) => s.offset)); },
   });
-  /** Verifies `msg` in a frame and reports what its log message comes to, as the stream does. */
+  /** Verifies `msg` in a frame and takes it, reporting what its log message comes to, as the stream does once its own checks pass. */
   const receive = (msg: string, point = false) => {
     const verdict = opened.verify(frame(msg, point));
     if (!verdict.ok) return verdict.reason;
     const { offset } = JSON.parse(msg) as { offset?: string };
-    return offset === undefined ? "new" : opened.resent(offset, msg, 1);
+    return opened.take(offset === undefined ? null : { offset, msg, ts: 1 });
   };
   return { opened, scheduler, deadlines, receive, confirmed, points: () => points };
 }
@@ -154,9 +154,28 @@ describe("a frame session", () => {
     expect(opened.confirmPoint('{"type":"point","n":0,"pq":"p"}').ok).toBe(true);
     receive(command(1208));
     expect(opened.confirmPoint('{"type":"point","n":0,"pq":"p"}').ok).toBe(true);
-    // The point's frame confirms what came before it, then its own message once it is shown.
-    expect(confirmed).toEqual([["1205:0", "1206:0"], ["1207:0"], ["1208:0"]]);
-    expect(points()).toBe(4); // the bare point after 1207, with no new log message, still confirms
+    // The point's frame confirms what came before it and its own message once it is taken.
+    expect(confirmed).toEqual([["1205:0", "1206:0", "1207:0"], ["1208:0"]]);
+    expect(points()).toBe(3); // the bare point after 1207, with no new log message, still confirms
+  });
+
+  it("passes on nothing a point's frame confirms until the frame is taken, and nothing at all for a frame the stream refuses", () => {
+    const { opened, receive, confirmed, points } = session();
+    receive(command(1205));
+    expect(opened.verify(frame(command(1206), true)).ok).toBe(true);
+    expect([confirmed, points(), opened.pending().map((s) => s.offset)]).toEqual([[], 0, ["1205:0"]]);
+    // The stream refused the frame after its signatures verified, as for a signer the vault has put aside: the connection ends on it.
+    expect(opened.end(0)).toEqual({ after: null, shown: [{ offset: "1205:0", msg: command(1205), ts: 1 }], lastFrameMs: 0 });
+    expect([confirmed, points()]).toEqual([[], 0]);
+  });
+
+  it("names what was shown and not confirmed, on this connection and the one it resumes, newest last", () => {
+    const shown = [{ offset: "1205:0", msg: command(1205), ts: 1 }, { offset: "1206:0", msg: command(1206), ts: 1 }];
+    const { opened, receive } = session({ after: "1204:0", shown, lastFrameMs: 0 });
+    receive(command(1205));
+    expect(opened.pending().map((s) => s.offset)).toEqual(["1205:0", "1206:0"]);
+    receive(command(1206), true);
+    expect(opened.pending()).toEqual([]);
   });
 
   it("passes on a message an earlier connection showed once this one confirms it, and never one it withdrew", () => {

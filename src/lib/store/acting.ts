@@ -12,7 +12,7 @@ import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, o
 import { accountsKey } from "./accounts-feed";
 import { creditDeposits } from "./deposits";
 import { eventAccount } from "./feed";
-import { keyScope } from "./session";
+import { keyNow, keyScope } from "./session";
 import { revokeClears } from "../setup-steps";
 import { noteSessionRevoked } from "./wallet-session";
 import { type NoticeSurface } from "./state";
@@ -79,7 +79,7 @@ export function commitSettled(store: ConsoleStore, owner: string, settled: { act
 /** Takes up the stored key of the sub-account `acting` for this browser, if it holds a live one, with no signature. */
 function adoptSubKey(store: ConsoleStore, wallet: Wallet, acting: string | null): void {
   const storage = store.deps.persistence;
-  const { now } = store.getSnapshot();
+  const now = keyNow(store);
   if (acting === null || storage === undefined || store.subKeys.live(acting, now) !== null) return;
   const found = loadSessionKey(storage, keyScope(store, wallet, acting), now);
   if (found.kind === "live") store.subKeys.install(acting, found.signer, found.expiresAt);
@@ -112,7 +112,7 @@ export function applyActing(store: ConsoleStore, acting: string | null, keepOutc
     account: null, accountRead: false, history: [], historyBegins: null, accountHistory: "waiting", quotes: {}, quoteError: null, quoted: [], sessionRefusal: null,
     // Only what belongs to the account goes: the wallet's own notices (an account's close-out, Funding, the exit, staking) stay.
     notices: keepOutcomes ? state.notices : Object.fromEntries(Object.entries(state.notices).filter(([surface]) => !ACCOUNT_SURFACES.includes(surface as NoticeSurface))),
-    feed: state.feed.filter((line) => line.account === undefined || line.account === address),
+    feed: store.feedHold.keep(state.feed, (line) => line.account === undefined || line.account === address),
   });
 }
 
@@ -161,7 +161,6 @@ export function forgetAccounts(store: ConsoleStore, wallet: Wallet): void {
   store.subKeys.clear();
 }
 
-/** Events of one of the wallet's accounts, as the stream shows them: the account in use is read at once, not at the next rest's end, with its history when the events are its own or `withHistory` says its history changed without them, as a held bet's settlement does. */
 /**
  * A command a chain point has confirmed, for what may act only on a confirmed message: one of the wallet's accounts' revoked keys are
  * dropped, which no read could restore, and a deposit to the main account is counted as credited.
@@ -175,6 +174,10 @@ export function confirmedOwnEvents(store: ConsoleStore, message: StreamMessage):
   if (mine !== undefined) creditDeposits(store, message.events, mine);
 }
 
+/**
+ * Events of one of the wallet's accounts, as the stream shows them: the account in use is read at once, not at the next rest's end, with its
+ * history when the events are its own or `withHistory` says its history changed without them, as a held bet's settlement does.
+ */
 export function ownEvents(store: ConsoleStore, events: StreamMessage["events"], withHistory = false): void {
   store.quiet.accountEvent();
   const acting = actingAddress(store.getSnapshot())?.toLowerCase();

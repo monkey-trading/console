@@ -61,7 +61,7 @@ export interface StreamDeps {
   readNotice(): Promise<unknown>;
   /** The operator's status notice, or null for none: read before a connection opens, then when it opens and each time it changes. */
   onNotice(notice: StatusNotice | null): void;
-  /** `time` is the signed time of the frame that made the feed live, or, as it goes stale, of the last frame a chain point confirmed. */
+  /** `time` is the signed time of the frame that made the feed live, or, as it goes stale, of the last frame a chain point confirmed, the device's before one. */
   onFeed(status: FeedStatus, time?: number): void;
   /** Why a connection was dropped, for the log of what the user is told. */
   onProblem(reason: string): void;

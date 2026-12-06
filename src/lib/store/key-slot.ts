@@ -5,7 +5,7 @@ import { readLiveKeys } from "../live-keys";
 import { describeReject } from "../messages";
 import { shortHex } from "../format";
 import { actingAddress, isActing } from "../sub-accounts";
-import { authorizeBrowser } from "./session";
+import { authorizeBrowser, keyNow } from "./session";
 import { domainOf, errorText, signed } from "./signing";
 import type { NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
@@ -23,7 +23,7 @@ export async function replaceOldestKey(store: ConsoleStore, surface: NoticeSurfa
   store.patch({ busy: true });
   let keys: Awaited<ReturnType<typeof readLiveKeys>>["keys"];
   try {
-    ({ keys } = await readLiveKeys((params) => store.deps.client.history(account, params), store.getSnapshot().now));
+    ({ keys } = await readLiveKeys((params) => store.deps.client.history(account, params), keyNow(store)));
   } catch (error) {
     if (isActing(store.getSnapshot(), account)) store.notify(surface, `Your trading sessions could not be read. ${error instanceof Error ? error.message : "Please try again."}`);
     return false;
@@ -34,7 +34,7 @@ export async function replaceOldestKey(store: ConsoleStore, surface: NoticeSurfa
   // Both signatures are for the account chosen, so a switch while the history was read ends it.
   if (store.liveWallet !== wallet || !isActing(store.getSnapshot(), account)) return false;
   try {
-    const own = new Set([store.sessionKey, store.subKeys.live(account, store.getSnapshot().now)].flatMap((k) => (k === null ? [] : [k.address.toLowerCase()])));
+    const own = new Set([store.sessionKey, store.subKeys.live(account, keyNow(store))].flatMap((k) => (k === null ? [] : [k.address.toLowerCase()])));
     // Newest start first: the last one that is not this browser's is the oldest.
     const oldest = [...keys].reverse().find((key) => !own.has(key.address));
     if (oldest !== undefined) {

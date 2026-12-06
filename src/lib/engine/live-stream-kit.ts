@@ -50,7 +50,7 @@ export function setup(options: { address?: () => string; clockMs?: number; clock
     statusFrames: async () => options.status === true, onStatus: (s) => statuses.push(s),
     readNotice: async () => (noticeReads++, options.notice === true ? { notice: null } : Promise.reject(new EngineError(404, "not found"))), onNotice: (n) => notices.push(n),
   });
-  return { stream, sockets, messages, feeds, feedTimes, problems, statuses, notices, noticeReads: () => noticeReads, scheduler, opened, unconfirmed, confirmed };
+  return { stream, trust, sockets, messages, feeds, feedTimes, problems, statuses, notices, noticeReads: () => noticeReads, scheduler, opened, unconfirmed, confirmed };
 }
 
 /** Delivers frames `indexes` of `frames`, the vectors' "three frames" by default. */

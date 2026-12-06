@@ -75,7 +75,7 @@ export class FrameSession {
     resume: Resume | null,
     private readonly deps: {
       scheduler: Scheduler; monotonicMs(): number; heartbeatMs: number; onDeadline(reason: string): void;
-      /** A chain point confirmed every frame verified so far, with the log messages it confirmed, oldest first, resent ones included. */
+      /** A chain point confirmed every frame taken so far, with the log messages it confirmed, oldest first, resent ones included. */
       onConfirmed(confirmed: readonly Shown[]): void;
     },
   ) {
@@ -83,29 +83,48 @@ export class FrameSession {
     this.after = this.last = resume?.after ?? null;
   }
 
-  /** Checks the frame `text` at its arrival. */
+  /** Checks the frame `text` at its arrival; nothing it confirms is passed on until the caller takes the frame (`take`). */
   verify(text: string): Verdict<{ msg: string }> {
-    return this.settled(this.frames.verify(text, this.deps.monotonicMs()));
+    const verdict = this.frames.verify(text, this.deps.monotonicMs());
+    if (!verdict.ok) this.disarm();
+    else if (this.frames.waiting() && this.deadline === null) this.arm(this.deps.heartbeatMs + 2_000 + 1);
+    return verdict;
   }
 
-  /** Checks the bare chain point `text` at its arrival. */
+  /** Checks the bare chain point `text` at its arrival, which the caller sends only once its signer still stands; it confirms every frame taken. */
   confirmPoint(text: string): Verdict<object> {
-    return this.settled(this.frames.confirmPoint(text, this.deps.monotonicMs()));
+    const verdict = this.frames.confirmPoint(text, this.deps.monotonicMs());
+    if (!verdict.ok) this.disarm();
+    else this.confirm();
+    return verdict;
   }
 
   /**
-   * The log message at `offset`, verified on this connection: `again` when it is the next one an earlier connection showed and is sent
-   * unchanged, so it is not shown twice; `differs` when that one is sent otherwise or not at all, or the offset is not after the last
-   * one taken; `new` otherwise. `ts` is the time a command was shown at, null for any other message.
+   * Takes the frame just verified, once the caller's own checks of it pass, with its log message, if it carries one: `again` when that
+   * is the next one an earlier connection showed and is sent unchanged, so it is not shown twice; `differs` when that one is sent
+   * otherwise or not at all, or the offset is not after the last one taken; `new` otherwise. A chain point confirms the frame then.
    */
-  resent(offset: string, msg: string, ts: number | null): Resent {
-    if (this.last !== null && atOrPast(position(this.last), position(offset))) return "differs";
-    const next = this.held[0];
-    if (next !== undefined && (next.offset !== offset || next.msg !== msg)) return "differs";
-    this.last = offset;
-    if (next === undefined) return this.show({ offset, msg, ts }, "new");
-    this.held.shift();
-    return this.show(next, "again"); // shown at the time the earlier connection showed it
+  take(log: Shown | null): Resent {
+    let resent: Resent = "new";
+    if (log !== null) {
+      if (this.last !== null && atOrPast(position(this.last), position(log.offset))) return "differs";
+      const next = this.held[0];
+      if (next !== undefined && (next.offset !== log.offset || next.msg !== log.msg)) return "differs";
+      this.last = log.offset;
+      // A resent message keeps the time the earlier connection showed it at.
+      this.shown.push(next ?? log);
+      if (next !== undefined) {
+        this.held.shift();
+        resent = "again";
+      }
+    }
+    if (!this.frames.waiting()) this.confirm();
+    return resent;
+  }
+
+  /** What was shown and not yet confirmed, on this connection and the one it resumes. */
+  pending(): Shown[] {
+    return [...this.shown, ...this.held];
   }
 
   /** Whether the server's head, as a heartbeat names it, is before a message an earlier connection showed, which it then never logged. */
@@ -132,20 +151,6 @@ export class FrameSession {
     this.disarm();
     this.frames.free();
     return { after: this.after, shown: [...this.shown, ...this.held], lastFrameMs };
-  }
-
-  private show(shown: Shown, resent: Resent): Resent {
-    this.shown.push(shown);
-    if (!this.frames.waiting()) this.confirm();
-    return resent;
-  }
-
-  /** After a check: everything verified so far is confirmed once nothing waits, and the deadline runs while something does. */
-  private settled<T extends object>(verdict: Verdict<T>): Verdict<T> {
-    if (!verdict.ok) this.disarm();
-    else if (!this.frames.waiting()) this.confirm();
-    else if (this.deadline === null) this.arm(this.deps.heartbeatMs + 2_000 + 1);
-    return verdict;
   }
 
   private confirm(): void {

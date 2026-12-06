@@ -45,3 +45,30 @@ export function feedFrom(messages: readonly StreamMessage[], markets: readonly {
   );
   return lines.reverse().slice(0, FEED_LIMIT);
 }
+
+/** How many lines below the list's end are kept for a withdrawal to show again. */
+const HELD_LIMIT = 4 * FEED_LIMIT;
+
+/**
+ * The lines the activity list's limit cut off, newest first, kept so that withdrawing lines no chain point confirmed shows the ones
+ * they pushed below the end again, as a list that never showed them would. Not part of the snapshot.
+ */
+export class FeedHold {
+  private held: FeedLine[] = [];
+
+  /** `lines` above `feed`, cut to the limit, keeping what the cut takes. */
+  add(lines: readonly FeedLine[], feed: readonly FeedLine[]): FeedLine[] {
+    const all = [...lines, ...feed];
+    this.held = [...all.slice(FEED_LIMIT), ...this.held].slice(0, HELD_LIMIT);
+    return all.slice(0, FEED_LIMIT);
+  }
+
+  /** `feed`'s lines that `keep` holds to, filled to the limit from the kept lines below its end. */
+  keep(feed: readonly FeedLine[], keep: (line: FeedLine) => boolean): FeedLine[] {
+    const kept = feed.filter(keep);
+    const held = this.held.filter(keep);
+    const refill = held.slice(0, Math.max(0, FEED_LIMIT - kept.length));
+    this.held = held.slice(refill.length);
+    return [...kept, ...refill];
+  }
+}

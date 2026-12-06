@@ -26,17 +26,27 @@ import type { ConsoleStore } from "./store";
 /** What the login asks the wallet to sign, shown in the prompt and passed to the wallet. */
 const authorizeSummary = (expiresAt: number, name: string | null) => `authorize this browser to trade on ${name === null ? "your account" : name} until ${formatStamp(expiresAt)} UTC`;
 
+/**
+ * The node's time as a key's end is judged at, wherever it removes a stored key, disconnects the wallet or starts a wallet prompt: the
+ * newest command a chain point has confirmed, 0 before one, never a time that a frame no point has confirmed moved the shown clock to.
+ * A client whose every message is final as it is shown, the mock's, keeps the shown clock.
+ */
+export function keyNow(store: ConsoleStore): number {
+  const { now } = store.getSnapshot();
+  const confirmed = store.deps.client.confirmedMs?.();
+  return confirmed === undefined ? now : Math.min(now, confirmed);
+}
+
 /** The live session key, or null when none is registered or the node's clock has passed its registration. */
 export function liveSessionKey(store: ConsoleStore): SessionKeySigner | null {
   const key = store.sessionKey;
-  const { sessionExpiresAt, now } = store.getSnapshot();
-  return key !== null && sessionExpiresAt > now ? key : null;
+  return key !== null && store.getSnapshot().sessionExpiresAt > keyNow(store) ? key : null;
 }
 
 /** The live key of the account the terminal acts for: the connection's own for the main account, otherwise the sub-account's. */
 export function actingKey(store: ConsoleStore): SessionKeySigner | null {
-  const { subAccounts, now } = store.getSnapshot();
-  return subAccounts.acting === null ? liveSessionKey(store) : store.subKeys.live(subAccounts.acting, now);
+  const { acting } = store.getSnapshot().subAccounts;
+  return acting === null ? liveSessionKey(store) : store.subKeys.live(acting, keyNow(store));
 }
 
 /** What a stored key for `account` (the wallet's own unless a sub-account is named) is scoped to. */

@@ -13,8 +13,8 @@ const TIME = 1_000;
 /** Any signature verifies, and `pq` marks a chain point. */
 const scripted: Verifier = { ...acceptAll, openFrames: (c) => scriptedFrames(c.heartbeatMs + 2_000) };
 const revoked = (seq: number) => ({
-  offset: `${seq}:0`, type: "command", seq, ts: TIME, cmd: { type: "session_key_revoke" },
-  events: [{ type: "session_key_revoked", account: `0x${"aa".repeat(20)}`, key: `0x${"bb".repeat(20)}` }],
+  offset: `${seq}:0`, type: "command", seq, ts: TIME, cmd: { type: "revoke_session_key" },
+  events: [{ type: "session_key_revoked", account: `0x${"aa".repeat(20)}`, session_key: `0x${"bb".repeat(20)}` }],
 });
 const frame = (n: number, msg: object, point = false) => JSON.stringify({ v: 2, n, time: TIME, msg: JSON.stringify(msg), sig: "0x00", ...(point ? { pq: "p" } : {}) });
 

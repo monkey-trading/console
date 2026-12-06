@@ -9,6 +9,7 @@ import type { EngineEvent } from "../engine/event-types";
 import { settle } from "../engine/test-kit";
 import type { EngineCommand, StreamMessage } from "../engine/types";
 import { fixedFromWire } from "../fixed";
+import { FEED_LIMIT } from "./feed";
 import { ACCOUNT, BTC, setup } from "./live-fake";
 
 const T0 = Date.UTC(2026, 10, 1, 12, 0, 0);
@@ -66,6 +67,18 @@ describe("a withdrawal of what no chain point confirmed", () => {
     expect([lines, store.getSnapshot().notices.account?.offset]).toEqual([["12:0", "11:0"], "12:0"]);
     await reopenedAtLiveEnd(made, ["12:0"], T0 + 2);
     expect([store.getSnapshot().feed.map((line) => line.offset), store.getSnapshot().notices.account]).toEqual([["11:0"], undefined]);
+  });
+
+  it("shows again the confirmed lines that withdrawn lines pushed below the list's end, as a list that never showed them would", async () => {
+    const made = await started();
+    const { client, store } = made;
+    for (let seq = 11; seq < 11 + FEED_LIMIT; seq += 1) client.onMessage?.(closedOut(seq, T0 + seq));
+    const confirmed = store.getSnapshot().feed.map((line) => line.offset);
+    const withdrawn = [0, 1, 2].map((i) => `${11 + FEED_LIMIT + i}:0`);
+    for (const offset of withdrawn) client.onMessage?.(closedOut(Number(offset.split(":")[0]), T0 + 1_000));
+    expect(store.getSnapshot().feed).toHaveLength(FEED_LIMIT);
+    await reopenedAtLiveEnd(made, withdrawn, T0 + 1_000);
+    expect(store.getSnapshot().feed.map((line) => line.offset)).toEqual(confirmed);
   });
 
   it("keeps the account notice of a confirmed message when only another is withdrawn", async () => {

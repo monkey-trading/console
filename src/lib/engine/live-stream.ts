@@ -93,6 +93,11 @@ export class LiveStream {
     return this.session?.confirmedOffset ?? this.resume?.after ?? null;
   }
 
+  /** What was shown and no chain point has confirmed yet, on the open connection or the one the next resumes, for a move to another server to withdraw. */
+  unconfirmed(): { offsets: string[]; fromMs: number | null } {
+    return withdrawnSpan(this.session?.pending() ?? this.resume?.shown ?? []);
+  }
+
   stop(): void {
     this.stopped = true;
     this.generation++;
@@ -169,6 +174,9 @@ export class LiveStream {
     socket.onmessage = (event) => {
       if (generation !== this.generation) return;
       const text = typeof event.data === "string" ? event.data : null;
+      // The vault named another signer since this connection opened: its frames and points are refused, valid as their signatures are,
+      // and nothing they would confirm is passed on until a connection to the signer named is verified.
+      if (this.deps.trust.refuses(signer.address)) return this.fail(this.deps.trust.whyRefused(signer.address));
       if (text !== null && isBarePoint(text)) {
         return session.confirmPoint(text).ok ? undefined : this.fail(UNCONFIRMED, signer.address);
       }
@@ -178,8 +186,6 @@ export class LiveStream {
       this.frameTime = frame.time;
       const checked = session.verify(text);
       if (!checked.ok) return this.fail(UNCONFIRMED, signer.address);
-      // The vault named another signer since this connection opened: its frames are refused, valid as their signatures are.
-      if (this.deps.trust.refuses(signer.address)) return this.fail(this.deps.trust.whyRefused(signer.address));
       const skewMs = frame.time - this.deps.nowMs();
       if (Math.abs(skewMs) > CLOCK_TOLERANCE_MS) {
         this.deps.trust.clockWrong(skewMs);
@@ -189,8 +195,9 @@ export class LiveStream {
       if (message === null) return this.fail("The server sent an update that this version of the app does not recognise.");
       // A command's sequenced time is at most its frame's, which is held to the device clock, so a frame no point confirms cannot move the clock past it.
       const shownTs = message.type === "command" ? Math.min(message.ts, frame.time) : null;
-      const resent = "offset" in message ? session.resent(message.offset, checked.msg, shownTs) : "new";
-      if (resent === "differs" || (message.type === "heartbeat" && session.beyondHead(message.head))) return this.contradicted(session, signer.address);
+      if (message.type === "heartbeat" && session.beyondHead(message.head)) return this.contradicted(session, signer.address);
+      const resent = session.take("offset" in message ? { offset: message.offset, msg: checked.msg, ts: shownTs } : null);
+      if (resent === "differs") return this.contradicted(session, signer.address);
       this.lastFrameMs = this.deps.nowMs();
       expected++;
       this.backoff = RECONNECT_MIN_MS;
@@ -259,8 +266,9 @@ export class LiveStream {
     this.socket?.close();
     this.socket = null;
     this.clearTimers();
-    // The feed stays stale through the reconnect attempts, until a verified frame arrives; it names the last time a chain point confirmed.
-    this.setFeed("stale", this.confirmedTime);
+    // The feed stays stale through the reconnect attempts, until a verified frame arrives; it names the last time a chain point
+    // confirmed, or the device's time when none has.
+    this.setFeed("stale", this.confirmedTime ?? this.deps.nowMs());
     if (!this.reported) this.deps.onProblem(reason);
     this.reported = true;
     const delay = this.backoff;

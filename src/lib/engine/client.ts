@@ -63,7 +63,7 @@ export type ClientEvent =
   | { type: "attestation"; status: AttestationStatus }
   /**
    * `time` is the signed time of the frame that made the feed live, so the store can advance the node clock before it reads, or, as the
-   * feed goes stale, of the last frame a chain point confirmed, which the store's clock goes back to.
+   * feed goes stale, of the last frame a chain point confirmed, or the device's time before one, which the store's clock goes back to.
    */
   | { type: "feed"; status: FeedStatus; time?: number }
   /** The node's answers now come from another enclave address than before. */
@@ -266,6 +266,10 @@ export interface EngineClient {
    * whose every message is final as it is shown, the mock's, which `subscribeConfirmed` serves from `subscribe`.
    */
   subscribeConfirmed?(onMessage: (message: StreamMessage) => void): Unsubscribe;
+  /** The sequenced time of the newest command a chain point has confirmed, 0 before one; absent where `subscribeConfirmed` is. */
+  confirmedMs?(): number;
+  /** The log messages shown that no chain point has confirmed yet, and the earliest time a command among them was shown at. */
+  unconfirmed?(): { offsets: string[]; fromMs: number | null };
 }
 
 /**

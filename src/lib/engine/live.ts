@@ -41,6 +41,7 @@ export class LiveEngineClient implements EngineClient {
   private readonly listeners = new Set<(event: ClientEvent) => void>();
   private readonly subscribers = new Set<(message: StreamMessage) => void>();
   private readonly confirmedSubscribers = new Set<(message: StreamMessage) => void>();
+  private confirmedTs = 0; // the newest confirmed command's sequenced time
   private stream: LiveStream | null = null;
   private readonly status: StatusWatch; // the server's operating state, from the stream and from reads while it is down
   /** The quotes the page wants, kept for a stream opened later. */
@@ -239,6 +240,8 @@ export class LiveEngineClient implements EngineClient {
   confirmedOffset(): string | null {
     return this.stream?.confirmedOffset() ?? null;
   }
+  confirmedMs = (): number => this.confirmedTs;
+  unconfirmed = (): { offsets: string[]; fromMs: number | null } => this.stream?.unconfirmed() ?? { offsets: [], fromMs: null };
 
   quotes(request: QuoteRequest | null): void {
     this.quoteRequest = request;
@@ -262,6 +265,7 @@ export class LiveEngineClient implements EngineClient {
         ...this.deps, verifier: () => this.verifiers.loaded(), origin: this.deps.streamOrigin, trust: this.trust, challenge: this.deps.challenge ?? (() => newChallenge()),
         onMessage: (message) => { for (const subscriber of this.subscribers) subscriber(message); },
         onConfirmedCommand: (message) => {
+          this.confirmedTs = Math.max(this.confirmedTs, message.ts);
           const entry = setParamsOf(message.cmd, message.events);
           if (entry !== null) this.houseFold.foldStreamParams(message.seq, entry);
           for (const subscriber of this.confirmedSubscribers) subscriber(message);
