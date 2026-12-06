@@ -6,10 +6,11 @@ import { settle } from "../engine/test-kit";
 import type { EngineEvent } from "../engine/event-types";
 import type { StreamMessage } from "../engine/types";
 import { ACCOUNT, setup } from "./live-fake";
-import { ownEvents } from "./acting";
 
+const SUB = "0x00000000000000000000000000000000000000bb";
 const settled = (market: number): EngineEvent => ({ type: "binary_settled", market, strike: "99000", expiry_ms: 9_000, average: "100000", yes: true, void: false, holders: 1, paid: "2", payouts_root: `0x${"11".repeat(32)}` });
 const prices = (seq: number, events: EngineEvent[]): StreamMessage => ({ offset: `${seq}:0`, type: "command", seq, ts: seq, cmd: { type: "prices", market: 1, quotes: [] }, events });
+const deposit = (seq: number, events: EngineEvent[]): StreamMessage => ({ ...prices(seq, events), cmd: { type: "deposit" } });
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -52,17 +53,24 @@ describe("a held bet's settlement", () => {
 
   it("reads the history again when the settlement comes with an event of another of the wallet's accounts", async () => {
     const { client, store } = await holding();
+    // The wallet owns a sub-account, and the terminal acts for the main account.
+    const real = client.account.bind(client);
+    client.account = async () => ({ ...(await real()), sub_accounts: [{ index: 1, account: SUB }] });
     client.historyAnswer = () => ({ events: [{ type: "deposited", account: ACCOUNT, amount: "5", cursor: "2:0", ts: 2 }], next: null, retained_from_ms: null });
     await store.refresh(true);
     await settle();
-    const other = { type: "deposited" as const, account: "0x00000000000000000000000000000000000000bb", amount: "1" };
-    const before = client.historyReads.length;
-    ownEvents(store, [other], false);
+    expect(store.getSnapshot().subAccounts.owned.map((owned) => owned.account)).toEqual([SUB]);
+    const credited: EngineEvent = { type: "deposited", account: SUB, amount: "1" };
+    const [accounts, histories] = [client.accountReads, client.historyReads.length];
+    // The sub-account's deposit alone reads the accounts, but not the history of the one acted for.
+    client.onMessage?.(deposit(30, [credited]));
     await settle();
-    expect(client.historyReads.length).toBe(before);
-    ownEvents(store, [settled(11), other], true);
+    expect(client.accountReads).toBeGreaterThan(accounts);
+    expect(client.historyReads.length).toBe(histories);
+    // A held bet that settles in the same command is read with the history.
+    client.onMessage?.(deposit(31, [settled(11), credited]));
     await settle();
-    expect(client.historyReads.length).toBe(before + 1);
+    expect(client.historyReads.length).toBe(histories + 1);
   });
 
   it("reads nothing for a settlement of a question the account has not held", async () => {

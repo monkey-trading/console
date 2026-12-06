@@ -1,6 +1,6 @@
 /** Tests for buying a bet and selling one back against a live client whose answers the test sets: the session-signed market order, at the price shown and the house's limit. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { orderTypedData, requestDomain } from "../engine/eip712";
 import vectors from "../engine/eip712-vectors.json";
@@ -29,7 +29,8 @@ const orders = (client: ActionClient) => client.posted.filter((p) => p.route ===
 describe("placing a bet", () => {
   it("sends the ordinary market order in the question's market, quoting the yes price and carrying its bound, signed by the session key, says nothing of a fill and answers what the account holds after it", async () => {
     const { client, store } = await setup(filled);
-    expect(await placeBet(store, BUY, "bet")).toBe(fixedFromInt(-5));
+    const started = store.bets.started;
+    expect(await placeBet(store, BUY, "bet")).toEqual({ account: ME.toLowerCase(), market: STRIKE, held: fixedFromInt(-5), seq: 5, after: started });
     const [body, ...more] = orders(client);
     expect(more).toEqual([]);
     expect(body).toMatchObject({ market: STRIKE, side: "sell", qty: "5", reduce_only: false });
@@ -38,6 +39,13 @@ describe("placing a bet", () => {
     const { account, client_id, market, side, qty, kind, reduce_only } = body;
     expect(await signerOf(orderTypedData(DOMAIN, { account, client_id, market, side, qty, kind, reduce_only }, TERMS), body.auth?.signature)).toBe(store.sessionKey?.address.toLowerCase());
     expect(store.getSnapshot().notices).toEqual({});
+  });
+
+  it("reads the account again in a read numbered past the fill, the first that holds it", async () => {
+    const { store } = await setup(filled);
+    const fill = await placeBet(store, BUY, "bet");
+    if (fill === null) throw new Error("the bet filled");
+    await vi.waitFor(() => expect(store.getSnapshot().account?.readSerial).toBeGreaterThan(fill.after));
   });
 
   it("sends a sale back as reduce-only, so it never turns the holding into the other side", async () => {

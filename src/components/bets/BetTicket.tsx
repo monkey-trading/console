@@ -5,14 +5,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { withdrawableOf } from "@/lib/account-figures";
-import { betOrder, checkBet, heldQty, type BetExpiry, type BetSide, type BetStrike } from "@/lib/bets";
-import type { SideOffer } from "@/lib/bet-ticket";
+import { betOrder, checkBet, type BetExpiry, type BetSide, type BetStrike } from "@/lib/bets";
+import type { PendingFill, SideOffer } from "@/lib/bet-ticket";
 import { describeBetFill, describeBetProblem, describeBetRequest, describeMaxLoss, formatBetAmount, formatBetPrice, formatContracts } from "@/lib/bet-words";
-import type { Fixed } from "@/lib/fixed";
 import { placeBet } from "@/lib/store/bet-actions";
 
 import { useConsole, useSession } from "../ConsoleProvider";
-import { Notice } from "../Notice";
 import { useSignGate } from "../SignGate";
 import { AMOUNT_INPUT } from "../amount-input";
 
@@ -29,18 +27,19 @@ interface BetTicketProps {
   stale: boolean;
   /** The underlying's slippage limit, in bps of the 1 USD a contract pays; null until the markets are read. */
   boundBps: number | null;
-  /** A fill, with what the account holds after it and what the account read held when it was sent. */
-  onFilled: (held: Fixed, before: Fixed) => void;
+  /** Whether a Buy is under way, from this ticket or another, which holds this one. */
+  sending: boolean;
+  onSend: () => void;
+  /** The Buy answered: its fill, if it filled, and what a screen reader is told. */
+  onAnswered: (fill: PendingFill | null, said: string) => void;
 }
 
 /** A question's ticket. */
-export function BetTicket({ strike, side, offer, underlying, expiry, stale, boundBps, onFilled }: BetTicketProps) {
+export function BetTicket({ strike, side, offer, underlying, expiry, stale, boundBps, sending, onSend, onAnswered }: BetTicketProps) {
   const id = useId();
   const { store } = useSession();
   const { account, accountRead, wallet, busy } = useConsole();
   const [text, setText] = useState("1");
-  const [pending, setPending] = useState(false);
-  const [announce, setAnnounce] = useState("");
   const gate = useSignGate(`${id}-gate`);
   const input = useRef<HTMLInputElement>(null);
   // The ticket opens on the side chosen, so its contracts are where the keyboard goes next.
@@ -50,23 +49,21 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale, boun
   const named = side === "yes" ? "Yes" : "No";
   const price = offer.open ? offer.price : null;
   const check = price === null || boundBps === null ? null : checkBet(text, price, offer.open ? offer.capacity : null, account === null ? null : withdrawableOf(account), boundBps);
-  const blocked = wallet === null ? "Connect a wallet from the top bar to place a bet." : !accountRead ? "Your account is still loading, so bets cannot be placed until it has been read." : !offer.open ? offer.why : stale ? "The prices have stopped updating, so bets cannot be placed until they resume." : boundBps === null ? "The terms of this market are not yet available, so bets cannot be placed until they are." : null;
+  const blocked = wallet === null ? "Connect a wallet from the top bar to place a bet." : !accountRead ? "Your account is still loading, so bets cannot be placed until it has loaded." : !offer.open ? offer.why : stale ? "The prices have stopped updating, so bets cannot be placed until they resume." : boundBps === null ? "The terms of this market are not yet available, so bets cannot be placed until they are." : null;
   const problem = check !== null && !check.ok && text.trim() !== "" ? describeBetProblem(check.problem) : null;
-  const ready = check?.ok === true && blocked === null && !busy && !pending && !gate.blocked;
+  const ready = check?.ok === true && blocked === null && !busy && !sending && !gate.blocked;
   const describedBy = [blocked === null ? gate.describedBy : `${id}-blocked`, problem === null ? undefined : `${id}-problem`].filter((name) => name !== undefined).join(" ") || undefined;
   const submit = () => {
     if (!ready || check?.ok !== true || price === null || strike.yes === null || boundBps === null) return;
     // The order quotes the yes price behind the price shown, the ask for Yes and the bid, one less the No ask, for No, and carries its bound.
     const order = betOrder(side, strike.yes, boundBps);
-    const before = heldQty(account?.binaries, strike.market);
-    const summary = describeBetRequest("buy", side, check.contracts, price, underlying, strike.strike, expiry.expiryMs);
-    setPending(true);
-    setAnnounce("");
-    void placeBet(store, { market: strike.market, contracts: check.contracts, order, sellBack: false, summary }, "bet").then((held) => {
-      if (held === null) return;
-      onFilled(held, before);
-      setAnnounce(describeBetFill(side, check.contracts, before, held));
-    }).finally(() => setPending(false));
+    const contracts = check.contracts;
+    const summary = describeBetRequest("buy", side, contracts, price, underlying, strike.strike, expiry.expiryMs);
+    onSend();
+    void placeBet(store, { market: strike.market, contracts, order, sellBack: false, summary }, "bet").then(
+      (fill) => onAnswered(fill, fill === null ? "" : describeBetFill(side, contracts, fill.held)),
+      () => onAnswered(null, ""),
+    );
   };
   return (
     <form aria-labelledby={`${id}-title`} onSubmit={(event) => { event.preventDefault(); submit(); }} className="mx-2 mt-2 rounded border border-line-2 bg-ink-2 p-3">
@@ -80,14 +77,12 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale, boun
       </dl>
       <label htmlFor={`${id}-contracts`} className="mt-3 block text-caption text-fg-2">Contracts</label>
       <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-        <input {...AMOUNT_INPUT} ref={input} id={`${id}-contracts`} value={text} inputMode="numeric" maxLength={10} aria-invalid={problem !== null} aria-describedby={problem === null ? undefined : `${id}-problem`} onChange={(event) => { setText(event.target.value); setAnnounce(""); }} className={INPUT} />
+        <input {...AMOUNT_INPUT} ref={input} id={`${id}-contracts`} value={text} inputMode="numeric" maxLength={10} aria-invalid={problem !== null} aria-describedby={problem === null ? undefined : `${id}-problem`} onChange={(event) => setText(event.target.value)} className={INPUT} />
         <button type="submit" aria-disabled={!ready} aria-describedby={describedBy} className={SUBMIT}>Buy {named}</button>
       </div>
-      <p role="status" className="sr-only">{announce}</p>
       {check?.ok === true && boundBps !== null && <p className="mt-2 text-label leading-relaxed text-fg-3">{describeMaxLoss(boundBps, check.maxCost)}</p>}
       {blocked !== null && <p id={`${id}-blocked`} className="mt-2 text-label leading-relaxed text-fg-3">{blocked}</p>}
       {gate.note}
-      <Notice surface="bet" />
       {problem !== null && <p id={`${id}-problem`} className="mt-2 text-label text-ember">{problem}</p>}
     </form>
   );

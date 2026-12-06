@@ -7,6 +7,7 @@ import { enclaveOf } from "../engine/attestation";
 import { orderTypedData } from "../engine/eip712";
 import type { EngineEvent, MarketId } from "../engine/types";
 import type { BetOrder } from "../bets";
+import type { PendingFill } from "../bet-ticket";
 import { describeReject } from "../messages";
 import { fixedFromWire, fixedToWire, type Fixed } from "../fixed";
 import { notifyFor } from "./acting";
@@ -28,11 +29,12 @@ export interface BetRequest {
 }
 
 /**
- * Sends `request` from `surface`; the contracts the account holds after the fill, yes positive and no negative, or null when it did not
+ * Sends `request` from `surface`; its fill, with what the account holds after it, yes positive and no negative, or null when it did not
  * fill. A fill is the screen's to show, in the holdings and the history; a refusal says why on `surface`. The account, the questions and
- * the bets' history are read again, without waiting, as the notes' requests are.
+ * the bets' history are read again, without waiting, as the notes' requests are, and the account read that starts here is the first that
+ * holds the fill.
  */
-export async function placeBet(store: ConsoleStore, request: BetRequest, surface: NoticeSurface): Promise<Fixed | null> {
+export async function placeBet(store: ConsoleStore, request: BetRequest, surface: NoticeSurface): Promise<PendingFill | null> {
   const qty = fixedToWire(request.contracts);
   // The order carries its bound, which the engine tightens to the market's own and never widens, so the most the ticket says it can cost holds.
   const order = { client_id: store.id(), market: request.market, side: request.order.side, qty, kind: { kind: "market" as const, quoted: fixedToWire(request.order.quoted), max_slippage_bps: request.order.maxSlippageBps }, reduce_only: request.sellBack };
@@ -42,9 +44,11 @@ export async function placeBet(store: ConsoleStore, request: BetRequest, surface
   if (!out.ok) return null;
   const refused = out.result.events.find((event): event is Extract<EngineEvent, { type: "order_rejected" }> => event.type === "order_rejected");
   if (refused !== undefined) notifyFor(store, out.account, surface, describeReject(refused.reason));
+  const after = store.bets.started;
   void store.refresh(true);
   store.houseStats.refresh(betsKey(enclaveOf(store.getSnapshot().attestation)));
   store.houseStats.refresh(betHistoryKey(out.account));
   const filled = out.result.events.find((event): event is Extract<EngineEvent, { type: "binary_filled" }> => event.type === "binary_filled");
-  return refused === undefined && filled !== undefined ? fixedFromWire(filled.held) : null;
+  if (refused !== undefined || filled === undefined) return null;
+  return { account: out.account.toLowerCase(), market: request.market, held: fixedFromWire(filled.held), seq: out.result.seq, after };
 }

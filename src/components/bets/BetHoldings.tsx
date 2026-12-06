@@ -4,13 +4,12 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
-import { heldQty, sellBackOrder, strikeOf, type BetBoard, type BetHolding } from "@/lib/bets";
-import { sellBackBlock, standingFills, withFill, type PendingFill } from "@/lib/bet-ticket";
+import { sellBackOrder, strikeOf, type BetBoard, type BetHolding } from "@/lib/bets";
+import { sellBackBlock, type PendingFill } from "@/lib/bet-ticket";
 import { betQuestion, contractsOf, describeBetRequest, formatBetAmount, formatBetPrice, SELL_BACK_TIP } from "@/lib/bet-words";
 import { SCALE } from "@/lib/fixed";
 import { placeBet } from "@/lib/store/bet-actions";
 import type { ConsoleState } from "@/lib/store/state";
-import { actingAddress } from "@/lib/sub-accounts";
 
 import { useConsoleValue, useSession } from "../ConsoleProvider";
 import { Notice } from "../Notice";
@@ -20,7 +19,7 @@ import { useSelected } from "../house/use-feed";
 
 const SELL = "min-h-11 rounded border border-line-2 px-3 py-2 text-caption text-fg hover:border-glow hover:text-glow focus-visible:outline-2 focus-visible:outline-glow aria-disabled:cursor-not-allowed aria-disabled:text-fg-3 aria-disabled:hover:border-line-2 lg:min-h-0";
 
-const selectHolder = (s: ConsoleState) => ({ connected: s.wallet !== null, readOnly: s.wallet?.readOnly === true, read: s.accountRead, readFailed: s.notices.accountRead !== undefined, holdings: s.account?.binaries, account: actingAddress(s) });
+const selectHolder = (s: ConsoleState) => ({ connected: s.wallet !== null, readOnly: s.wallet?.readOnly === true, read: s.accountRead, readFailed: s.notices.accountRead !== undefined, holdings: s.account?.binaries });
 
 /** What a row needs beyond its holding: the board, whether the account is read-only, the signing gate, and the sale under way and the last one asked for. */
 interface RowProps {
@@ -32,22 +31,19 @@ interface RowProps {
   selling: number | null;
   /** The market of the last sale back asked for, under whose row its refusal shows. */
   lastSold: number | null;
-  /** The account the terminal acts for, which a sale's fill belongs to. */
-  account: string | null;
+  /** Whether a fill on the holding's question is not yet in the account read, so the row's figures may be out of date. */
+  unread: boolean;
   onSell: (market: number) => void;
   /** A sale back answered: the fill it made, if it filled, and what a screen reader is told. */
   onSold: (fill: PendingFill | null, announce: string) => void;
 }
 
-/** The holdings panel, reading each question's price and state from `board`. */
-export function BetHoldings({ board }: { board: BetBoard }) {
-  const { connected, readOnly, read, readFailed, holdings, account } = useSelected(selectHolder);
+/** The holdings panel, reading each question's price and state from `board`, and the page's fills not yet read (`standingFills`), which it adds to. */
+export function BetHoldings({ board, fills, onFill }: { board: BetBoard; fills: readonly PendingFill[]; onFill: (fill: PendingFill) => void }) {
+  const { connected, readOnly, read, readFailed, holdings } = useSelected(selectHolder);
   const [selling, setSelling] = useState<number | null>(null);
-  // Each sale back that filled, until the account read moves past it: until then the read still lists the holding it sold.
-  const [sold, setSold] = useState<readonly PendingFill[]>([]);
-  const standing = standingFills(sold, account, holdings);
-  if (standing.length !== sold.length) setSold(standing);
-  const shown = (holdings ?? []).filter((holding) => !standing.some((fill) => fill.market === holding.market && fill.held === 0n));
+  // A holding a fill not yet read has sold back is not listed, since the read still shows what the fill sold.
+  const shown = (holdings ?? []).filter((holding) => !fills.some((fill) => fill.market === holding.market && fill.held === 0n));
   const [lastSold, setLastSold] = useState<number | null>(null);
   const [announce, setAnnounce] = useState("");
   const gate = useSignGate(`${useId()}-gate`);
@@ -65,9 +61,10 @@ export function BetHoldings({ board }: { board: BetBoard }) {
           <ul className="flex flex-col">
             {shown.map((holding) => (
               <HoldingRow
-                key={holding.market} holding={holding} board={board} readOnly={readOnly} gate={gate} selling={selling} lastSold={lastSold} account={account}
+                key={holding.market} holding={holding} board={board} readOnly={readOnly} gate={gate} selling={selling} lastSold={lastSold}
+                unread={fills.some((fill) => fill.market === holding.market)}
                 onSell={(market) => { setSelling(market); setLastSold(market); setAnnounce(""); }}
-                onSold={(fill, said) => { setSelling(null); setAnnounce(said); if (fill !== null) setSold((fills) => withFill(fills, fill)); }}
+                onSold={(fill, said) => { setSelling(null); setAnnounce(said); if (fill !== null) onFill(fill); }}
               />
             ))}
           </ul>
@@ -82,7 +79,7 @@ export function BetHoldings({ board }: { board: BetBoard }) {
 }
 
 /** One holding with its Sell back button, and the refusal of a sale back asked for from it. */
-function HoldingRow({ holding, board, readOnly, gate, selling, lastSold, account, onSell, onSold }: RowProps) {
+function HoldingRow({ holding, board, readOnly, gate, selling, lastSold, unread, onSell, onSold }: RowProps) {
   const id = useId();
   const { store } = useSession();
   const busy = useConsoleValue((s) => s.busy);
@@ -96,7 +93,7 @@ function HoldingRow({ holding, board, readOnly, gate, selling, lastSold, account
       if (node !== null && node.contains(document.activeElement)) node.closest<HTMLElement>("[data-focus-home]")?.focus();
     };
   }, []);
-  const block = readOnly ? "Selling back is unavailable because you are viewing this account in read-only mode." : boundBps === null ? "The terms of this market are not yet available." : sellBackBlock(holding, strikeOf(board, holding.market));
+  const block = readOnly ? "Selling back is unavailable because you are viewing this account in read-only mode." : unread ? "Your latest order on this question is not yet shown in your account, so this bet can be sold back once it is." : boundBps === null ? "The terms of this market are not yet available." : sellBackBlock(holding, strikeOf(board, holding.market));
   const order = boundBps === null ? null : sellBackOrder(holding, boundBps);
   const ready = block === null && order !== null && !busy && selling === null && !gate.blocked;
   const sell = () => {
@@ -104,10 +101,9 @@ function HoldingRow({ holding, board, readOnly, gate, selling, lastSold, account
     const each = (holding.sellBack * SCALE) / holding.contracts;
     const contracts = contractsOf(holding.contracts, holding.side);
     const summary = describeBetRequest("sell", holding.side, holding.contracts, each, holding.underlying, holding.strike, holding.expiryMs);
-    const before = heldQty([holding], holding.market);
     onSell(holding.market);
     void placeBet(store, { market: holding.market, contracts: holding.contracts, order, sellBack: true, summary }, "betHoldings").then(
-      (held) => onSold(held === null || account === null ? null : { account: account.toLowerCase(), market: holding.market, before, held }, held === null ? "" : `Sold back ${contracts}.`),
+      (fill) => onSold(fill, fill === null ? "" : `Sold back ${contracts}.`),
       () => onSold(null, ""),
     );
   };

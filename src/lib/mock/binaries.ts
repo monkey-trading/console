@@ -49,14 +49,14 @@ function dateTag(ms: number): string {
 /**
  * Counts each open settlement window forward from `previousMs` to the clock, or to its end: the index times the time it held, and the
  * time it was present. Called before the tick moves the markets, so each interval counts the index the last step left, which held
- * through it, as the engine's `count_binary_windows` runs before a command acts.
+ * through it, as the engine's `count_binary_windows` runs before a command acts; the index is present as the bets' quotes see it
+ * (`binaryIndex`), so a halt counts as missing from the tick it is set in, as it stops the quotes there.
  */
 export function countBinaryWindows(state: MockState, previousMs: number): void {
   for (const window of state.binaries.windows.values()) {
     const from = Math.max(previousMs, window.startMs);
     const to = Math.min(state.now, window.endMs);
-    const market = state.markets.get(window.underlying);
-    const index = market?.open === true ? market.mid : null;
+    const index = binaryIndex(state, window.underlying);
     if (to <= from || index === null) continue;
     window.weighted += index * BigInt(to - from);
     window.presentMs += to - from;

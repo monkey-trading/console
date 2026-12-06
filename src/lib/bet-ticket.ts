@@ -14,31 +14,39 @@ export type SellBackBlock = string | null;
 const other = (side: BetSide): BetSide => (side === "yes" ? "no" : "yes");
 const named = (side: BetSide) => (side === "yes" ? "Yes" : "No");
 
-/** A fill the account read may not show yet: the account and the question it was in, what the read held there when the order was sent, and what the account holds after the fill. */
+/**
+ * A fill the account read may not show yet: the account and the question it was in, what the account holds there after it, yes positive,
+ * the command's seq, and how many account reads had started when its reply came (`BetReads.started`). A read started after the reply holds
+ * the fill: a read answers from the commands the server has taken when it arrives, waiting for any still being written (`docs/api.md`,
+ * "Durable answers").
+ */
 export interface PendingFill {
   account: string;
   market: MarketId;
-  before: Fixed;
   held: Fixed;
+  seq: number;
+  after: number;
 }
 
 /**
- * Whether `pending` still stands for `account` against the read's `holdings`: until the read moves from what it held when the order was sent,
- * which shows it has read the fill or something newer, the signed fill's holding is what the account holds. No time releases it, so a read
- * that fails or lags leaves the fill in force; a fill of another account (the terminal acting for another) does not stand.
+ * Whether `fill` still stands for `account`, whose read came from the read numbered `serial` (null before one lands): until a read started
+ * after the fill's reply is shown, the signed fill's holding is what the account holds. Neither time nor what the read holds releases it, so
+ * a read that fails or lags, or one that crossed an earlier order, leaves the fill in force; a fill of another account does not stand.
  */
-export function pendingStands(pending: PendingFill, account: string | null, holdings: readonly BetHolding[] | undefined): boolean {
-  return account !== null && pending.account === account.toLowerCase() && heldQty(holdings, pending.market) === pending.before;
+export function pendingStands(fill: PendingFill, account: string | null, serial: number | null): boolean {
+  return account !== null && fill.account === account.toLowerCase() && (serial === null || serial <= fill.after);
 }
 
-/** The fills of `fills` that still stand for `account`, each question's on its own, so one question's fill never releases another's. */
-export function standingFills(fills: readonly PendingFill[], account: string | null, holdings: readonly BetHolding[] | undefined): PendingFill[] {
-  return fills.filter((fill) => pendingStands(fill, account, holdings));
+/** The fills of `fills` that still stand for `account`, whose read came from the read numbered `serial`. */
+export function standingFills(fills: readonly PendingFill[], account: string | null, serial: number | null): PendingFill[] {
+  return fills.filter((fill) => pendingStands(fill, account, serial));
 }
 
-/** `fills` with `fill` in place of an earlier fill of its account and question, which it follows on from. */
-export function withFill(fills: readonly PendingFill[], fill: PendingFill): PendingFill[] {
-  return [...fills.filter((held) => held.account !== fill.account || held.market !== fill.market), fill];
+/** `fills` with `fill` in place of an earlier fill of its account and question, or left as they are when a later one is already there. */
+export function withFill(fills: readonly PendingFill[], fill: PendingFill): readonly PendingFill[] {
+  const same = (held: PendingFill) => held.account === fill.account && held.market === fill.market;
+  if (fills.some((held) => same(held) && held.seq > fill.seq)) return fills;
+  return [...fills.filter((held) => !same(held)), fill];
 }
 
 /** What the account holds in `market`, yes positive and no negative, as far as the page knows: its standing fill's holding, else the read's. */

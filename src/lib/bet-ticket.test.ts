@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BetHolding, BetStrike } from "./bets";
-import { knownQty, pendingStands, sellBackBlock, sideOffer, standingFills, withFill } from "./bet-ticket";
+import { knownQty, pendingStands, sellBackBlock, sideOffer, standingFills, withFill, type PendingFill } from "./bet-ticket";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -34,34 +34,63 @@ describe("sideOffer", () => {
 
 describe("a fill the account read does not show yet", () => {
   const ME = "0xAbC";
-  const pending = { account: "0xabc", market: 11, before: 0n, held: fixedFromInt(5) };
+  // A fill answered when two account reads had started: the third read is the first that holds it.
+  const fill = { account: "0xabc", market: 11, held: fixedFromInt(5), seq: 40, after: 2 };
 
-  it("stands for its account until the read moves from what it held when the order was sent, however long that takes", () => {
-    expect(pendingStands(pending, ME, [])).toBe(true);
-    expect(pendingStands(pending, ME, [holding("yes")])).toBe(false);
-    expect(pendingStands({ ...pending, before: fixedFromInt(5), held: fixedFromInt(8) }, ME, [holding("yes")])).toBe(true);
-    expect(pendingStands(pending, "0xdef", [])).toBe(false);
-    expect(pendingStands(pending, null, [])).toBe(false);
+  it("stands for its account until a read started after its reply is on screen, however long that takes, whatever the read holds", () => {
+    expect(pendingStands(fill, ME, null)).toBe(true);
+    expect(pendingStands(fill, ME, 2)).toBe(true);
+    expect(pendingStands(fill, ME, 3)).toBe(false);
+    expect(pendingStands(fill, "0xdef", 1)).toBe(false);
+    expect(pendingStands(fill, null, 1)).toBe(false);
   });
 
-  it("keeps each question's fill on its own, so a fill on one question never releases another's", () => {
-    const second = { account: "0xabc", market: 12, before: 0n, held: fixedFromInt(-3) };
-    const fills = withFill(withFill([], pending), second);
-    expect(fills).toEqual([pending, second]);
-    // The read shows the second fill: the first still stands.
-    const read = [{ ...holding("no"), market: 12, contracts: fixedFromInt(3) }];
-    expect(standingFills(fills, ME, read)).toEqual([pending]);
-    // A later fill on the same question takes the earlier one's place.
-    expect(withFill(fills, { ...pending, held: fixedFromInt(8) })).toEqual([second, { ...pending, held: fixedFromInt(8) }]);
+  it("keeps one fill a question, the later command's, so a reply that arrives late does not undo a later fill", () => {
+    const second = { account: "0xabc", market: 12, held: fixedFromInt(-3), seq: 41, after: 2 };
+    const fills = withFill(withFill([], fill), second);
+    expect(fills).toEqual([fill, second]);
+    const later = { ...fill, held: fixedFromInt(8), seq: 42, after: 3 };
+    expect(withFill(fills, later)).toEqual([second, later]);
+    expect(withFill(withFill(fills, later), { ...fill, seq: 39 })).toEqual([second, later]);
     // Another account's fills do not stand for this one.
-    expect(standingFills([...fills, { ...pending, account: "0xdef" }], ME, [])).toEqual(fills);
+    expect(standingFills([...fills, { ...fill, account: "0xdef" }], ME, 1)).toEqual(fills);
   });
 
   it("is what the account holds in its question while it stands, so the other side of a fresh Yes is not offered", () => {
-    expect(knownQty(11, [], [pending])).toBe(fixedFromInt(5));
-    expect(knownQty(12, [], [pending])).toBe(0n);
+    expect(knownQty(11, [], [fill])).toBe(fixedFromInt(5));
+    expect(knownQty(12, [], [fill])).toBe(0n);
     expect(knownQty(11, [holding("no")], [])).toBe(fixedFromInt(-5));
-    expect(sideOffer(STRIKE, "no", knownQty(11, [], [pending]), "BTC-USD")).toEqual({ open: false, why: "You hold Yes contracts on this question. Sell them back before you buy No." });
+    expect(sideOffer(STRIKE, "no", knownQty(11, [], [fill]), "BTC-USD")).toEqual({ open: false, why: "You hold Yes contracts on this question. Sell them back before you buy No." });
+  });
+
+  /** One step of a page that shares its fills between both panels: what the question offers, and the fills left, once a read is on screen. */
+  const onScreen = (fills: readonly PendingFill[], read: { serial: number; holdings: BetHolding[] }) => {
+    const standing = standingFills(fills, ME, read.serial);
+    const held = knownQty(11, read.holdings, standing);
+    return { standing, held, no: sideOffer(STRIKE, "no", held, "BTC-USD").open, yes: sideOffer(STRIKE, "yes", held, "BTC-USD").open };
+  };
+  const five = [holding("yes")];
+
+  it("holds a buy made after a sale back, when a read that crossed the buy shows only the sale", () => {
+    // Read 1 shows 5 Yes. The sale back fills to nothing; the read its stream frame starts, read 2, is under way when the buy of 2 Yes fills.
+    let fills = withFill([], { account: "0xabc", market: 11, held: 0n, seq: 50, after: 1 });
+    expect(onScreen(fills, { serial: 1, holdings: five })).toMatchObject({ held: 0n });
+    fills = withFill(fills, { account: "0xabc", market: 11, held: fixedFromInt(2), seq: 51, after: 2 });
+    // Read 2 lands holding nothing: the buy still stands, so the page knows of 2 Yes and does not offer No.
+    expect(onScreen(fills, { serial: 2, holdings: [] })).toMatchObject({ held: fixedFromInt(2), no: false, yes: true });
+    // Read 3, started after the buy's reply, holds it, and nothing is held back any more.
+    const settled = onScreen(fills, { serial: 3, holdings: [{ ...holding("yes"), contracts: fixedFromInt(2) }] });
+    expect(settled).toMatchObject({ standing: [], held: fixedFromInt(2), no: false, yes: true });
+  });
+
+  it("lets go of a sale back once a buy back to the same size has been read, so the holding is not hidden for good", () => {
+    // Read 1 shows 5 Yes; the sale back and a buy of 5 Yes fill while the reads fail.
+    let fills = withFill([], { account: "0xabc", market: 11, held: 0n, seq: 60, after: 1 });
+    fills = withFill(fills, { account: "0xabc", market: 11, held: fixedFromInt(5), seq: 61, after: 1 });
+    expect(onScreen(fills, { serial: 1, holdings: five })).toMatchObject({ held: fixedFromInt(5), no: false });
+    // The sale's hold is gone with the buy's fill, and the first read that holds the buy shows the 5 Yes with nothing held.
+    expect(fills.some((held) => held.held === 0n)).toBe(false);
+    expect(onScreen(fills, { serial: 4, holdings: five })).toMatchObject({ standing: [], held: fixedFromInt(5), no: false, yes: true });
   });
 });
 

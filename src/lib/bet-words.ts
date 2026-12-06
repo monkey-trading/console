@@ -4,11 +4,12 @@ import type { BinaryExpiryKind, BinaryEvent, BinaryUntradable } from "./engine/b
 import type { HistoryEvent } from "./engine/types";
 import { fixedFromWire, formatFixedPlaces, formatUsd, SCALE, type Fixed } from "./fixed";
 import type { BetProblem, BetSide } from "./bets";
+import { formatSpanWords } from "./time";
 
 /** What a bet is and what it costs, at the top of the page. */
 export const BETS_INTRO_NOTE = "A bet is a yes or no question about where BTC-USD or ETH-USD will settle at a set time. Each contract pays 1 USDC if your answer is right and nothing if it is wrong, so the price you pay is the most you can lose.";
-/** When a bet is cancelled, and when it closes; what settling means is said beside the questions (`SETTLE_NOTE`). */
-export const BETS_RULES_NOTE = "If the price feed was unavailable for more than five of the 30 minutes before expiry, every bet on that expiry is cancelled and the price paid is refunded in full. Nothing can be bought or sold from 45 minutes before expiry until the bet settles.";
+/** When a bet is cancelled; what settling means, and when each expiry closes, is said beside the questions (`SETTLE_NOTE`, `cutoffText`). */
+export const BETS_RULES_NOTE = "If the price feed was unavailable for more than five of the 30 minutes before expiry, every bet on that expiry is cancelled and the price paid is refunded in full.";
 /** What settling means, once, beside the questions that ask it. */
 export const SETTLE_NOTE = "A question settles at the average of the index over the 30 minutes before its expiry time, not at the price at that moment.";
 /** What a bet does not have. */
@@ -89,6 +90,12 @@ export function expiryName(kind: BinaryExpiryKind, expiryMs: number): string {
   return `${kind === "daily" ? "Daily" : "Weekly"}, ${betDay(expiryMs, kind === "weekly")} ${clockOf(expiryMs)} UTC`;
 }
 
+/** When an expiry's bets close, at `now`, from its own cut-off, which the engine's terms set and may move. */
+export function cutoffText(expiryMs: number, cutoffMs: number, now: number): string {
+  if (now >= cutoffMs) return "Bets on this expiry have closed and will settle at expiry.";
+  return `Bets close in ${formatSpanWords(cutoffMs - now)}, ${formatSpanWords(expiryMs - cutoffMs)} before expiry. Nothing on this expiry can be bought or sold from then until it settles.`;
+}
+
 /** Why a question cannot be bet on now, as its row says it. */
 export function untradableText(reason: BinaryUntradable, underlying: string): string {
   switch (reason) {
@@ -125,7 +132,7 @@ function unnamedProblem(problem: never): string {
 }
 
 const SAYINGS: [RegExp, string][] = [
-  [/^past the cut-off/, "This question has closed. Nothing can be bought or sold from 45 minutes before expiry until the bet settles."],
+  [/^past the cut-off/, "This question has closed, so your order was not accepted. Nothing can be bought or sold on it until it settles."],
   [/^(the volatility level is stale|no volatility level has been set|the series' model is gone)$/, "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
   [/^the underlying has no index$/, "The price feed for this market is unavailable, so your order was not accepted. Please try again once prices resume."],
   [/^no quote/, "This question cannot be priced at the moment, so your order was not accepted. Please try again shortly."],
@@ -150,6 +157,17 @@ export function contractsOf(contracts: Fixed, side: BetSide): string {
 }
 
 /**
+ * A void's refund of `refund` for `contracts` whole contracts, never shown above what was paid. The engine averages a holding's price down
+ * and refunds the contracts at it, so a refund falls short of the cash paid by less than a base unit a contract: only that shortfall is
+ * rounded up to the tenth of a cent paid. A refund that lies between tenths, as after part of a holding is sold back, is truncated.
+ */
+function refundShown(refund: Fixed, contracts: Fixed): string {
+  const tenth = SCALE / 1_000n;
+  const short = (tenth - (refund % tenth)) % tenth;
+  return formatBetAmount(short < contracts / SCALE ? refund + short : refund);
+}
+
+/**
  * A bet bought or sold back, or a holding settled, as the account history lists it. The rows name only the question's market,
  * which a settled question leaves no read of, so no line names its question; once monkey-trading/engine#1638 adds the question to
  * `binary_filled` and `binary_payout`, read it here.
@@ -164,8 +182,7 @@ export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_fil
     // a price strictly between 0 and 1 a contract, so a payout between nothing and the contracts is a refund
     // (the engine's `docs/trading-rules.md`, "Binary options": Prices, Settlement).
     if (paid === 0n) return `Bet lost: ${contracts}, nothing paid`;
-    // A refund repays an averaged price, which the engine rounds down past the tenth of a cent, so it is shown rounded up to what was paid.
-    return paid === abs(held) ? `Bet won: ${contracts}, ${formatBetAmount(paid)} received` : `Bet cancelled: ${contracts}, the price paid of ${formatBetAmount(paid, true)} refunded in full`;
+    return paid === abs(held) ? `Bet won: ${contracts}, ${formatBetAmount(paid)} received` : `Bet cancelled: ${contracts}, the price paid of ${refundShown(paid, abs(held))} refunded in full`;
   }
   const qty = fixedFromWire(event.qty);
   const after = fixedFromWire(event.held);
@@ -183,9 +200,13 @@ export function betHistoryLines(history: readonly HistoryEvent[], limit: number)
   return history.flatMap((entry) => (entry.type === "binary_filled" || entry.type === "binary_payout" ? [{ cursor: entry.cursor, ts: entry.ts, text: describeBetEvent(entry) }] : [])).slice(0, limit);
 }
 
-/** What a buy of `contracts` of `side` did, from what the account held in its question before (`before`) and after (`held`), yes positive: told as bought, or as sold back when it reduced a holding of the other side. */
-export function describeBetFill(side: BetSide, contracts: Fixed, before: Fixed, held: Fixed): string {
+/**
+ * What a buy of `contracts` of `side` did, from what the account holds in its question after it (`held`, yes positive), as the fill alone
+ * says it: told as bought, or as sold back when it reduced a holding of the other side.
+ */
+export function describeBetFill(side: BetSide, contracts: Fixed, held: Fixed): string {
   const abs = (value: Fixed) => (value < 0n ? -value : value);
-  if (abs(held) > abs(before) && (held > 0n) === (side === "yes")) return `Bought ${contractsOf(contracts, side)}.`;
+  const before = held - (side === "yes" ? contracts : -contracts);
+  if (abs(held) > abs(before)) return `Bought ${contractsOf(contracts, side)}.`;
   return `Your order sold back ${contractsOf(contracts, side === "yes" ? "no" : "yes")} you held on this question.`;
 }

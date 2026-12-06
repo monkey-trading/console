@@ -147,6 +147,7 @@ describe("the mock's settlement", () => {
     expect(node.client.state.binaries.strikes.get(below.market)?.book).toEqual({ yes: 0n, no: 0n, yesPaid: 0n, noPaid: 0n });
   });
 
+  // A halt is missing from the tick it is set in, as the quotes stop there; the market opens again at the step after its resumption.
   it("settles a window missing the index for exactly five minutes", async () => {
     const node = await funded(1_000);
     const { below } = await aroundIndex(node);
@@ -154,9 +155,20 @@ describe("the mock's settlement", () => {
     node.client.tick(THURSDAY_8 - 31 * 60_000);
     runTo(node, THURSDAY_8 - 10 * 60_000);
     node.controls.setHalted(1, true);
-    runTo(node, THURSDAY_8 - 5 * 60_000);
+    runTo(node, THURSDAY_8 - 5 * 60_000 - 1_000);
     node.controls.setHalted(1, false);
     runTo(node, THURSDAY_8);
     expect(node.client.state.log.at(-1)?.events.find((e) => e.type === "binary_settled" && e.market === below.market)).toMatchObject({ void: false });
+  });
+
+  it("voids a window whose index goes missing five minutes and a second before expiry and stays missing through it", async () => {
+    const node = await funded(1_000);
+    const { below } = await aroundIndex(node);
+    await node.client.placeOrder({ account: ME, client_id: 1, market: below.market, side: "buy", qty: "5", kind: { kind: "market", quoted: below.yes?.ask ?? "0" }, auth: auth(node) });
+    node.client.tick(THURSDAY_8 - 31 * 60_000);
+    runTo(node, THURSDAY_8 - 5 * 60_000 - 1_000);
+    node.controls.setHalted(1, true);
+    runTo(node, THURSDAY_8);
+    expect(node.client.state.log.at(-1)?.events.find((e) => e.type === "binary_settled" && e.market === below.market)).toMatchObject({ void: true });
   });
 });

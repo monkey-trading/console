@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BinaryEvent, BinaryUntradable } from "./engine/binary-types";
 import type { HistoryEvent } from "./engine/types";
-import { betHistoryLines, betQuestion, describeBetEvent, describeBetFill, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, formatBetBound, formatBetPrice, formatStrike, untradableText } from "./bet-words";
+import { betHistoryLines, betQuestion, cutoffText, describeBetEvent, describeBetFill, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, formatBetBound, formatBetPrice, formatStrike, untradableText } from "./bet-words";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -47,6 +47,15 @@ describe("figures", () => {
   });
 });
 
+describe("cutoffText", () => {
+  it("names the cut-off from the expiry's own, so a moved cut-off is said as it is", () => {
+    const at = MONDAY_8 - 3 * 3_600_000;
+    expect(cutoffText(MONDAY_8, MONDAY_8 - 45 * 60_000, at)).toBe("Bets close in 2 hours and 15 minutes, 45 minutes before expiry. Nothing on this expiry can be bought or sold from then until it settles.");
+    expect(cutoffText(MONDAY_8, MONDAY_8 - 3_600_000, at)).toBe("Bets close in 2 hours, 1 hour before expiry. Nothing on this expiry can be bought or sold from then until it settles.");
+    expect(cutoffText(MONDAY_8, MONDAY_8 - 45 * 60_000, MONDAY_8 - 45 * 60_000)).toBe("Bets on this expiry have closed and will settle at expiry.");
+  });
+});
+
 describe("untradableText", () => {
   it("says why each reason holds the question", () => {
     const reasons: BinaryUntradable[] = ["past_cutoff", "no_level", "stale_level", "no_index", "no_quote", "reduce_only"];
@@ -75,7 +84,7 @@ describe("describeBetProblem", () => {
 describe("describeBetRefusal", () => {
   // Each reason as the engine words it (`crates/core/src/binary/order.rs`, `caps.rs` and `quote.rs` at V107): a change of the engine's wording fails here, not on the page.
   it.each([
-    ["past the cut-off: nothing trades until settlement", "This question has closed. Nothing can be bought or sold from 45 minutes before expiry until the bet settles."],
+    ["past the cut-off: nothing trades until settlement", "This question has closed, so your order was not accepted. Nothing can be bought or sold on it until it settles."],
     ["the volatility level is stale", "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
     ["no volatility level has been set", "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
     ["the series' model is gone", "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
@@ -100,14 +109,16 @@ describe("describeBetRefusal", () => {
 });
 
 describe("describeBetFill", () => {
-  it("tells a buy that added to the side bought as bought", () => {
-    expect(describeBetFill("yes", fixedFromInt(5), 0n, fixedFromInt(5))).toBe("Bought 5 Yes contracts.");
-    expect(describeBetFill("no", fixedFromInt(1), fixedFromInt(-2), fixedFromInt(-3))).toBe("Bought 1 No contract.");
+  it("tells a buy that added to the side bought as bought, from the fill alone", () => {
+    expect(describeBetFill("yes", fixedFromInt(5), fixedFromInt(5))).toBe("Bought 5 Yes contracts.");
+    expect(describeBetFill("no", fixedFromInt(1), fixedFromInt(-3))).toBe("Bought 1 No contract.");
+    // A buy after a sale back the account read does not show yet: what the fill holds is all the line reads.
+    expect(describeBetFill("yes", fixedFromInt(2), fixedFromInt(2))).toBe("Bought 2 Yes contracts.");
   });
 
   it("tells a buy that reduced a holding of the other side, which the page had not yet read, as a sale back of it", () => {
-    expect(describeBetFill("no", fixedFromInt(3), fixedFromInt(5), fixedFromInt(2))).toBe("Your order sold back 3 Yes contracts you held on this question.");
-    expect(describeBetFill("yes", fixedFromInt(2), fixedFromInt(-2), 0n)).toBe("Your order sold back 2 No contracts you held on this question.");
+    expect(describeBetFill("no", fixedFromInt(3), fixedFromInt(2))).toBe("Your order sold back 3 Yes contracts you held on this question.");
+    expect(describeBetFill("yes", fixedFromInt(2), 0n)).toBe("Your order sold back 2 No contracts you held on this question.");
   });
 });
 
@@ -132,6 +143,10 @@ describe("describeBetEvent", () => {
     expect(describeBetEvent(payout("3", "1.269"))).toBe("Bet cancelled: 3 Yes contracts, the price paid of $1.269 refunded in full");
     // 1 Yes at $0.423 and 2 at $0.424 average down to 0.423666666 a contract, which the refund repays: what was paid, $1.271, is shown.
     expect(describeBetEvent(payout("3", "1.270999998"))).toBe("Bet cancelled: 3 Yes contracts, the price paid of $1.271 refunded in full");
+    // 1 Yes at $0.423 and 1 at $0.424 average to $0.4235; with one sold back, the other's refund lies between tenths and is not shown above it.
+    expect(describeBetEvent(payout("1", "0.4235"))).toBe("Bet cancelled: 1 Yes contract, the price paid of $0.423 refunded in full");
+    // A shortfall of the engine's rounding is rounded up only while it is under a base unit a contract.
+    expect(describeBetEvent(payout("2", "0.845999998"))).toBe("Bet cancelled: 2 Yes contracts, the price paid of $0.845 refunded in full");
   });
 
   it("lists the history's bets newest first, at most the number asked, and nothing else", () => {

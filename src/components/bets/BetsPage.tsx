@@ -7,13 +7,15 @@
  */
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { readBlock } from "@/lib/engine/attestation";
 import { BETS_COSTS_NOTE, BETS_INTRO_NOTE, BETS_RULES_NOTE } from "@/lib/bet-words";
+import { standingFills, withFill, type PendingFill } from "@/lib/bet-ticket";
 import { betsFeed } from "@/lib/store/bets-feed";
 import { feedProblem } from "@/lib/store/house-feed-text";
 import type { ConsoleState } from "@/lib/store/state";
+import { actingAddress } from "@/lib/sub-accounts";
 
 import { useSession } from "../ConsoleProvider";
 import { useHouseReads } from "../house/use-house-reads";
@@ -25,6 +27,8 @@ import { BetResults } from "./BetResults";
 
 /** Whether the server is not trusted now, which hides the figures. */
 const selectUntrusted = (s: ConsoleState): boolean => readBlock(s.attestation, "live") !== null;
+/** The account the terminal acts for, and which of the store's account reads its read on screen came from. */
+const selectReader = (s: ConsoleState) => ({ account: actingAddress(s), serial: s.account?.readSerial ?? null });
 
 /** The bets screen; the console's layout supplies the provider, the access gate and the shell. */
 export function BetsPage() {
@@ -38,6 +42,13 @@ export function BetsPage() {
   const feed = useFeed(useMemo(() => betsFeed(store, enclave), [store, enclave]));
   const untrusted = useSelected(selectUntrusted);
   const board = feed.data;
+  // Each question's last fill, from either panel, until an account read started after its reply is on screen: until then the read may not
+  // hold it, and a buy of the other side could sell it back.
+  const [fills, setFills] = useState<readonly PendingFill[]>([]);
+  const reader = useSelected(selectReader);
+  const standing = standingFills(fills, reader.account, reader.serial);
+  if (standing.length !== fills.length) setFills(standing);
+  const onFill = useCallback((fill: PendingFill) => setFills((held) => withFill(held, fill)), []);
   const problem = feedProblem(feed, "the bets");
   return (
     <div role="region" aria-label="Bets" tabIndex={0} className="relative min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow">
@@ -60,9 +71,9 @@ export function BetsPage() {
         {board !== null && (
           // The panels stay mounted while the server is not trusted, hidden, so each keeps what was typed.
           <div hidden={untrusted} className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <BetQuestions board={board} stale={blocked || feed.stale} />
+            <BetQuestions board={board} stale={blocked || feed.stale} fills={standing} onFill={onFill} />
             <div className="flex flex-col gap-3">
-              <BetHoldings board={board} />
+              <BetHoldings board={board} fills={standing} onFill={onFill} />
               <BetResults />
             </div>
           </div>

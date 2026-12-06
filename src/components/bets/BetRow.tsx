@@ -6,10 +6,11 @@ import { useId } from "react";
 
 import type { BetExpiry, BetSide, BetStrike } from "@/lib/bets";
 import type { Fixed } from "@/lib/fixed";
-import { sideOffer, type SideOffer } from "@/lib/bet-ticket";
+import { sideOffer, type PendingFill, type SideOffer } from "@/lib/bet-ticket";
 import { betQuestion, contractsOf, formatBetPrice, untradableText } from "@/lib/bet-words";
 
 import { useSession } from "../ConsoleProvider";
+import { Notice } from "../Notice";
 import { BetTicket } from "./BetTicket";
 
 const SIDE = "flex min-h-11 flex-col items-center justify-center rounded border px-2 py-1.5 text-caption focus-visible:outline-2 focus-visible:outline-glow aria-disabled:cursor-not-allowed aria-disabled:border-line aria-disabled:text-fg-3 lg:min-h-0";
@@ -24,14 +25,19 @@ interface BetRowProps {
   boundBps: number | null;
   /** What the account holds in the question, yes positive and no negative, a fill the read does not show yet included. */
   held: Fixed;
+  /** Whether the last Buy was sent from this question, whose refusal and wallet request show under it. */
+  sent: boolean;
+  /** Whether a Buy is under way, from any question. */
+  sending: boolean;
   chosen: BetSide | null;
   onChoose: (side: BetSide | null) => void;
-  /** A fill of the ticket's bet, with what the account holds after it and what the account read held when it was sent. */
-  onFilled: (held: Fixed, before: Fixed) => void;
+  onSend: () => void;
+  /** A Buy answered: its fill, if it filled, and what a screen reader is told. */
+  onAnswered: (fill: PendingFill | null, said: string) => void;
 }
 
 /** A question's row in the list. */
-export function BetRow({ strike, underlying, expiry, stale, boundBps, held, chosen, onChoose, onFilled }: BetRowProps) {
+export function BetRow({ strike, underlying, expiry, stale, boundBps, held, sent, sending, chosen, onChoose, onSend, onAnswered }: BetRowProps) {
   const id = useId();
   const { store } = useSession();
   const offers: Record<BetSide, SideOffer> = { yes: sideOffer(strike, "yes", held, underlying), no: sideOffer(strike, "no", held, underlying) };
@@ -77,7 +83,9 @@ export function BetRow({ strike, underlying, expiry, stale, boundBps, held, chos
         const repeated = side === "no" && !yes.open && yes.why === offer.why;
         return <p key={side} id={`${id}-${side}-why`} hidden={why !== null || repeated} className="px-2 text-label leading-relaxed text-fg-3">{offer.why}</p>;
       })}
-      {chosen !== null && <BetTicket strike={strike} side={chosen} offer={offers[chosen]} underlying={underlying} expiry={expiry} stale={stale} boundBps={boundBps} onFilled={onFilled} />}
+      {chosen !== null && <BetTicket strike={strike} side={chosen} offer={offers[chosen]} underlying={underlying} expiry={expiry} stale={stale} boundBps={boundBps} sending={sending} onSend={onSend} onAnswered={onAnswered} />}
+      {/* Mounted from the press, before any answer, so a refusal is announced; it stays with the question when its ticket closes. */}
+      {sent && <div className="px-2"><Notice surface="bet" /></div>}
     </li>
   );
 }
