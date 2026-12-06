@@ -61,26 +61,25 @@ describe("describeBetProblem", () => {
 });
 
 describe("describeBetRefusal", () => {
-  it("words each of the engine's reasons", () => {
-    expect([
-      "past the cut-off: nothing trades until settlement", "the volatility level is stale", "no volatility level has been set", "the underlying has no index", "no quote: SpreadTooWide",
-      "the quote moved past the bound", "a sell does not turn yes into no, nor a buy no into yes: close first", "only a reduction is taken", "the price is more than the account's withdrawable cash",
-      "the strike's payout ceiling is reached", "the strike's share of the house's capital is reached", "the expiry's share of the house's capital is reached", "a binary is bought in whole contracts of at least one",
-    ].map(describeBetRefusal)).toEqual([
-      "This question has closed. Nothing can be bought or sold from 45 minutes before expiry until the bet settles.",
-      "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly.",
-      "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly.",
-      "The price feed for this market is unavailable, so your order was not accepted. Please try again once prices resume.",
-      "This question cannot be priced at the moment, so your order was not accepted. Please try again shortly.",
-      "The price changed before your order reached the server, so it was not accepted. Check the new price and try again.",
-      "This order would turn your Yes contracts into No contracts, or the reverse. Sell back the contracts you hold first.",
-      "Only sales of bets you already hold are accepted at the moment, so new bets cannot be placed.",
-      "Insufficient funds. The cost of this bet is more than the cash available in your account.",
-      "The house has reached its limit on this question. Please try a smaller number of contracts.",
-      "The house has reached its limit on this question. Please try a smaller number of contracts.",
-      "The house has reached its limit on bets for this expiry. Please try a smaller number of contracts.",
-      "Enter a whole number of contracts, at least one.",
-    ]);
+  // Each reason as the engine words it (`crates/core/src/binary/order.rs`, `caps.rs` and `quote.rs` at V107): a change of the engine's wording fails here, not on the page.
+  it.each([
+    ["past the cut-off: nothing trades until settlement", "This question has closed. Nothing can be bought or sold from 45 minutes before expiry until the bet settles."],
+    ["the volatility level is stale", "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
+    ["no volatility level has been set", "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
+    ["the series' model is gone", "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
+    ["the underlying has no index", "The price feed for this market is unavailable, so your order was not accepted. Please try again once prices resume."],
+    ["no quote: SpreadTooWide", "This question cannot be priced at the moment, so your order was not accepted. Please try again shortly."],
+    ["no quote: Domain", "This question cannot be priced at the moment, so your order was not accepted. Please try again shortly."],
+    ["the quote moved past the bound", "The price changed before your order reached the server, so it was not accepted. Check the new price and try again."],
+    ["a sell does not turn yes into no, nor a buy no into yes: close first", "This order would turn your Yes contracts into No contracts, or the reverse. Sell back the contracts you hold first."],
+    ["only a reduction is taken", "Only sales of bets you already hold are accepted at the moment, so new bets cannot be placed."],
+    ["the price is more than the account's withdrawable cash", "Insufficient funds. The cost of this bet is more than the cash available in your account."],
+    ["the strike's payout ceiling is reached", "The house has reached its limit on this question. Please try a smaller number of contracts."],
+    ["the strike's share of the house's capital is reached", "The house has reached its limit on this question. Please try a smaller number of contracts."],
+    ["the expiry's share of the house's capital is reached", "The house has reached its limit on bets for this expiry. Please try a smaller number of contracts."],
+    ["a binary is bought in whole contracts of at least one", "Enter a whole number of contracts, at least one."],
+  ])("words the engine's %j", (reason, words) => {
+    expect(describeBetRefusal(reason)).toBe(words);
   });
 
   it("reads a reason it does not know as a sentence of its own", () => {

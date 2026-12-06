@@ -292,6 +292,9 @@ position is executed when it is triggered, and Close hedge closes the hedge whol
 `TRADING_SCENARIO=notes` runs the senior notes scenario instead, on a server whose genesis opens the notes: a
 funded wallet is refused a subscription under 10 USDC and one above its cash, subscribes and holds the notes at
 par, and queues a redemption that the redemption queue lists with its due time.
+`TRADING_SCENARIO=bets` runs the bets scenario instead: once the operator sets the volatility levels, the server lists
+BTC-USD's and ETH-USD's daily and weekly questions, a funded wallet buys Yes at the price shown, is refused a bet at a
+moved price, a No against its Yes and a bet past its cash, and sells the bet back in full.
 
 Neither script loads the browser build. To check how the page loads the verifier, and its Content
 Security Policy, run `npm run dev:live`, or a production build with the same variables, against a

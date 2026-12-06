@@ -64,6 +64,12 @@
 # the cash that may leave, reads the node's wording of each refusal, a transfer to another owner's account and an eleventh sub-account after ten,
 # sees the transfer in both accounts' reads and History, and chooses Sub-account 1 so that the terminal acts for it.
 #
+# TRADING_SCENARIO=bets runs the bets scenario instead (scripts/live/dev-bets.live.test.ts), on the dev genesis's binary terms: no
+# question is listed until the operator sets BTC-USD's and ETH-USD's volatility levels (`engine admin set-binary-vol`), then the
+# signed read lists each one's daily and weekly questions; a funded wallet buys Yes at the price the read shows and holds it in the
+# account read, is refused by the server, with each refusal worded at the ticket, for a moved price, for a No that would turn its Yes
+# into No and for a bet past its cash, sells the holding back in full, and finds both trades in its history.
+#
 # Needs Node, curl, python3 (3.11 or later), and either ENGINE_BIN (a built `engine` binary with
 # the access_source example built beside it) with ENGINE_DIR (the engine checkout holding
 # config/dev.toml), or just ENGINE_DIR to build and run them with Cargo; set CARGO_CMD to prefix
@@ -96,7 +102,8 @@ case "$scenario" in
   oco) test_file=scripts/live/dev-oco.live.test.ts ;;
   subaccounts) test_file=scripts/live/dev-subaccounts.live.test.ts ;;
   accounts) test_file=scripts/live/dev-accounts.live.test.ts ;;
-  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio, notes, oco, subaccounts or accounts, not $scenario" >&2; exit 1 ;;
+  bets) test_file=scripts/live/dev-bets.live.test.ts ;;
+  *) echo "FAIL: TRADING_SCENARIO is trading, tiers, levels, trails, guaranteed, portfolio, notes, oco, subaccounts, accounts or bets, not $scenario" >&2; exit 1 ;;
 esac
 api_port="${TRADING_API_PORT:-18080}"
 access_port="${TRADING_ACCESS_PORT:-28846}"
@@ -245,6 +252,10 @@ if ! ENGINE_NODE_URL="$api" ENGINE_BIN="$engine_bin" NODE_CONFIG="$node_config" 
   echo "--- the last lines of $work/access-source.log ---" >&2
   tail -n 20 "$work/access-source.log" >&2
   exit 1
+fi
+if [[ "$scenario" == bets ]]; then
+  echo "PASS: no question listed before the volatility levels were set, then BTC-USD's and ETH-USD's daily and weekly questions, Yes bought at the price shown and held at it, a moved price, a No against a held Yes and a bet past the cash refused by the server and worded at the ticket, and the holding sold back in full with both trades in the history"
+  exit 0
 fi
 if [[ "$scenario" == oco ]]; then
   echo "PASS: a pair with a leg on the wrong side of the price stopped at the ticket, a breakout pair placed on one nonce with each leg linked to the other, the buy stop filled and the sell stop cancelled with it, a pair of exits stopped for a size above the position, one leg's cancel taking the other, a take profit filled with its stop loss cancelled, and a pair stopped at the ticket and refused by the server with one working order place left"

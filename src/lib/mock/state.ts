@@ -109,8 +109,13 @@ export const FINALITY_MS = 6_000;
  * too; the engine's own is its config's.
  */
 export const CHECKPOINT_EVERY = 50;
-/** The protocol version the mock states: V103, the newest whose rules it models in full; it lists V107's binary options as well, which no screen gates on the version. */
-export const MOCK_PROTOCOL = 103;
+/**
+ * The protocol version the mock states: V107, which its binary options ship in. It does not model V104's option series, which
+ * nothing trades, V105's close-out scoring or V106's margin discount by volume tier, and its binaries keep these shortcuts:
+ * prices from the simulation's own volatility on a table of the normal distribution, with a flat one-cent floor; no cap on an
+ * expiry's worst settlement; no bet valued in the house's NAV or the vault's exit; and no bet sold back in a close-out.
+ */
+export const MOCK_PROTOCOL = 107;
 const LOG_LIMIT = 1_000;
 
 /** The volume tiers the mock mirrors from the engine's production genesis (`config/production-genesis.toml`): the counted volume that reaches each, the best-price share, the margin floor, and the resting-order limit and request rate, and from V68 the fee and financing discounts and the emissions boost. */

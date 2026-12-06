@@ -121,14 +121,20 @@ function contractsOf(contracts: Fixed, side: BetSide): string {
   return `${formatContracts(contracts)} ${side === "yes" ? "Yes" : "No"} contract${contracts === SCALE ? "" : "s"}`;
 }
 
-/** A bet bought or sold back, or a holding settled, as the account history lists it. */
+/**
+ * A bet bought or sold back, or a holding settled, as the account history lists it. The rows name only the question's market,
+ * which a settled question leaves no read of, so no line names its question; once monkey-trading/engine#1638 adds the question to
+ * `binary_filled` and `binary_payout`, read it here.
+ */
 export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_filled" | "binary_payout" }>): string {
   const abs = (value: Fixed) => (value < 0n ? -value : value);
   if (event.type === "binary_payout") {
     const held = fixedFromWire(event.qty);
     const paid = fixedFromWire(event.payout);
     const contracts = contractsOf(abs(held), held > 0n ? "yes" : "no");
-    // A winning contract pays 1 and a losing one nothing; anything between is a cancelled bet's refund of its price.
+    // The payout carries no void flag. A winning contract pays 1 and a losing one nothing, and a voided bet refunds what was paid,
+    // a price strictly between 0 and 1 a contract, so a payout between nothing and the contracts is a refund
+    // (the engine's `docs/trading-rules.md`, "Binary options": Prices, Settlement).
     if (paid === 0n) return `Bet lost: ${contracts}, nothing paid`;
     return paid === abs(held) ? `Bet won: ${contracts}, ${formatUsd(paid)} paid` : `Bet cancelled: ${contracts}, the price paid of ${formatUsd(paid)} refunded in full`;
   }
