@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { withdrawableOf } from "@/lib/account-figures";
-import { betOrder, checkBet, type BetExpiry, type BetSide, type BetStrike } from "@/lib/bets";
+import { betOrder, checkBet, heldQty, type BetExpiry, type BetSide, type BetStrike } from "@/lib/bets";
 import type { SideOffer } from "@/lib/bet-ticket";
 import { contractsOf, describeBetProblem, describeBetRequest, describeMaxLoss, formatBetAmount, formatBetPrice, formatContracts } from "@/lib/bet-words";
 import type { Fixed } from "@/lib/fixed";
@@ -29,15 +29,15 @@ interface BetTicketProps {
   stale: boolean;
   /** The underlying's slippage limit, in bps of the 1 USD a contract pays; null until the markets are read. */
   boundBps: number | null;
-  /** A fill, with what the account holds after it. */
-  onFilled: (held: Fixed) => void;
+  /** A fill, with what the account holds after it and what the account read held when it was sent. */
+  onFilled: (held: Fixed, before: Fixed) => void;
 }
 
 /** A question's ticket. */
 export function BetTicket({ strike, side, offer, underlying, expiry, stale, boundBps, onFilled }: BetTicketProps) {
   const id = useId();
   const { store } = useSession();
-  const { account, wallet, busy } = useConsole();
+  const { account, accountRead, wallet, busy } = useConsole();
   const [text, setText] = useState("1");
   const [pending, setPending] = useState(false);
   const [announce, setAnnounce] = useState("");
@@ -50,7 +50,7 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale, boun
   const named = side === "yes" ? "Yes" : "No";
   const price = offer.open ? offer.price : null;
   const check = price === null || boundBps === null ? null : checkBet(text, price, offer.open ? offer.capacity : null, account === null ? null : withdrawableOf(account), boundBps);
-  const blocked = wallet === null ? "Connect a wallet from the top bar to place a bet." : !offer.open ? offer.why : stale ? "The prices have stopped updating, so bets cannot be placed until they resume." : boundBps === null ? "The terms of this market are not yet available, so bets cannot be placed until they are." : null;
+  const blocked = wallet === null ? "Connect a wallet from the top bar to place a bet." : !accountRead ? "Your account is still loading, so bets cannot be placed until it has been read." : !offer.open ? offer.why : stale ? "The prices have stopped updating, so bets cannot be placed until they resume." : boundBps === null ? "The terms of this market are not yet available, so bets cannot be placed until they are." : null;
   const problem = check !== null && !check.ok && text.trim() !== "" ? describeBetProblem(check.problem) : null;
   const ready = check?.ok === true && blocked === null && !busy && !pending && !gate.blocked;
   const describedBy = [blocked === null ? gate.describedBy : `${id}-blocked`, problem === null ? undefined : `${id}-problem`].filter((name) => name !== undefined).join(" ") || undefined;
@@ -58,12 +58,13 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale, boun
     if (!ready || check?.ok !== true || price === null || strike.yes === null || boundBps === null) return;
     // The order quotes the yes price behind the price shown, the ask for Yes and the bid, one less the No ask, for No, and carries its bound.
     const order = betOrder(side, "buy", strike.yes, boundBps);
+    const before = heldQty(account?.binaries, strike.market);
     const summary = describeBetRequest("buy", side, check.contracts, price, underlying, strike.strike, expiry.expiryMs);
     setPending(true);
     setAnnounce("");
     void placeBet(store, { market: strike.market, contracts: check.contracts, order, sellBack: false, summary }, "bet").then((held) => {
       if (held === null) return;
-      onFilled(held);
+      onFilled(held, before);
       setAnnounce(`Bought ${contractsOf(check.contracts, side)}.`);
     }).finally(() => setPending(false));
   };

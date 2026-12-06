@@ -14,32 +14,39 @@ export type SellBackBlock = string | null;
 const other = (side: BetSide): BetSide => (side === "yes" ? "no" : "yes");
 const named = (side: BetSide) => (side === "yes" ? "Yes" : "No");
 
-/** How long after a fill its question waits for the account read to show it, by the server's clock, before it is offered again regardless. */
-export const CONFIRM_MS = 5_000;
-
-/** A fill on a question that the account read may not show yet: its market, what the account holds after it, and when it filled. */
+/** A fill the account read may not show yet: the account and the question it was in, what the read held there when the order was sent, and what the account holds after the fill. */
 export interface PendingFill {
+  account: string;
   market: MarketId;
+  before: Fixed;
   held: Fixed;
-  at: number;
-}
-
-/** Whether `pending` is still waiting at `nowMs` for the account read, whose holdings are `holdings`, to show it. */
-export function awaitingRead(pending: PendingFill | null, holdings: readonly BetHolding[] | undefined, nowMs: number): boolean {
-  return pending !== null && heldQty(holdings, pending.market) !== pending.held && nowMs - pending.at < CONFIRM_MS;
 }
 
 /**
- * Whether `side` of `strike` can be bought now: the question takes bets and has a price, the house still takes contracts of the
- * side, and the account holds none of the other side, which a buy of this one would sell back rather than add to. A question whose
- * last fill the account read does not show yet (`confirming`) offers neither side, since what the account holds is not yet known.
+ * Whether `pending` still stands for `account` against the read's `holdings`: until the read moves from what it held when the order was sent,
+ * which shows it has read the fill or something newer, the signed fill's holding is what the account holds. No time releases it, so a read
+ * that fails or lags leaves the fill in force; a fill of another account (the terminal acting for another) does not stand.
  */
-export function sideOffer(strike: BetStrike, side: BetSide, held: BetHolding | undefined, underlying: string, confirming = false): SideOffer {
+export function pendingStands(pending: PendingFill | null, account: string | null, holdings: readonly BetHolding[] | undefined): pending is PendingFill {
+  return pending !== null && account !== null && pending.account === account.toLowerCase() && heldQty(holdings, pending.market) === pending.before;
+}
+
+/** What the account holds in `market`, yes positive and no negative, as far as the page knows: a standing fill's holding, else the read's. */
+export function knownQty(market: MarketId, holdings: readonly BetHolding[] | undefined, standing: PendingFill | null): Fixed {
+  return standing !== null && standing.market === market ? standing.held : heldQty(holdings, market);
+}
+
+/**
+ * Whether `side` of `strike` can be bought now: the question takes bets and has a price, the house still takes contracts of the side, and
+ * the account, which holds `held` there (yes positive, no negative), holds none of the other side, which a buy of this one would sell back
+ * rather than add to.
+ */
+export function sideOffer(strike: BetStrike, side: BetSide, held: Fixed, underlying: string): SideOffer {
   if (strike.reason !== null) return { open: false, why: untradableText(strike.reason, underlying) };
-  if (confirming) return { open: false, why: "Your last order on this question is still being recorded. You can trade it again in a moment." };
   const prices = side === "yes" ? strike.yes : strike.no;
   if (prices === null) return { open: false, why: untradableText("no_quote", underlying) };
-  if (held !== undefined && held.side === other(side)) return { open: false, why: `You hold ${named(held.side)} contracts on this question. Sell them back before you buy ${named(side)}.` };
+  const heldSide: BetSide | null = held > 0n ? "yes" : held < 0n ? "no" : null;
+  if (heldSide === other(side)) return { open: false, why: `You hold ${named(heldSide)} contracts on this question. Sell them back before you buy ${named(side)}.` };
   const capacity = strike.capacity === null ? null : side === "yes" ? strike.capacity.yes : strike.capacity.no;
   if (capacity !== null && capacity <= 0n) return { open: false, why: `The house has reached its limit for ${named(side)} on this question.` };
   return { open: true, price: prices.ask, capacity };

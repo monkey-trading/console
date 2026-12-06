@@ -6,6 +6,7 @@ import { settle } from "../engine/test-kit";
 import type { EngineEvent } from "../engine/event-types";
 import type { StreamMessage } from "../engine/types";
 import { ACCOUNT, setup } from "./live-fake";
+import { ownEvents } from "./acting";
 
 const settled = (market: number): EngineEvent => ({ type: "binary_settled", market, strike: "99000", expiry_ms: 9_000, average: "100000", yes: true, void: false, holders: 1, paid: "2", payouts_root: `0x${"11".repeat(32)}` });
 const prices = (seq: number, events: EngineEvent[]): StreamMessage => ({ offset: `${seq}:0`, type: "command", seq, ts: seq, cmd: { type: "prices", market: 1, quotes: [] }, events });
@@ -47,6 +48,21 @@ describe("a held bet's settlement", () => {
     client.onMessage?.(prices(30, [settled(11)]));
     await settle();
     expect(client.historyReads.length).toBe(histories + 1);
+  });
+
+  it("reads the history again when the settlement comes with an event of another of the wallet's accounts", async () => {
+    const { client, store } = await holding();
+    client.historyAnswer = () => ({ events: [{ type: "deposited", account: ACCOUNT, amount: "5", cursor: "2:0", ts: 2 }], next: null, retained_from_ms: null });
+    await store.refresh(true);
+    await settle();
+    const other = { type: "deposited" as const, account: "0x00000000000000000000000000000000000000bb", amount: "1" };
+    const before = client.historyReads.length;
+    ownEvents(store, [other], false);
+    await settle();
+    expect(client.historyReads.length).toBe(before);
+    ownEvents(store, [settled(11), other], true);
+    await settle();
+    expect(client.historyReads.length).toBe(before + 1);
   });
 
   it("reads nothing for a settlement of a question the account has not held", async () => {

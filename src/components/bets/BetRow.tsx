@@ -9,7 +9,7 @@ import type { Fixed } from "@/lib/fixed";
 import { sideOffer, type SideOffer } from "@/lib/bet-ticket";
 import { betQuestion, contractsOf, formatBetPrice, untradableText } from "@/lib/bet-words";
 
-import { useConsoleValue, useSession } from "../ConsoleProvider";
+import { useSession } from "../ConsoleProvider";
 import { BetTicket } from "./BetTicket";
 
 const SIDE = "flex min-h-11 flex-col items-center justify-center rounded border px-2 py-1.5 text-caption focus-visible:outline-2 focus-visible:outline-glow aria-disabled:cursor-not-allowed aria-disabled:border-line aria-disabled:text-fg-3 lg:min-h-0";
@@ -22,20 +22,19 @@ interface BetRowProps {
   stale: boolean;
   /** The underlying's slippage limit, which bounds a bet's order; null until the markets are read. */
   boundBps: number | null;
-  /** Whether the question's last fill is not yet in the account read, which holds both sides. */
-  confirming: boolean;
+  /** What the account holds in the question, yes positive and no negative, a fill the read does not show yet included. */
+  held: Fixed;
   chosen: BetSide | null;
   onChoose: (side: BetSide | null) => void;
-  /** A fill of the ticket's bet, with what the account holds after it. */
-  onFilled: (held: Fixed) => void;
+  /** A fill of the ticket's bet, with what the account holds after it and what the account read held when it was sent. */
+  onFilled: (held: Fixed, before: Fixed) => void;
 }
 
 /** A question's row in the list. */
-export function BetRow({ strike, underlying, expiry, stale, boundBps, confirming, chosen, onChoose, onFilled }: BetRowProps) {
+export function BetRow({ strike, underlying, expiry, stale, boundBps, held, chosen, onChoose, onFilled }: BetRowProps) {
   const id = useId();
   const { store } = useSession();
-  const held = useConsoleValue((state) => state.account?.binaries?.find((h) => h.market === strike.market));
-  const offers: Record<BetSide, SideOffer> = { yes: sideOffer(strike, "yes", held, underlying, confirming), no: sideOffer(strike, "no", held, underlying, confirming) };
+  const offers: Record<BetSide, SideOffer> = { yes: sideOffer(strike, "yes", held, underlying), no: sideOffer(strike, "no", held, underlying) };
   const why = strike.reason !== null ? untradableText(strike.reason, underlying) : null;
   const sideButton = (side: BetSide) => {
     const offer = offers[side];
@@ -63,7 +62,7 @@ export function BetRow({ strike, underlying, expiry, stale, boundBps, confirming
       <div className="grid grid-cols-2 gap-2 px-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] sm:items-center">
         <div className="col-span-2 sm:col-span-1">
           <p id={`${id}-question`} className="text-data text-fg">{betQuestion(underlying, strike.strike, expiry.expiryMs)}</p>
-          {held !== undefined && <p className="text-label text-glow">You hold {contractsOf(held.contracts, held.side)} on this question.</p>}
+          {held !== 0n && <p className="text-label text-glow">You hold {contractsOf(held > 0n ? held : -held, held > 0n ? "yes" : "no")} on this question.</p>}
           {why !== null && <p className="text-label leading-relaxed text-fg-3">{why}</p>}
         </div>
         {sideButton("yes")}

@@ -5,17 +5,22 @@
 import { useState } from "react";
 
 import type { BetBoard, BetSide } from "@/lib/bets";
-import { awaitingRead, type PendingFill } from "@/lib/bet-ticket";
+import { knownQty, pendingStands, type PendingFill } from "@/lib/bet-ticket";
+import type { ConsoleState } from "@/lib/store/state";
+import { actingAddress } from "@/lib/sub-accounts";
 import { expiryName, SETTLE_NOTE } from "@/lib/bet-words";
 import { formatSpan, formatSpanWords } from "@/lib/time";
 
 import { useConsoleValue } from "../ConsoleProvider";
 import { Panel, PANEL_TITLE } from "../house/Panel";
+import { useSelected } from "../house/use-feed";
 import { NodeTime } from "../NodeTime";
 import { BetRow } from "./BetRow";
 
 /** What the panel's questions are, beside its title. */
 const QUESTIONS_TIP = "Each question asks whether the index will settle at or above a price at a set time. Each button shows the price of one contract, which pays 1 USDC if your answer is right.";
+
+const selectAccount = (s: ConsoleState): string | null => actingAddress(s);
 
 const CHOICE = "min-h-11 rounded border px-3 py-2 text-left text-caption lg:min-h-0 focus-visible:outline-2 focus-visible:outline-glow";
 const chosen = (on: boolean) => (on ? "border-glow bg-glow/10 text-glow" : "border-line-2 text-fg-2 hover:border-edge");
@@ -25,12 +30,12 @@ export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean
   const [underlyingId, setUnderlyingId] = useState<number | null>(null);
   const [expiryKey, setExpiryKey] = useState<string | null>(null);
   const [chosenBet, setChosenBet] = useState<{ market: number; side: BetSide } | null>(null);
-  // The last fill, until the account read shows it: until then a buy of the other side could sell the new holding back.
+  // The last fill, until the account read moves past it: until then the read may not hold it, and a buy of the other side could sell it back.
   const [pending, setPending] = useState<PendingFill | null>(null);
   const holdings = useConsoleValue((s) => s.account?.binaries);
-  const now = useConsoleValue((s) => s.now);
-  const confirming = awaitingRead(pending, holdings, now);
-  if (pending !== null && !confirming) setPending(null);
+  const account = useSelected(selectAccount);
+  const standing = pendingStands(pending, account, holdings) ? pending : null;
+  if (pending !== null && standing === null) setPending(null);
   const underlying = board.underlyings.find((u) => u.market === underlyingId) ?? board.underlyings[0];
   // A bet is bounded by its underlying's slippage limit, which each of its strikes keeps from its listing.
   const boundBps = useConsoleValue((s) => s.markets.find((m) => m.id === underlying?.market)?.view.max_slippage_bps ?? null);
@@ -73,10 +78,10 @@ export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean
                 {expiry.strikes.map((strike) => (
                   <BetRow
                     key={strike.market} strike={strike} underlying={underlying.symbol} expiry={expiry} stale={stale} boundBps={boundBps}
-                    confirming={confirming && pending?.market === strike.market}
+                    held={knownQty(strike.market, holdings, standing)}
                     chosen={chosenBet?.market === strike.market ? chosenBet.side : null}
                     onChoose={(side) => setChosenBet(side === null ? null : { market: strike.market, side })}
-                    onFilled={(held) => setPending({ market: strike.market, held, at: now })}
+                    onFilled={(held, before) => { if (account !== null) setPending({ account: account.toLowerCase(), market: strike.market, before, held }); }}
                   />
                 ))}
               </ul>

@@ -250,7 +250,7 @@ export class ConsoleStore {
     // An event for the connected account, from any command, may have changed its history too.
     const owned = ownedAddresses(this.snapshot);
     const own = message.events.some((e) => owned.includes(eventAccount(e) ?? ""));
-    if (own) ownEvents(this, message.events);
+    if (own) ownEvents(this, message.events, settles);
     else if (settles) void this.refresh(true);
     else if (message.cmd.type === "tick") {
       const accountChanged = message.events.some((e) => "account" in e && e.account !== null);
