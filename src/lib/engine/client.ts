@@ -61,7 +61,10 @@ export type Unsubscribe = () => void;
 /** What a client reports about its trust in the node, whether its feed is arriving, and why it dropped the stream. */
 export type ClientEvent =
   | { type: "attestation"; status: AttestationStatus }
-  /** `time` is the signed time of the frame that made the feed live, so the store can advance the node clock before it reads. */
+  /**
+   * `time` is the signed time of the frame that made the feed live, so the store can advance the node clock before it reads, or, as the
+   * feed goes stale, of the last frame a chain point confirmed, which the store's clock goes back to.
+   */
   | { type: "feed"; status: FeedStatus; time?: number }
   /** The node's answers now come from another enclave address than before. */
   | { type: "enclave" }
@@ -69,8 +72,11 @@ export type ClientEvent =
   | { type: "signer" }
   /** Why the stream was dropped, written for the user. */
   | { type: "problem"; reason: string }
-  /** Log messages the stream showed that no chain point confirmed and no later connection sent again, by offset: what they showed is withdrawn. */
-  | { type: "unconfirmed"; offsets: readonly string[] }
+  /**
+   * Log messages the stream showed that no chain point confirmed and no later connection sent again, by offset: what they showed is withdrawn.
+   * `fromMs` is the earliest sequenced time a command among them carries, null when none is a command.
+   */
+  | { type: "unconfirmed"; offsets: readonly string[]; fromMs: number | null }
   /** A signed checkpoint the stream carried: the vault is about to be posted its root. */
   | { type: "checkpoint"; seq: number }
   /** An executable quote for the account the console asked about. */

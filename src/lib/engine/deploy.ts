@@ -64,6 +64,8 @@ export interface RawDeploy {
 }
 
 const DEFAULT_HEARTBEAT_MS = 5_000;
+/** The longest heartbeat interval the engine runs (`MAX_HEARTBEAT_INTERVAL_MS`), which bounds how long a frame waits for its chain point. */
+const MAX_HEARTBEAT_MS = 5_000;
 
 /** WalletConnect's relay: the one origin besides the node's that a build with a project id talks to. The connector pins the SDK to it and the CSP names it. */
 export const WALLETCONNECT_RELAY = "wss://relay.walletconnect.org";
@@ -169,7 +171,7 @@ export function parseDeploy(raw: RawDeploy): Deploy {
   const chain = Number(raw.chainId);
   if (raw.chainId === undefined || !Number.isSafeInteger(chain) || chain <= 0) throw new Error(`NEXT_PUBLIC_ENGINE_CHAIN_ID must be a positive integer: ${raw.chainId ?? "unset"}`);
   const heartbeatMs = raw.heartbeatMs === undefined ? DEFAULT_HEARTBEAT_MS : Number(raw.heartbeatMs);
-  if (!Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1_000) throw new Error(`NEXT_PUBLIC_ENGINE_HEARTBEAT_MS must be at least 1000: ${raw.heartbeatMs ?? ""}`);
+  if (!Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1_000 || heartbeatMs > MAX_HEARTBEAT_MS) throw new Error(`NEXT_PUBLIC_ENGINE_HEARTBEAT_MS must be from 1000 to ${MAX_HEARTBEAT_MS}: ${raw.heartbeatMs ?? ""}`);
   const devOrigins = listOf(raw.devOrigins).map((item) => httpsOrigin(item, "NEXT_PUBLIC_ENGINE_DEV_ORIGINS"));
   if (mode === "live-dev" && !devOrigins.includes(origin)) throw new Error(`NEXT_PUBLIC_ENGINE_ORIGIN ${origin} is not in NEXT_PUBLIC_ENGINE_DEV_ORIGINS, so a dev build will not talk to it`);
   const projectId = raw.walletConnectProjectId === undefined || raw.walletConnectProjectId === "" ? null : raw.walletConnectProjectId;

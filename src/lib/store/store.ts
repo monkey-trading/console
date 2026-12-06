@@ -28,6 +28,7 @@ import { accountNameOf, actingAddress, ownedAddresses } from "../sub-accounts";
 import { ownEvents } from "./acting";
 import { SubKeys } from "./sub-keys";
 import { followSessionKey } from "./wallet-session";
+import { dropProvisional, withdrawUnconfirmed } from "./unconfirmed";
 
 export class ConsoleStore {
   readonly deps: StoreDeps;
@@ -56,7 +57,7 @@ export class ConsoleStore {
   private rerun: { accountChanged: boolean } | null = null;
   private unsubscribe: (() => void) | null = null; private unwatch: (() => void) | null = null;
   /** Paces the reads and shows the stream's marks for a node across the network; null for the mock, which runs in this page and is read on every tick. */
-  private readonly pacing: PacedReads | null;
+  readonly pacing: PacedReads | null;
   /** Seeds the chart's bars from the marks endpoint once per market and timeframe. */
   readonly barsSeed = new BarsSeed(this);
   /** The P&L tab's reads, and the House page's dashboard feeds: each runs only while its page is open. */
@@ -182,12 +183,10 @@ export class ConsoleStore {
   /** Applies a change the client reports: the node's attestation, its feed, or a dropped stream. */
   private onClientEvent(event: ClientEvent): void {
     if (event.type === "feed") {
-      // A feed back from a failure resumes after what was confirmed, or at the live end after a long one, so what it missed is read
-      // again. The first frame of the first connection does the same: the reads made while it was connecting may predate an event the
-      // stream, which starts at the live end, will never carry.
       const was = this.snapshot.stream;
-      const read = event.status === "live" && (was === "stale" || was === "connecting");
+      const read = event.status === "live" && (was === "stale" || was === "connecting"); // after an outage, or reads made while connecting, the stream may not carry what changed
       if (event.status === "live") this.clearNotice("feed");
+      else if (event.status === "stale") dropProvisional(this, event.time);
       // The frame's signed time moves the node clock first, so a read it prompts plots marks at node time, not the pre-outage time.
       this.patch({ stream: event.status, ...(event.time !== undefined && event.time > this.snapshot.now ? { now: event.time } : {}) });
       if (read) {
@@ -196,6 +195,7 @@ export class ConsoleStore {
         void this.refresh(true);
       }
     } else if (event.type === "problem") this.notify("feed", event.reason);
+    else if (event.type === "unconfirmed") withdrawUnconfirmed(this, event.offsets, event.fromMs);
     // Data read under the old enclave is read again once the new one is trusted; a check that ends
     // at the same address changes nothing, so a read that keeps failing is not repeated by it.
     else if (event.type === "enclave") {

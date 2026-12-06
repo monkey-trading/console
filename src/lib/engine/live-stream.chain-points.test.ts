@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { RESUME_WINDOW_MS } from "./live-frames";
+import { UNCONFIRMED } from "./live-stream";
 import { connection, HEARTBEAT_MS, sendOf, started } from "./live-stream-kit";
 import { acceptAll, scriptedFrames, settle } from "./test-kit";
 import { vectorConnection } from "./test-vectors";
@@ -14,7 +15,6 @@ const scripted: Verifier = { ...acceptAll, openFrames: (c) => scriptedFrames(c.h
 const time = connection.frames[0]?.time ?? 0;
 const frame = (n: number, msg: object, point = false) => JSON.stringify({ v: 2, n, time, msg: JSON.stringify(msg), sig: "0x00", ...(point ? { pq: "p" } : {}) });
 const command = (seq: number, cmd: object = { type: "tick" }) => ({ offset: `${seq}:0`, type: "command", seq, ts: time, cmd, events: [] });
-const HEARTBEAT = { type: "heartbeat", head: null };
 
 /** Reconnects after the backoff's first second. */
 async function reconnect(t: Awaited<ReturnType<typeof started>>) {
@@ -38,7 +38,7 @@ describe("chain points under the attested key", () => {
     t.scheduler.advance(HEARTBEAT_MS + 2_000);
     expect(t.sockets[0]?.closed).toBe(false);
     t.scheduler.advance(1);
-    expect(t.problems).toEqual([`An update from the server failed verification: no ML-DSA signature confirmed frame 1 within ${HEARTBEAT_MS + 2_000} ms.`]);
+    expect(t.problems).toEqual([UNCONFIRMED]);
     expect([t.sockets[0]?.closed, t.feeds.at(-1)]).toEqual([true, "stale"]);
   });
 
@@ -57,14 +57,38 @@ describe("chain points under the attested key", () => {
       const t = await started();
       sendOf(vector(name), t.sockets[0], 0, 1, 2);
       expect([t.messages.map((m) => m.offset), t.sockets[0]?.closed], name).toEqual([shown, true]);
-      expect(t.problems, name).toEqual(["An update from the server failed verification: the ML-DSA signature is not the attested key's over these bytes."]);
+      expect(t.problems, name).toEqual([UNCONFIRMED]);
     }
   });
 
   it("refuses a version-1 frame, which carries no chain points, from a node whose attestation names an ML-DSA key", async () => {
     const t = await started();
     sendOf(vector("a version-1 frame"), t.sockets[0], 0);
-    expect([t.feeds, t.problems]).toEqual([["stale"], ["An update from the server failed verification: frame version 1 is not 2."]]);
+    expect([t.feeds, t.problems]).toEqual([["stale"], [UNCONFIRMED]]);
+  });
+});
+
+describe("what only a confirmed message may change", () => {
+  const checkpoint = { offset: "1206:1", type: "checkpoint", seq: 1206, root: `0x${"00".repeat(32)}` };
+  const withdrawal = { offset: "1206:2", type: "withdrawal", account: `0x${"aa".repeat(20)}`, amount: "10", nonce: 3, chain_id: 31337, vault: `0x${"00".repeat(20)}`, signature: "0x22" };
+
+  it("takes a command, a checkpoint and an authorization only once a chain point confirms them, showing the command at once", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(frame(0, command(1206)));
+    t.sockets[0]?.receive(frame(1, checkpoint));
+    t.sockets[0]?.receive(frame(2, withdrawal));
+    expect([t.messages.map((m) => m.offset), t.confirmed]).toEqual([["1206:0"], []]);
+    t.sockets[0]?.receive('{"type":"point","n":2,"pq":"p"}');
+    expect(t.confirmed).toEqual(["1206:0", "1206:1", "withdrawal 3"]);
+  });
+
+  it("never takes them from a connection that ends before a chain point confirms them", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(frame(0, checkpoint));
+    t.sockets[0]?.receive(frame(1, withdrawal));
+    t.sockets[0]?.drop("close");
+    await reconnect(t);
+    expect(t.confirmed).toEqual([]);
   });
 });
 
@@ -78,27 +102,79 @@ describe("a connection that ends", () => {
   });
 
   it("takes what the next connection sends again in place of what it showed, showing each message once", async () => {
-    const t = await started();
-    sendOf(vector("an unconfirmed tail"), t.sockets[0], 0, 1);
-    t.sockets[0]?.drop("close");
-    await reconnect(t);
-    sendOf(vector("three frames"), t.sockets[1], 0, 1, 2);
-    expect([t.messages.map((m) => m.offset), t.stream.confirmedOffset(), t.unconfirmed]).toEqual([["1205:0", "1206:0"], "1206:0", []]);
-  });
-
-  it("fails the next connection when it sends a shown message otherwise, and keeps comparing on the one after", async () => {
     const t = await started({ verifier: scripted });
-    t.sockets[0]?.receive(frame(0, HEARTBEAT, true));
+    t.sockets[0]?.receive(frame(0, command(1204), true));
     t.sockets[0]?.receive(frame(1, command(1205)));
     t.sockets[0]?.drop("close");
     await reconnect(t);
-    t.sockets[1]?.receive(frame(0, HEARTBEAT, true));
+    expect(t.sockets[1]?.url).toBe(`wss://node.test/v1/stream?signed=1&after=1204:0&challenge=${connection.challenge}`);
+    t.sockets[1]?.receive(frame(0, command(1205)));
+    t.sockets[1]?.receive(frame(1, command(1206), true));
+    expect([t.messages.map((m) => m.offset), t.stream.confirmedOffset(), t.unconfirmed]).toEqual([["1204:0", "1205:0", "1206:0"], "1206:0", []]);
+  });
+
+  it("withdraws what it showed when the next connection sends it otherwise, and takes the server's on the connection after, ending the loop", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(frame(0, command(1204), true));
+    t.sockets[0]?.receive(frame(1, command(1205)));
+    t.sockets[0]?.drop("close");
+    await reconnect(t);
+    t.sockets[1]?.receive(frame(0, { type: "heartbeat", head: "1205:0" }, true));
     t.sockets[1]?.receive(frame(1, command(1205, { type: "tock" })));
-    expect(t.problems).toEqual(["The connection to the server was closed.", "An update from the server differs from the one shown before the connection was interrupted."]);
-    expect([t.messages.map((m) => m.cmd.type), t.sockets[1]?.closed]).toEqual([["tick"], true]);
+    expect([t.problems, t.unconfirmed.map((w) => w.offsets), t.sockets[1]?.closed]).toEqual([["The connection to the server was closed.", UNCONFIRMED], [["1205:0"]], true]);
     await settle(); // the attestation is checked again before the stream reopens
     await reconnect(t);
-    expect(t.sockets[2]?.url).toBe(`wss://node.test/v1/stream?signed=1&from=1205&challenge=${connection.challenge}`);
+    expect(t.sockets[2]?.url).toBe(`wss://node.test/v1/stream?signed=1&after=1204:0&challenge=${connection.challenge}`);
+    t.sockets[2]?.receive(frame(0, command(1205, { type: "tock" }), true));
+    expect([t.messages.map((m) => m.cmd.type), t.sockets[2]?.closed, t.stream.confirmedOffset()]).toEqual([["tick", "tick", "tock"], false, "1205:0"]);
+  });
+
+  it("does not count a differing frame as one taken, so a resume past the window from the last one taken starts at the live end", async () => {
+    const clock = { ms: time };
+    const t = await started({ verifier: scripted, clock });
+    t.sockets[0]?.receive(frame(0, command(1204), true));
+    t.sockets[0]?.receive(frame(1, command(1205)));
+    t.sockets[0]?.drop("close");
+    await reconnect(t);
+    clock.ms += RESUME_WINDOW_MS + 1;
+    // Signed at the device's time, so only its message differs from what was shown.
+    t.sockets[1]?.receive(JSON.stringify({ v: 2, n: 0, time: clock.ms, msg: JSON.stringify(command(1205, { type: "tock" })), sig: "0x00" }));
+    expect([t.sockets[1]?.closed, t.unconfirmed.map((w) => w.offsets)]).toEqual([true, [["1205:0"]]]);
+    await settle();
+    t.scheduler.advance(2_000); // the backoff has doubled
+    await settle();
+    expect(t.sockets[2]?.url).toBe(`wss://node.test/v1/stream?signed=1&challenge=${connection.challenge}`);
+  });
+
+  it("refuses a message out of order, withdrawing the one ahead of it that no point confirmed, and resumes after what was", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(frame(0, command(1204), true));
+    t.sockets[0]?.receive(frame(1, command(999_999)));
+    t.sockets[0]?.receive(frame(2, command(1205)));
+    expect([t.problems, t.unconfirmed.map((w) => w.offsets), t.sockets[0]?.closed]).toEqual([[UNCONFIRMED], [["999999:0"]], true]);
+    await settle();
+    await reconnect(t);
+    expect(t.sockets[1]?.url).toBe(`wss://node.test/v1/stream?signed=1&after=1204:0&challenge=${connection.challenge}`);
+  });
+
+  it("withdraws a shown message that the next connection's head shows the server never logged", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(frame(0, command(1204), true));
+    t.sockets[0]?.receive(frame(1, command(1300)));
+    t.sockets[0]?.drop("close");
+    await reconnect(t);
+    t.sockets[1]?.receive(frame(0, { type: "heartbeat", head: "1204:0" }, true));
+    expect([t.unconfirmed.map((w) => w.offsets), t.sockets[1]?.closed]).toEqual([[["1300:0"]], true]);
+  });
+
+  it("bounds a command's time by its frame's, and names the last confirmed frame's time as the feed goes stale", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(JSON.stringify({ v: 2, n: 0, time, msg: JSON.stringify({ type: "heartbeat", head: null }), sig: "0x00", pq: "p" }));
+    t.sockets[0]?.receive(JSON.stringify({ v: 2, n: 1, time: time + 500, msg: JSON.stringify({ ...command(1205), ts: 4_102_444_800_000 }), sig: "0x00" }));
+    expect(t.messages.map((m) => m.ts)).toEqual([time + 500]);
+    t.sockets[0]?.drop("close");
+    expect(t.feeds).toEqual(["live", "stale"]);
+    expect(t.feedTimes.at(-1)).toBe(time);
   });
 
   it("is resumed at the live end after the window, withdrawing what no chain point confirmed", async () => {
@@ -109,7 +185,7 @@ describe("a connection that ends", () => {
     t.sockets[0]?.drop("close");
     clock.ms += RESUME_WINDOW_MS + 1;
     await reconnect(t);
-    expect([t.sockets[1]?.url, t.unconfirmed]).toEqual([`wss://node.test/v1/stream?signed=1&challenge=${connection.challenge}`, [["1205:0"]]]);
+    expect([t.sockets[1]?.url, t.unconfirmed]).toEqual([`wss://node.test/v1/stream?signed=1&challenge=${connection.challenge}`, [{ offsets: ["1205:0"], fromMs: time }]]);
   });
 
   it("by the server's close frame, a chain point, is resumed after what it confirmed", async () => {

@@ -30,7 +30,9 @@ export function setup(options: { address?: () => string; clockMs?: number; clock
   let noticeReads = 0;
   const opened: FrameConnection[] = [];
   // The vectors were opened with `after` first in the query; the client's own path is checked below, and the real verifier checks the vector's.
-  const unconfirmed: string[][] = [];
+  const unconfirmed: { offsets: readonly string[]; fromMs: number | null }[] = [];
+  /** What reached the handlers that take only confirmed messages, by offset, in order. */
+  const confirmed: string[] = [];
   const verifier: Verifier = options.verifier ?? (options.accept
     ? acceptAll
     : { ...real, openFrames: (c) => { opened.push(c); return real.openFrames({ ...c, pathAndQuery: connection.path_and_query }); } });
@@ -42,13 +44,13 @@ export function setup(options: { address?: () => string; clockMs?: number; clock
     origin: "wss://node.test", chainId: connection.chain_id, vault: connection.vault, heartbeatMs: HEARTBEAT_MS, verifier: () => verifier, trust,
     openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
     scheduler, nowMs: () => options.clock?.ms ?? options.clockMs ?? connection.frames[0]?.time ?? 0, monotonicMs: () => scheduler.now, challenge: () => connection.challenge,
-    onMessage: (m) => messages.push(m), onUnconfirmed: (offsets) => unconfirmed.push([...offsets]), onFeed: (f, time) => { feeds.push(f); feedTimes.push(time); }, onProblem: (p) => problems.push(p),
+    onMessage: (m) => messages.push(m), onUnconfirmed: (withdrawn) => unconfirmed.push(withdrawn), onConfirmedCommand: (m) => confirmed.push(m.offset), onFeed: (f, time) => { feeds.push(f); feedTimes.push(time); }, onProblem: (p) => problems.push(p),
     // Quotes, checkpoints and authorizations are tested through the live client in live-actions.test.ts.
-    onQuote: () => {}, onQuoteError: () => {}, onWithdrawal: () => {}, onCheckpoint: () => {},
+    onQuote: () => {}, onQuoteError: () => {}, onWithdrawal: (w) => confirmed.push(`withdrawal ${w.nonce}`), onCheckpoint: (c) => confirmed.push(c.offset),
     statusFrames: async () => options.status === true, onStatus: (s) => statuses.push(s),
     readNotice: async () => (noticeReads++, options.notice === true ? { notice: null } : Promise.reject(new EngineError(404, "not found"))), onNotice: (n) => notices.push(n),
   });
-  return { stream, sockets, messages, feeds, feedTimes, problems, statuses, notices, noticeReads: () => noticeReads, scheduler, opened, unconfirmed };
+  return { stream, sockets, messages, feeds, feedTimes, problems, statuses, notices, noticeReads: () => noticeReads, scheduler, opened, unconfirmed, confirmed };
 }
 
 /** Delivers frames `indexes` of `frames`, the vectors' "three frames" by default. */

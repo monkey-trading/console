@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { STALE_AFTER_INTERVALS } from "./live-stream";
+import { STALE_AFTER_INTERVALS, UNCONFIRMED } from "./live-stream";
 import { connection, HEARTBEAT_MS, OTHER, send, setup, started } from "./live-stream-kit";
 import { settle } from "./test-kit";
 import { VECTORS } from "./test-vectors";
@@ -40,7 +40,7 @@ describe("a signed stream", () => {
     send(t.sockets[0], 0);
     t.sockets[0]?.receive(JSON.stringify(altered));
     expect(t.messages).toEqual([]);
-    expect(t.problems[0]).toContain("failed verification");
+    expect(t.problems[0]).toBe(UNCONFIRMED);
     expect(t.feeds.at(-1)).toBe("stale");
   });
 
@@ -139,9 +139,9 @@ describe("a stale feed", () => {
     expect(t.feeds.at(-1)).toBe("stale");
   });
 
-  it("reopens from the first message no chain point confirmed, with a delay that doubles while it keeps failing", async () => {
+  it("reopens at the live end when nothing confirmed holds an offset, withdrawing what it showed, with a delay that doubles while it keeps failing", async () => {
     const t = await started();
-    // The heartbeat is a chain point and the command after it is not: nothing confirmed holds an offset, so the next connection sends 1205 again.
+    // The heartbeat is a chain point and the command after it is not: nothing confirmed holds an offset.
     send(t.sockets[0], 0, 1);
     t.sockets[0]?.drop("close");
     t.scheduler.advance(999);
@@ -149,7 +149,7 @@ describe("a stale feed", () => {
     expect(t.sockets).toHaveLength(1);
     t.scheduler.advance(1);
     await settle();
-    expect(t.sockets[1]?.url).toBe(`wss://node.test/v1/stream?signed=1&from=1205&challenge=${connection.challenge}`);
+    expect([t.sockets[1]?.url, t.unconfirmed.map((w) => w.offsets)]).toEqual([`wss://node.test/v1/stream?signed=1&challenge=${connection.challenge}`, [["1205:0"]]]);
     t.sockets[1]?.drop("error");
     t.scheduler.advance(1_999);
     await settle();
@@ -225,7 +225,7 @@ describe("a changed enclave", () => {
     const t = await started({ address: () => OTHER });
     send(t.sockets[0], 0);
     expect(t.messages).toEqual([]);
-    expect(t.problems[0]).toContain("failed verification");
+    expect(t.problems[0]).toBe(UNCONFIRMED);
   });
 
   it("verifies the node again after a failed frame and carries on under the new address", async () => {

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { FrameSession, isBarePoint, RESUME_WINDOW_MS, resumeQuery, type Resume } from "./live-frames";
+import { FrameSession, isBarePoint, RESUME_WINDOW_MS, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
 import { FakeScheduler, scriptedFrames } from "./test-kit";
 
 const command = (seq: number, index = 0) => JSON.stringify({ offset: `${seq}:${index}`, type: "command", seq, ts: 1, cmd: { type: "tick" }, events: [] });
@@ -12,8 +12,14 @@ const HEARTBEAT = '{"type":"heartbeat","head":null}';
 function session(resume: Resume | null = null, budgetMs = 7_000) {
   const scheduler = new FakeScheduler();
   const deadlines: string[] = [];
+  /** Each batch of offsets a chain point confirmed, in order, and how many confirmations there were, those with no log message included. */
+  const confirmed: string[][] = [];
+  let points = 0;
   const frames = scriptedFrames(budgetMs);
-  const opened = new FrameSession(frames, resume, { scheduler, monotonicMs: () => scheduler.now, heartbeatMs: budgetMs - 2_000, onDeadline: (reason) => deadlines.push(reason) });
+  const opened = new FrameSession(frames, resume, {
+    scheduler, monotonicMs: () => scheduler.now, heartbeatMs: budgetMs - 2_000, onDeadline: (reason) => deadlines.push(reason),
+    onConfirmed: (shown) => { points += 1; if (shown.length > 0) confirmed.push(shown.map((s) => s.offset)); },
+  });
   /** Verifies `msg` in a frame and reports what its log message comes to, as the stream does. */
   const receive = (msg: string, point = false) => {
     const verdict = opened.verify(frame(msg, point));
@@ -21,7 +27,7 @@ function session(resume: Resume | null = null, budgetMs = 7_000) {
     const { offset } = JSON.parse(msg) as { offset?: string };
     return offset === undefined ? "new" : opened.resent(offset, msg);
   };
-  return { opened, scheduler, deadlines, receive };
+  return { opened, scheduler, deadlines, receive, confirmed, points: () => points };
 }
 
 describe("resumeQuery", () => {
@@ -35,13 +41,22 @@ describe("resumeQuery", () => {
     expect(resumeQuery({ after: "1204:0", shown, lastFrameMs: 1_000 }, 1_000 + RESUME_WINDOW_MS)).toEqual({ query: "&after=1204:0", withdrawn: [] });
   });
 
-  it("sends the shown messages again from their first seq when nothing confirmed holds an offset", () => {
-    expect(resumeQuery({ after: null, shown, lastFrameMs: 1_000 }, 1_000)).toEqual({ query: "&from=1205", withdrawn: [] });
+  it("starts at the live end when nothing confirmed holds an offset, withdrawing what was shown: an unconfirmed offset never steers it", () => {
+    expect(resumeQuery({ after: null, shown, lastFrameMs: 1_000 }, 1_000)).toEqual({ query: "", withdrawn: shown });
     expect(resumeQuery({ after: null, shown: [], lastFrameMs: 1_000 }, 1_000)).toEqual({ query: "", withdrawn: [] });
   });
 
   it("starts at the live end past the window, withdrawing what was shown and never confirmed", () => {
     expect(resumeQuery({ after: "1204:0", shown, lastFrameMs: 1_000 }, 1_001 + RESUME_WINDOW_MS)).toEqual({ query: "", withdrawn: shown });
+  });
+});
+
+describe("withdrawnSpan", () => {
+  it("names every offset and the earliest time among the commands, none when no command is withdrawn", () => {
+    const checkpoint = { offset: "1206:1", msg: '{"offset":"1206:1","type":"checkpoint","seq":1206,"root":"0x00"}' };
+    const later = { offset: "1207:0", msg: command(1207).replace('"ts":1', '"ts":9') };
+    expect(withdrawnSpan([checkpoint, later, { offset: "1205:0", msg: command(1205) }])).toEqual({ offsets: ["1206:1", "1207:0", "1205:0"], fromMs: 1 });
+    expect(withdrawnSpan([checkpoint])).toEqual({ offsets: ["1206:1"], fromMs: null });
   });
 });
 
@@ -73,9 +88,27 @@ describe("a frame session", () => {
     expect(opened.end(0).shown.map((s) => s.offset)).toEqual(["1205:0", "1205:1", "1206:0"]);
   });
 
-  it("shows a message of the resent seq that comes before the first one shown", () => {
-    const { receive } = session({ after: null, shown: [{ offset: "1205:1", msg: command(1205, 1) }], lastFrameMs: 0 });
-    expect([receive(command(1205)), receive(command(1205, 1))]).toEqual(["new", "again"]);
+  it("finds a message that is not after the last one taken, or that comes before the next one shown, as a differing log", () => {
+    expect(session({ after: "1205:0", shown: [], lastFrameMs: 0 }).receive(command(1205))).toBe("differs");
+    expect(session({ after: "1205:0", shown: [], lastFrameMs: 0 }).receive(command(1204))).toBe("differs");
+    const shown = [{ offset: "1205:1", msg: command(1205, 1) }];
+    expect(session({ after: "1204:0", shown, lastFrameMs: 0 }).receive(command(1205))).toBe("differs");
+    const fresh = session();
+    expect([fresh.receive(command(1206)), fresh.receive(command(1205))]).toEqual(["new", "differs"]);
+  });
+
+  it("finds a shown message past the server's head as one it never logged", () => {
+    const { opened } = session({ after: "1204:0", shown: [{ offset: "1205:0", msg: command(1205) }], lastFrameMs: 0 });
+    expect([opened.beyondHead("1204:0"), opened.beyondHead(null), opened.beyondHead("1205:0"), opened.beyondHead("1300:2")]).toEqual([true, true, false, false]);
+    expect(session().opened.beyondHead(null)).toBe(false);
+  });
+
+  it("gives up what was shown and not confirmed, on this connection and the one it resumes, and resumes with none", () => {
+    const shown = [{ offset: "1205:0", msg: command(1205) }, { offset: "1206:0", msg: command(1206) }];
+    const { opened, receive } = session({ after: "1204:0", shown, lastFrameMs: 0 });
+    receive(command(1205));
+    expect(opened.abandon().map((s) => s.offset)).toEqual(["1205:0", "1206:0"]);
+    expect(opened.end(0)).toEqual({ after: "1204:0", shown: [], lastFrameMs: 0 });
   });
 
   it("finds a resent message that differs, or one that skips the next shown, as a differing log", () => {
@@ -110,6 +143,27 @@ describe("a frame session", () => {
     receive(command(1206));
     scheduler.advance(7_001);
     expect(deadlines).toEqual(["no chain point in time"]);
+  });
+
+  it("passes on each log message once a chain point confirms it, in order, a point's own message included", () => {
+    const { opened, receive, confirmed, points } = session();
+    receive(command(1205));
+    receive(command(1206));
+    expect(confirmed).toEqual([]);
+    receive(command(1207), true);
+    expect(opened.confirmPoint('{"type":"point","n":0,"pq":"p"}').ok).toBe(true);
+    receive(command(1208));
+    expect(opened.confirmPoint('{"type":"point","n":0,"pq":"p"}').ok).toBe(true);
+    // The point's frame confirms what came before it, then its own message once it is shown.
+    expect(confirmed).toEqual([["1205:0", "1206:0"], ["1207:0"], ["1208:0"]]);
+    expect(points()).toBe(4); // the bare point after 1207, with no new log message, still confirms
+  });
+
+  it("passes on a message an earlier connection showed once this one confirms it, and never one it withdrew", () => {
+    const shown = [{ offset: "1205:0", msg: command(1205) }];
+    const { opened, receive, confirmed } = session({ after: "1204:0", shown, lastFrameMs: 0 });
+    expect(receive(command(1205), true)).toBe("again");
+    expect([confirmed, opened.end(0).shown]).toEqual([[["1205:0"]], []]);
   });
 
   it("runs no deadline once it has ended", () => {

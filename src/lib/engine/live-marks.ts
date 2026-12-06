@@ -150,11 +150,14 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
     let last: [number, number] | null = null;
     /** How many of the folder's marks a chain point has confirmed: only those are kept. */
     let confirmed = 0;
+    /** The timer on the oldest unconfirmed frame's deadline, so a scan that falls silent holding one ends too. */
+    let deadline: unknown = null;
     let done = false;
     const finish = (error: Error | null) => {
       if (done) return;
       done = true;
       deps.scheduler.clearTimeout(timer);
+      if (deadline !== null) deps.scheduler.clearTimeout(deadline);
       socket.onmessage = socket.onclose = socket.onerror = null;
       socket.close();
       frames.free();
@@ -165,6 +168,20 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       else resolve(nearestHead(marks, budget.coverMs));
     };
     const timer = deps.scheduler.setTimeout(() => finish(new Error("scanning the log for the chart's history took too long.")), budget.maxMs);
+    const expire = () => {
+      deadline = null;
+      const checked = frames.check(deps.monotonicMs());
+      if (!checked.ok) finish(new Error(`A log frame did not verify: ${checked.reason}.`));
+      else if (frames.waiting()) deadline = deps.scheduler.setTimeout(expire, 100);
+    };
+    /** Runs the deadline while a frame waits for its chain point, and stops it once none does. */
+    const watch = () => {
+      if (frames.waiting()) deadline ??= deps.scheduler.setTimeout(expire, deps.heartbeatMs + 2_000 + 1);
+      else if (deadline !== null) {
+        deps.scheduler.clearTimeout(deadline);
+        deadline = null;
+      }
+    };
     socket.onmessage = (event) => {
       if (done) return;
       // The store stopped or restarted, or the signer was refused, while the read ran: close the socket and answer nothing.
@@ -174,7 +191,7 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
         const point = frames.confirmPoint(text, deps.monotonicMs());
         if (!point.ok) return finish(new Error(`A log frame did not verify: ${point.reason}.`));
         confirmed = folder.marks.length;
-        return;
+        return watch();
       }
       const frame = text === null ? null : parseSignedFrame(text);
       if (text === null || frame === null || frame.n !== expected) return finish(new Error("The node's log stream skipped or sent an unsigned frame."));
@@ -183,6 +200,7 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       // A chain point confirms its frame and every frame before it, the marks this one folds included.
       const point = !frames.waiting();
       if (point) confirmed = folder.marks.length;
+      watch();
       expected++;
       read++;
       const message = parseFrameMessage(checked.msg);

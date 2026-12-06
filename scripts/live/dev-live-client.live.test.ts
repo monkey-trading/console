@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MOCK_REFUSED } from "../../src/lib/engine/attestation";
 import type { ClientEvent } from "../../src/lib/engine/client";
 import { LiveEngineClient } from "../../src/lib/engine/live";
+import { UNCONFIRMED } from "../../src/lib/engine/live-stream";
 import { realVerifier } from "../../src/lib/engine/test-vectors";
 import { SignatureError, UntrustedError } from "../../src/lib/engine/trust";
 import type { Verifier } from "../../src/lib/engine/verifier";
@@ -140,7 +141,7 @@ describe("the stream", () => {
     const client = clientFor(proxy.url);
     const seen = follow(client);
     await until(() => seen.problems.length > 0);
-    expect([seen.problems[0], client.confirmedOffset()]).toEqual([expect.stringMatching(/no ML-DSA signature confirmed frame \d+ within 7000 ms/), null]);
+    expect([seen.problems[0], client.confirmedOffset()]).toEqual([UNCONFIRMED, null]);
     expect(seen.feed).toContain("stale");
   });
 
@@ -148,7 +149,7 @@ describe("the stream", () => {
     proxy.tamper.pqFrames = "alter";
     const seen = follow(clientFor(proxy.url));
     await until(() => seen.problems.length > 0, 3_000);
-    expect(seen.problems[0]).toContain("the ML-DSA signature is not the attested key's");
+    expect(seen.problems[0]).toBe(UNCONFIRMED);
   });
 
   it("drops the connection and goes stale when the proxy drops one frame", async () => {

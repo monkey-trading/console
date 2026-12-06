@@ -1,7 +1,7 @@
 /** The signed WebSocket stream: verifies each frame in order with its chain points, tracks staleness, and reconnects after what was confirmed. */
 
 import type { FeedStatus } from "./attestation";
-import { FrameSession, isBarePoint, resumeQuery, type Resume } from "./live-frames";
+import { FrameSession, isBarePoint, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
 import { NoticeWatch } from "./live-notice";
 import type { QuoteRequest, Socket, StreamDeps } from "./live-stream-deps";
 import { CLOCK_TOLERANCE_MS } from "./transport";
@@ -10,6 +10,9 @@ import type { EnclaveIdentity } from "./verifier";
 import { parseFrameMessage, parseSignedFrame } from "./wire";
 
 export type { QuoteRequest, Scheduler, Socket, StreamDeps } from "./live-stream-deps";
+
+/** What the trader is told when a frame or chain point fails to verify, a point is late, or the server contradicts what was shown; the verifier's own reason names internals a trader does not read. */
+export const UNCONFIRMED = "The connection to the trading server could not be confirmed, so it has been reopened.";
 
 /** The feed is stale after this many heartbeat intervals without a valid frame. */
 export const STALE_AFTER_INTERVALS = 3;
@@ -41,8 +44,11 @@ export class LiveStream {
   private session: FrameSession | null = null;
   /** Where the next connection resumes, once one has ended; null at the start. */
   private resume: Resume | null = null;
-  /** When the last frame was verified, on the device clock. */
+  /** When the last frame was taken, on the device clock. */
   private lastFrameMs = 0;
+  /** The signed time of the last frame verified, and of the last a chain point confirmed, which a feed going stale names. */
+  private frameTime = 0;
+  private confirmedTime: number | undefined;
 
   /** The operator's status notice, read before each connection asks for its frames, which a node that predates the route is not asked for. */
   private readonly notice = new NoticeWatch({ read: () => this.deps.readNotice(), report: (notice) => this.deps.onNotice(notice) });
@@ -94,6 +100,7 @@ export class LiveStream {
     this.connected = false;
     this.endSession();
     this.resume = null; // a stream started again begins at the live end
+    this.confirmedTime = undefined;
     this.clearTimers();
     this.socket?.close();
     this.socket = null;
@@ -135,12 +142,16 @@ export class LiveStream {
     // A connection resumes after the newest confirmed log message, to send again what was shown after it; the first, and one after a long
     // outage, starts at the live end, and the store reads what the outage missed.
     const { query, withdrawn } = resumeQuery(this.resume, this.deps.nowMs());
-    if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawn.map((shown) => shown.offset));
+    if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn));
     const path = `/v1/stream?signed=1${status ? "&status=1" : ""}${notice ? "&notice=1" : ""}${query}&challenge=${challenge}`;
     const frames = this.deps.verifier().openFrames({ signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, pathAndQuery: path, heartbeatMs: this.deps.heartbeatMs });
     const session = new FrameSession(frames, query === "" ? null : this.resume, {
       scheduler: this.deps.scheduler, monotonicMs: () => this.deps.monotonicMs(), heartbeatMs: this.deps.heartbeatMs,
-      onDeadline: (reason) => { if (generation === this.generation) this.fail(`An update from the server failed verification: ${reason}.`, signer.address); },
+      onDeadline: () => { if (generation === this.generation) this.fail(UNCONFIRMED, signer.address); },
+      onConfirmed: (confirmed) => {
+        this.confirmedTime = this.frameTime;
+        for (const shown of confirmed) this.confirmed(shown.msg);
+      },
     });
     this.session = session;
     this.resume = null;
@@ -159,15 +170,14 @@ export class LiveStream {
       if (generation !== this.generation) return;
       const text = typeof event.data === "string" ? event.data : null;
       if (text !== null && isBarePoint(text)) {
-        const confirmed = session.confirmPoint(text);
-        return confirmed.ok ? undefined : this.fail(`An update from the server failed verification: ${confirmed.reason}.`, signer.address);
+        return session.confirmPoint(text).ok ? undefined : this.fail(UNCONFIRMED, signer.address);
       }
       const frame = text === null ? null : parseSignedFrame(text);
       if (text === null || frame === null) return this.fail("The server sent an update that was not signed.");
       if (frame.n !== expected) return this.fail("An update from the server was missed, repeated or received out of order.");
+      this.frameTime = frame.time;
       const checked = session.verify(text);
-      if (!checked.ok) return this.fail(`An update from the server failed verification: ${checked.reason}.`, signer.address);
-      this.lastFrameMs = this.deps.nowMs();
+      if (!checked.ok) return this.fail(UNCONFIRMED, signer.address);
       // The vault named another signer since this connection opened: its frames are refused, valid as their signatures are.
       if (this.deps.trust.refuses(signer.address)) return this.fail(this.deps.trust.whyRefused(signer.address));
       const skewMs = frame.time - this.deps.nowMs();
@@ -178,7 +188,8 @@ export class LiveStream {
       const message = parseFrameMessage(checked.msg);
       if (message === null) return this.fail("The server sent an update that this version of the app does not recognise.");
       const resent = "offset" in message ? session.resent(message.offset, checked.msg) : "new";
-      if (resent === "differs") return this.fail("An update from the server differs from the one shown before the connection was interrupted.", signer.address);
+      if (resent === "differs" || (message.type === "heartbeat" && session.beyondHead(message.head))) return this.contradicted(session, signer.address);
+      this.lastFrameMs = this.deps.nowMs();
       expected++;
       this.backoff = RECONNECT_MIN_MS;
       this.reported = false;
@@ -188,10 +199,9 @@ export class LiveStream {
       // Shown before the connection was interrupted, and sent again unchanged.
       if (resent === "again") return;
       if (message.type === "close") return this.fail("The connection to the server was closed.");
-      if (message.type === "command") this.deps.onMessage(message);
+      // A command's sequenced time is at most its frame's, which is held to the device clock, so a frame no point confirms cannot move the clock past it.
+      if (message.type === "command") this.deps.onMessage(message.ts > frame.time ? { ...message, ts: frame.time } : message);
       else if (message.type === "quote") this.deps.onQuote(message);
-      else if (message.type === "withdrawal") this.deps.onWithdrawal(message);
-      else if (message.type === "checkpoint") this.deps.onCheckpoint(message);
       else if (message.type === "status") this.deps.onStatus(message);
       else if (message.type === "notice") this.notice.frame(message.notice);
       else if (message.type === "quote_error") {
@@ -210,6 +220,21 @@ export class LiveStream {
     socket.onerror = () => {
       if (generation === this.generation) this.fail("The connection to the server failed.");
     };
+  }
+
+  /** The server sent otherwise what an earlier connection showed: what was shown and not confirmed is withdrawn, and the stream starts again after what was. */
+  private contradicted(session: FrameSession, signer: string): void {
+    const withdrawn = session.abandon();
+    if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn));
+    this.fail(UNCONFIRMED, signer);
+  }
+
+  /** Passes on a log message once a chain point has confirmed it, to what only a confirmed message may change. */
+  private confirmed(msg: string): void {
+    const message = parseFrameMessage(msg);
+    if (message?.type === "command") this.deps.onConfirmedCommand(message);
+    else if (message?.type === "withdrawal") this.deps.onWithdrawal(message);
+    else if (message?.type === "checkpoint") this.deps.onCheckpoint(message);
   }
 
   /** No valid frame or heartbeat for three intervals: stale until the next valid frame, on a fresh connection. */
@@ -233,8 +258,8 @@ export class LiveStream {
     this.socket?.close();
     this.socket = null;
     this.clearTimers();
-    // The feed stays stale through the reconnect attempts, until a verified frame arrives.
-    this.setFeed("stale");
+    // The feed stays stale through the reconnect attempts, until a verified frame arrives; it names the last time a chain point confirmed.
+    this.setFeed("stale", this.confirmedTime);
     if (!this.reported) this.deps.onProblem(reason);
     this.reported = true;
     const delay = this.backoff;

@@ -66,10 +66,13 @@ checks the attestation:
 The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
 From then on, the console shows an answer only if the enclave signed it for that request with both
 keys. It shows a stream message once the message's ECDSA signature verifies, and holds the message
-as confirmed once a later post-quantum signature in the same stream covers it. A connection is
-closed when a post-quantum signature fails, or when none arrives within the server's heartbeat
-interval and two seconds. After an interruption, the console resumes the stream after the last
-confirmed message, and the server must send again, unchanged, every message shown after it. The
+as confirmed once a later post-quantum signature in the same stream covers it. The house's
+parameters, checkpoints and withdrawal authorisations change only with a confirmed message. A
+connection is closed when a post-quantum signature fails, or when none arrives within the server's
+heartbeat interval and two seconds. After an interruption of up to a minute, the console resumes
+the stream after the last confirmed message, and the server must send again, unchanged, every
+message shown after it. After a longer one, the console removes what it showed from unconfirmed
+messages and reads the server again from signed answers. The
 checks run in the engine's own verifier, compiled to WebAssembly, which is checked in under
 `public/engine-verify/` and pinned by SHA-256 in `src/lib/engine/wasm-pin.json`. `npm run build`
 refuses a package whose hashes do not match.
@@ -239,7 +242,7 @@ values in the bundle:
 | `NEXT_PUBLIC_ENGINE_REGISTRY` | The operator registry. Without it, the build does not follow a change of operator, and the Staking page lists no operators |
 | `NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY` | The sub-account factory. Without it, the exit panel can sweep only a sub-account whose contract already stands |
 | `NEXT_PUBLIC_ENGINE_CANDIDATE_ORIGINS` | A comma-separated list of the `https://` origins of every approved operator candidate, which the build may move to |
-| `NEXT_PUBLIC_ENGINE_HEARTBEAT_MS` | The server's `[api] heartbeat_interval`, in milliseconds. The default is 5000 |
+| `NEXT_PUBLIC_ENGINE_HEARTBEAT_MS` | The server's `[api] heartbeat_interval`, in milliseconds, from 1000 to 5000. The default is 5000 |
 | `NEXT_PUBLIC_ENGINE_RPC_URL` | An RPC address to offer a wallet that does not know the chain, such as a local Anvil chain. In a `live-dev` build, the faucet also uses it. Optional |
 | `NEXT_PUBLIC_ENGINE_DEV_ORIGINS` | In a `live-dev` build, the comma-separated servers whose simulated attestation the build accepts |
 | `NEXT_PUBLIC_ENGINE_DEV_LAUNCH_DIGESTS` | In a `live-dev` build, comma-separated 48-byte values that stand in for the launch digest a simulated attestation cannot measure, so that a local stack can run the vault's release check |

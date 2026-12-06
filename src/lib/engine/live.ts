@@ -249,12 +249,12 @@ export class LiveEngineClient implements EngineClient {
     if (this.stream === null) {
       const stream = new LiveStream({
         ...this.deps, verifier: () => this.verifiers.loaded(), origin: this.deps.streamOrigin, trust: this.trust, challenge: this.deps.challenge ?? (() => newChallenge()),
-        onMessage: (message) => {
+        onMessage: (message) => { for (const subscriber of this.subscribers) subscriber(message); },
+        onConfirmedCommand: (message) => {
           const entry = setParamsOf(message.cmd, message.events);
           if (entry !== null) this.houseFold.foldStreamParams(message.seq, entry);
-          for (const subscriber of this.subscribers) subscriber(message);
         },
-        onUnconfirmed: (offsets) => this.emit({ type: "unconfirmed", offsets }),
+        onUnconfirmed: ({ offsets, fromMs }) => this.emit({ type: "unconfirmed", offsets, fromMs }),
         onQuote: (quote) => this.emit({ type: "quote", quote }),
         onQuoteError: (error) => this.emit({ type: "quote_error", error }),
         onWithdrawal: (withdrawal) => this.emit({ type: "withdrawal", withdrawal }),

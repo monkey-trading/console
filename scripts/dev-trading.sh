@@ -152,6 +152,10 @@ for market in cfg["genesis"]["markets"]:
     # EUR-USD trades every day here, so the scenario runs on a weekend too.
     if market["id"] == 10:
         market["schedule"] = {"kind": "always_open"}
+if scenario == "trading":
+    # The dev genesis's BTC-USD and ETH-USD offset group closes both legs out together from V81; this scenario closes out a lone ETH-USD
+    # short and keeps the BTC-USD long open, so it runs without the group, which the portfolio scenario covers.
+    del cfg["genesis"]["params"]["portfolio_grid"]
 if scenario == "tiers":
     # The production genesis's shares, margin floors (5%, 2%, none) and the shape of its limits, with thresholds a fresh
     # wallet reaches in minutes: $50,000 of counted volume in a day takes tier 1, $5,000,000 tier 2. The orders a tier

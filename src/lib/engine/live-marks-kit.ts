@@ -32,10 +32,11 @@ export function sessionRulesFor(ids: readonly MarketId[]): Record<number, Return
 }
 
 function deps(sockets: FakeSocket[], verifier: Verifier = acceptAll) {
+  const scheduler = new FakeScheduler();
   return {
-    origin: "wss://node.test", chainId: 31337, vault: conflict.vault, signer: { address: VECTORS.signer, pqPublicKey: VECTORS.pq_public_key }, verifier, heartbeatMs: 5_000, monotonicMs: () => 0,
+    origin: "wss://node.test", chainId: 31337, vault: conflict.vault, signer: { address: VECTORS.signer, pqPublicKey: VECTORS.pq_public_key }, verifier, heartbeatMs: 5_000, monotonicMs: () => scheduler.now,
     openSocket: (url: string) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
-    scheduler: new FakeScheduler(), challenge: () => "ab".repeat(32),
+    scheduler, challenge: () => "ab".repeat(32),
   };
 }
 

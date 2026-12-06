@@ -31,6 +31,30 @@ describe("a scan's chain points", () => {
   });
 });
 
+describe("a scan's deadline", () => {
+  const scripted: Verifier = { ...acceptAll, openFrames: (c) => scriptedFrames(c.heartbeatMs + 2_000) };
+  const point = (n: number, msg: object) => JSON.stringify({ ...(JSON.parse(frame(n, msg)) as object), pq: "p" });
+
+  it("ends a silent read once its oldest unconfirmed frame waits past the heartbeat interval and 2 s, keeping what was confirmed", async () => {
+    for (const confirmedFirst of [false, true]) {
+      const sockets: FakeSocket[] = [];
+      const { found, scheduler } = scanWith(sockets, RULES, SESSIONS, undefined, scripted);
+      await Promise.resolve();
+      const socket = sockets[0];
+      if (!socket) throw new Error("no socket");
+      socket.receive(frame(0, prices(40, 10_000, "100"))); // warms up
+      if (confirmedFirst) socket.receive(point(1, prices(41, 11_001, "101"))); // a mark a point confirms
+      socket.receive(frame(confirmedFirst ? 2 : 1, prices(42, 12_002, "102"))); // a mark that waits, and then nothing
+      scheduler.advance(7_000);
+      expect(socket.closed).toBe(false);
+      scheduler.advance(1);
+      expect(socket.closed).toBe(true);
+      if (confirmedFirst) await expect(found).resolves.toEqual([{ market: 1, ts: 11_001, mid: 101 }]);
+      else await expect(found).rejects.toThrow("A log frame did not verify: no chain point in time.");
+    }
+  });
+});
+
 describe("scanning the log for marks", () => {
   it("opens from the seq given, folds prices commands into index marks, and ends once the cursor reaches the head a heartbeat names", async () => {
     const sockets: FakeSocket[] = [];

@@ -38,15 +38,20 @@ export interface StreamDeps {
   monotonicMs(): number;
   challenge(): string;
   onMessage(message: StreamMessage): void;
-  /** Log messages shown that no chain point confirmed and no later connection sent again, by offset: what they showed is withdrawn. */
-  onUnconfirmed(offsets: readonly string[]): void;
+  /** A command once a chain point has confirmed it: what only a confirmed message may change, such as the house's parameters, reads it. */
+  onConfirmedCommand(message: StreamMessage): void;
+  /**
+   * Log messages shown that no chain point confirmed and no later connection sent again: what they showed is withdrawn. `fromMs` is the
+   * earliest sequenced time a command among them carries, null when none is a command.
+   */
+  onUnconfirmed(withdrawn: { offsets: readonly string[]; fromMs: number | null }): void;
   /** An executable quote for the account the connection asked about. */
   onQuote(quote: MarketQuote): void;
   /** The node refused the connection's quote request. */
   onQuoteError(error: string): void;
-  /** A signed withdrawal authorization, for any account. */
+  /** A signed withdrawal authorization, for any account, once a chain point has confirmed it. */
   onWithdrawal(withdrawal: SignedWithdrawal): void;
-  /** A signed checkpoint the stream carried: the state root the enclave committed at `seq`. */
+  /** A signed checkpoint the stream carried, once a chain point has confirmed it: the state root the enclave committed at `seq`. */
   onCheckpoint(checkpoint: CheckpointEntry): void;
   /** Whether a connection asks for the server's operating state, once the node is trusted: false for a node that predates it, which refuses the query. Never rejects. */
   statusFrames(): Promise<boolean>;
@@ -56,7 +61,7 @@ export interface StreamDeps {
   readNotice(): Promise<unknown>;
   /** The operator's status notice, or null for none: read before a connection opens, then when it opens and each time it changes. */
   onNotice(notice: StatusNotice | null): void;
-  /** `time` is the signed time of the frame that made the feed live. */
+  /** `time` is the signed time of the frame that made the feed live, or, as it goes stale, of the last frame a chain point confirmed. */
   onFeed(status: FeedStatus, time?: number): void;
   /** Why a connection was dropped, for the log of what the user is told. */
   onProblem(reason: string): void;

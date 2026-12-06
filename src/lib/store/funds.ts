@@ -9,7 +9,7 @@ import { actingAddress } from "../sub-accounts";
 import type { ConsoleState } from "./state";
 import type { ConsoleStore } from "./store";
 
-/** The state after a quote, a refused quote request, an authorization, the server's state or the notice arrives, or shown messages are withdrawn; null when the event changes nothing. */
+/** The state after a quote, a refused quote request, an authorization, the server's state or the notice arrives; null when the event changes nothing. */
 export function applyFeedEvent(state: ConsoleState, event: ClientEvent): Partial<ConsoleState> | null {
   if (event.type === "server") return { server: event.server };
   if (event.type === "notice") return sameNotice(state.notice, event.notice) ? null : { notice: event.notice };
@@ -22,22 +22,12 @@ export function applyFeedEvent(state: ConsoleState, event: ClientEvent): Partial
   if (event.type === "quote_error") return mine === undefined ? null : { quotes: {}, quoteError: event.error };
   // A quote from before an outage is not executable; the reconnected stream sends fresh ones.
   if (event.type === "feed" && event.status === "stale") return Object.keys(state.quotes).length === 0 ? null : { quotes: {} };
-  if (event.type === "unconfirmed") return withdrawn(state, event.offsets);
   if (event.type === "withdrawal") {
     const signed = event.withdrawal;
     if (signed.account.toLowerCase() !== state.wallet?.address.toLowerCase() || signed.authorization === undefined) return null;
     return { authorizations: keepLatest(state.authorizations, signed) };
   }
   return null;
-}
-
-/** The activity lines and the account notice that messages no chain point confirmed showed, taken away; null when they showed none. */
-function withdrawn(state: ConsoleState, offsets: readonly string[]): Partial<ConsoleState> | null {
-  const shown = (offset: string | undefined) => offset !== undefined && offsets.includes(offset);
-  const feed = state.feed.filter((line) => !shown(line.offset));
-  const notices = { ...state.notices };
-  if (shown(notices.account?.offset)) delete notices.account;
-  return feed.length === state.feed.length && notices.account === state.notices.account ? null : { feed, notices };
 }
 
 /**
