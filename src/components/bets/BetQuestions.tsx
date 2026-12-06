@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import type { BetBoard, BetSide } from "@/lib/bets";
 import { awaitingRead, type PendingFill } from "@/lib/bet-ticket";
-import { expiryName } from "@/lib/bet-words";
+import { expiryName, SETTLE_NOTE } from "@/lib/bet-words";
 import { formatSpan, formatSpanWords } from "@/lib/time";
 
 import { useConsoleValue } from "../ConsoleProvider";
@@ -60,7 +60,8 @@ export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean
           </fieldset>
           {expiry !== undefined && (
             <div className="mt-2">
-              <p className="text-label leading-relaxed text-fg-3">
+              <p className="text-label leading-relaxed text-fg-2">{SETTLE_NOTE}</p>
+              <p className="mt-1 text-label leading-relaxed text-fg-3">
                 <NodeTime format={(at) => (at >= expiry.cutoffMs ? "Bets on this expiry have closed and will settle at expiry." : `Bets close in ${formatSpanWords(expiry.cutoffMs - at)}, 45 minutes before expiry.`)} />
               </p>
               <div className="mt-2 hidden grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] gap-2 px-2 text-label text-fg-3 sm:grid" aria-hidden="true">

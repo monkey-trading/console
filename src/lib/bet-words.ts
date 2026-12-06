@@ -7,8 +7,10 @@ import type { BetProblem, BetSide } from "./bets";
 
 /** What a bet is and what it costs, at the top of the page. */
 export const BETS_INTRO_NOTE = "A bet is a yes or no question about where BTC-USD or ETH-USD will settle at a set time. Each contract pays 1 USDC if your answer is right and nothing if it is wrong, so the price you pay is the most you can lose.";
-/** How a bet settles and when it closes. */
-export const BETS_RULES_NOTE = "A bet settles on the average of the index over the 30 minutes before expiry, and if the price feed was unavailable for more than five of those minutes, every bet on that expiry is cancelled and the price paid is refunded in full. Nothing can be bought or sold from 45 minutes before expiry until the bet settles.";
+/** When a bet is cancelled, and when it closes; what settling means is said beside the questions (`SETTLE_NOTE`). */
+export const BETS_RULES_NOTE = "If the price feed was unavailable for more than five of the 30 minutes before expiry, every bet on that expiry is cancelled and the price paid is refunded in full. Nothing can be bought or sold from 45 minutes before expiry until the bet settles.";
+/** What settling means, once, beside the questions that ask it. */
+export const SETTLE_NOTE = "A question settles at the average of the index over the 30 minutes before its expiry time, not at the price at that moment.";
 /** What a bet does not have. */
 export const BETS_COSTS_NOTE = "A bet needs no margin and has no financing charge, profit fee, stop loss or take profit. The difference between the buying and selling prices is its only cost.";
 /** What selling a bet back does. */
