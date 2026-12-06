@@ -10,9 +10,12 @@ import { settle } from "../engine/test-kit";
 import type { EngineCommand, StreamMessage } from "../engine/types";
 import { fixedFromWire } from "../fixed";
 import { FEED_LIMIT } from "./feed";
+import { applyActing } from "./acting";
 import { ACCOUNT, BTC, setup } from "./live-fake";
+import type { ConsoleStore } from "./store";
 
 const T0 = Date.UTC(2026, 10, 1, 12, 0, 0);
+const OTHER = "0x00000000000000000000000000000000000000bb";
 const message = (seq: number, ts: number, cmd: EngineCommand, events: EngineEvent[] = []): StreamMessage => ({ offset: `${seq}:0`, type: "command", seq, ts, cmd, events });
 const prices = (seq: number, ts: number, mids: [string, string]) =>
   message(seq, ts, { type: "prices", market: 1, quotes: [{ source: "a", mid: mids[0], ts }, { source: "b", mid: mids[1], ts }] });
@@ -104,6 +107,27 @@ describe("a withdrawal of what no chain point confirmed", () => {
   });
 });
 
+describe("the lines held below the list's end", () => {
+  /** A full list of the connected account's lines and ten more below its end, then `leave`, then a withdrawal of a message shown since. */
+  async function overflowThen(leave: (store: ConsoleStore) => void) {
+    const made = await started();
+    const { client, store } = made;
+    for (let seq = 11; seq < 21 + FEED_LIMIT; seq += 1) client.onMessage?.(closedOut(seq, T0 + seq));
+    leave(store);
+    client.onMessage?.(message(1_000, T0 + 2_000, { type: "tick" }, [{ type: "close_out", account: OTHER, equity: "1", margin: "10" }]));
+    await reopenedAtLiveEnd(made, ["1000:0"], T0 + 2_000);
+    return store.getSnapshot().feed.filter((line) => line.account === ACCOUNT.toLowerCase());
+  }
+
+  it("gives up another wallet's lines when the wallet changes, so a withdrawal never shows them again", async () => {
+    expect(await overflowThen((store) => store.setWallet({ address: OTHER, label: "other" }))).toEqual([]);
+  });
+
+  it("gives up the account left's lines when the account in use changes, so a withdrawal never shows them again", async () => {
+    expect(await overflowThen((store) => applyActing(store, OTHER))).toEqual([]);
+  });
+});
+
 describe("a connection that ends before a chain point", () => {
   it("takes the node clock back to the last confirmed frame's time, whatever an unconfirmed command moved it to", async () => {
     const made = await started();
@@ -111,6 +135,12 @@ describe("a connection that ends before a chain point", () => {
     expect(made.store.getSnapshot().now).toBe(T0 + 25_000);
     made.client.listener?.({ type: "feed", status: "stale", time: T0 + 1_000 });
     expect(made.store.getSnapshot().now).toBe(T0 + 1_000);
+  });
+
+  it("never moves the node clock forward to the time a stale feed names, the device's when nothing was confirmed", async () => {
+    const made = await started();
+    made.client.listener?.({ type: "feed", status: "stale", time: T0 + 7_200_000 });
+    expect(made.store.getSnapshot().now).toBe(T0);
   });
 
   it("drops a streamed mark from a high seq, so the signed read after it shows its own mark", async () => {

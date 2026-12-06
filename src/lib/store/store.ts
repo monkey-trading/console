@@ -187,8 +187,8 @@ export class ConsoleStore {
       const read = event.status === "live" && (was === "stale" || was === "connecting"); // after an outage, or reads made while connecting, the stream may not carry what changed
       if (event.status === "live") this.clearNotice("feed");
       else if (event.status === "stale") dropProvisional(this, event.time);
-      // The frame's signed time moves the node clock first, so a read it prompts plots marks at node time, not the pre-outage time.
-      this.patch({ stream: event.status, ...(event.time !== undefined && event.time > this.snapshot.now ? { now: event.time } : {}) });
+      // A live frame's signed time moves the node clock first, so a read it prompts plots marks at node time; a stale feed's only takes it back.
+      this.patch({ stream: event.status, ...(event.status !== "stale" && event.time !== undefined && event.time > this.snapshot.now ? { now: event.time } : {}) });
       if (read) {
         this.ledger.invalidate(); // the stream resumes at the live end: events from the gap are read again
         this.quiet.reset(); stalePricing(this); // a node that was away may have restarted with the route, credited the account, or changed its parameters

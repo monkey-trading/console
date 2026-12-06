@@ -65,10 +65,12 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
 function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
   const account = old.getSnapshot().wallet?.address.toLowerCase();
   const acting = old.getSnapshot().subAccounts.acting;
-  // A notice of a message the old stream shows after the move, which no chain point has confirmed, stays behind.
+  // A notice of a message the old stream showed with no chain point confirming it stays behind, as it is shown and after: a stopped stream
+  // names nothing unconfirmed, so every message seen so is remembered.
+  const unconfirmed = new Set<string>();
   const confirmedOn = (notices: Notices): Notices => {
-    const unconfirmed = old.deps.client.unconfirmed?.().offsets ?? [];
-    return Object.fromEntries(Object.entries(carriedNotices(notices)).filter(([, notice]) => notice.offset === undefined || !unconfirmed.includes(notice.offset)));
+    for (const offset of old.deps.client.unconfirmed?.().offsets ?? []) unconfirmed.add(offset);
+    return Object.fromEntries(Object.entries(carriedNotices(notices)).filter(([, notice]) => notice.offset === undefined || !unconfirmed.has(notice.offset)));
   };
   let carried = confirmedOn(old.getSnapshot().notices);
   let sentOnNext = false;

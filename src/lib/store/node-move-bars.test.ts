@@ -73,14 +73,19 @@ describe("the chart's bars across a move to another server", () => {
   });
   it("leaves behind what the last server's stream showed and no chain point confirmed: its candles from that time on, and its notices", async () => {
     const old = await shown();
-    Object.assign(old.client, { unconfirmed: () => ({ offsets: ["9:0"], fromMs: T0 }) });
+    let pending = ["9:0"];
+    Object.assign(old.client, { unconfirmed: () => ({ offsets: pending, fromMs: T0 }) });
     old.store.notify("account", "Your order was filled.", "info", undefined, "9:0");
     const moved = setup();
     moved.client.marksPages = [{ entries: [], next: null }];
     await moveToNode(old.store, moved.store);
     expect(moved.store.getSnapshot().notices.account).toBeUndefined();
-    // Said on the last server after the move, of a message no chain point has confirmed: it stays there too.
-    old.store.notify("account", "Your order was filled.", "info", undefined, "9:0");
+    // Said on the last server after the move, of a message no chain point has confirmed: it stays there too, after that stream stops.
+    pending = ["10:0"];
+    old.store.notify("account", "Your order was filled.", "info", undefined, "10:0");
+    expect(moved.store.getSnapshot().notices.account).toBeUndefined();
+    pending = [];
+    old.store.patch({ timeframe: old.store.getSnapshot().timeframe });
     expect(moved.store.getSnapshot().notices.account).toBeUndefined();
     old.store.notify("account", "Your order was cancelled.", "info", undefined, "8:0");
     expect(moved.store.getSnapshot().notices.account?.text).toBe("Your order was cancelled.");
