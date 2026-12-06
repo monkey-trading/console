@@ -187,7 +187,9 @@ export class LiveStream {
       }
       const message = parseFrameMessage(checked.msg);
       if (message === null) return this.fail("The server sent an update that this version of the app does not recognise.");
-      const resent = "offset" in message ? session.resent(message.offset, checked.msg) : "new";
+      // A command's sequenced time is at most its frame's, which is held to the device clock, so a frame no point confirms cannot move the clock past it.
+      const shownTs = message.type === "command" ? Math.min(message.ts, frame.time) : null;
+      const resent = "offset" in message ? session.resent(message.offset, checked.msg, shownTs) : "new";
       if (resent === "differs" || (message.type === "heartbeat" && session.beyondHead(message.head))) return this.contradicted(session, signer.address);
       this.lastFrameMs = this.deps.nowMs();
       expected++;
@@ -199,8 +201,7 @@ export class LiveStream {
       // Shown before the connection was interrupted, and sent again unchanged.
       if (resent === "again") return;
       if (message.type === "close") return this.fail("The connection to the server was closed.");
-      // A command's sequenced time is at most its frame's, which is held to the device clock, so a frame no point confirms cannot move the clock past it.
-      if (message.type === "command") this.deps.onMessage(message.ts > frame.time ? { ...message, ts: frame.time } : message);
+      if (message.type === "command") this.deps.onMessage(shownTs === null || shownTs === message.ts ? message : { ...message, ts: shownTs });
       else if (message.type === "quote") this.deps.onQuote(message);
       else if (message.type === "status") this.deps.onStatus(message);
       else if (message.type === "notice") this.notice.frame(message.notice);

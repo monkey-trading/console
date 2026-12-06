@@ -11,12 +11,11 @@ import type { ConsoleStore } from "./store";
 
 /**
  * The stream's connection ended: nothing a frame no chain point confirmed may hold state that a later confirmed frame or signed read
- * cannot take back. The streamed marks and the deposits the stream showed credited go, and the node clock goes back to the last frame a
- * chain point confirmed, `confirmedMs`; the feed's return reads the rest again.
+ * cannot take back. The streamed marks go, and the node clock goes back to the last frame a chain point confirmed, `confirmedMs`; the
+ * feed's return reads the rest again. What acts on a message, a revoked key or a credited deposit, takes only confirmed ones.
  */
 export function dropProvisional(store: ConsoleStore, confirmedMs: number | undefined): void {
   store.pacing?.forget();
-  store.creditedDeposits.clear();
   if (confirmedMs !== undefined && confirmedMs < store.getSnapshot().now) store.patch({ now: confirmedMs });
 }
 

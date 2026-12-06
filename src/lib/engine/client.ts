@@ -259,6 +259,19 @@ export interface EngineClient {
   emissionSchedule(): Promise<EmissionSchedule | null>;
   /** `kind` keeps only events of that `type`, as the node's `kind` query does. */
   history(address: Address, params: { limit?: number; before?: string; kind?: string }): Promise<HistoryPage>;
-  /** Starts at the live end of the log and delivers each message once. */
+  /** Starts at the live end of the log and delivers each message once, as it is shown, before a chain point may have confirmed it. */
   subscribe(onMessage: (message: StreamMessage) => void): Unsubscribe;
+  /**
+   * Delivers each command once a chain point has confirmed it, for what acts on a message or keeps what it says. Absent from a client
+   * whose every message is final as it is shown, the mock's, which `subscribeConfirmed` serves from `subscribe`.
+   */
+  subscribeConfirmed?(onMessage: (message: StreamMessage) => void): Unsubscribe;
+}
+
+/**
+ * Follows `client`'s confirmed commands: what may act on a message, or keep what it says where no later read can take it back, takes
+ * them here, never from `subscribe`.
+ */
+export function subscribeConfirmed(client: Pick<EngineClient, "subscribe" | "subscribeConfirmed">, onMessage: (message: StreamMessage) => void): Unsubscribe {
+  return client.subscribeConfirmed?.(onMessage) ?? client.subscribe(onMessage);
 }

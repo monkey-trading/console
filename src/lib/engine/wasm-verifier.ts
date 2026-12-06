@@ -77,13 +77,12 @@ function openFrames(wasm: VerifierModule, connection: FrameConnection, signer: (
     expected.free();
   } catch (error) {
     const refused = refusal(error);
-    return { verify: () => refused, confirmPoint: () => refused, check: () => refused, confirmedOffset: () => null, waiting: () => false, free: () => {} };
+    return { verify: () => refused, confirmPoint: () => refused, check: () => refused, waiting: () => false, free: () => {} };
   }
   return {
     verify: (text, nowMs) => judge(() => ({ msg: frames.verifyFrame(text, nowMs) })),
     confirmPoint: (text, nowMs) => judge(() => (frames.confirmPoint(text, nowMs), {})),
     check: (nowMs) => judge(() => (frames.check(nowMs), {})),
-    confirmedOffset: () => frames.confirmedOffset ?? null,
     waiting: () => frames.unconfirmedFrom !== undefined,
     free: () => frames.free(),
   };

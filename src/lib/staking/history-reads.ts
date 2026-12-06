@@ -14,7 +14,7 @@
  * interval stays unreachable.
  */
 
-import { EngineError } from "../engine/client";
+import { EngineError, subscribeConfirmed } from "../engine/client";
 import type { HistoryPage } from "../engine/types";
 import { Backoff } from "../monkey/live-reads";
 import { NODE_READ_MS } from "../monkey/panel";
@@ -97,7 +97,8 @@ export class DistributionHistoryReads {
       this.recheck = { cycle: this.cycle, after: Date.now() + RETRY_TICK_MS };
       this.unreconciled = true;
     }
-    const unsubscribe = this.store.deps.client.subscribe((message) => {
+    // A row is folded in only from a command a chain point has confirmed: none takes one out again.
+    const unsubscribe = subscribeConfirmed(this.store.deps.client, (message) => {
       const { account, data } = this.state;
       if (account === null) return;
       const next = addMessage(data, message, account);

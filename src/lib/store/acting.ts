@@ -8,7 +8,7 @@
 import { loadSessionKey, removeOwnedKeys, removeSessionKey } from "../engine/session-key-store";
 import type { StreamMessage } from "../engine/types";
 import type { Wallet } from "../engine/wallet";
-import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, type OwnedAccount } from "../sub-accounts";
+import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, ownedAddresses, type OwnedAccount } from "../sub-accounts";
 import { accountsKey } from "./accounts-feed";
 import { creditDeposits } from "./deposits";
 import { eventAccount } from "./feed";
@@ -161,16 +161,21 @@ export function forgetAccounts(store: ConsoleStore, wallet: Wallet): void {
   store.subKeys.clear();
 }
 
+/** Events of one of the wallet's accounts, as the stream shows them: the account in use is read at once, not at the next rest's end, with its history when the events are its own or `withHistory` says its history changed without them, as a held bet's settlement does. */
 /**
- * Events of one of the wallet's accounts: a revoked key is dropped, a deposit to the main account is counted, and the account in use is read
- * at once, not at the next rest's end, with its history when the events are its own or `withHistory` says its history changed without them,
- * as a held bet's settlement does.
+ * A command a chain point has confirmed, for what may act only on a confirmed message: one of the wallet's accounts' revoked keys are
+ * dropped, which no read could restore, and a deposit to the main account is counted as credited.
  */
-export function ownEvents(store: ConsoleStore, events: StreamMessage["events"], withHistory = false): void {
-  noteSessionRevoked(store, events);
-  noteSubKeysRevoked(store, events);
+export function confirmedOwnEvents(store: ConsoleStore, message: StreamMessage): void {
+  const owned = ownedAddresses(store.getSnapshot());
+  if (!message.events.some((event) => owned.includes(eventAccount(event) ?? ""))) return;
+  noteSessionRevoked(store, message.events);
+  noteSubKeysRevoked(store, message.events);
   const mine = store.getSnapshot().wallet?.address.toLowerCase();
-  if (mine !== undefined) creditDeposits(store, events, mine);
+  if (mine !== undefined) creditDeposits(store, message.events, mine);
+}
+
+export function ownEvents(store: ConsoleStore, events: StreamMessage["events"], withHistory = false): void {
   store.quiet.accountEvent();
   const acting = actingAddress(store.getSnapshot())?.toLowerCase();
   void store.refresh(withHistory || events.some((e) => eventAccount(e) === acting));

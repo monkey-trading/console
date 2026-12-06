@@ -31,7 +31,7 @@ function replay(verifier: Verifier, connection: (typeof VECTORS.connections)[num
   const verdicts: Verdict<object>[] = connection.frames.map((frame, i) => frames.verify(JSON.stringify(frame), connection.arrivals[i] ?? 0));
   if (connection.point !== undefined) verdicts.push(frames.confirmPoint(JSON.stringify(connection.point), connection.point_arrival ?? 0));
   const failed = verdicts.find((verdict) => !verdict.ok);
-  return { failed: failed === undefined || failed.ok ? null : failed.reason, confirmedOffset: frames.confirmedOffset(), waiting: frames.waiting() };
+  return { failed: failed === undefined || failed.ok ? null : failed.reason, waiting: frames.waiting() };
 }
 
 describe("the engine's known answers", () => {
@@ -41,9 +41,9 @@ describe("the engine's known answers", () => {
 
   it("confirms each connection vector's frames through its chain points, and refuses each that names an error", () => {
     for (const connection of VECTORS.connections) {
-      const { failed, confirmedOffset, waiting } = replay(hybrid, connection);
+      const { failed, waiting } = replay(hybrid, connection);
       expect(failed === null, connection.name).toBe(connection.error === null);
-      if (connection.error === null) expect([confirmedOffset, waiting], connection.name).toEqual([connection.confirmed_offset, connection.unconfirmed !== null]);
+      if (connection.error === null) expect(waiting, connection.name).toBe(connection.unconfirmed !== null);
     }
   });
 });

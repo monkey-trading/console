@@ -40,6 +40,7 @@ export class LiveEngineClient implements EngineClient {
   private readonly transport: SignedTransport;
   private readonly listeners = new Set<(event: ClientEvent) => void>();
   private readonly subscribers = new Set<(message: StreamMessage) => void>();
+  private readonly confirmedSubscribers = new Set<(message: StreamMessage) => void>();
   private stream: LiveStream | null = null;
   private readonly status: StatusWatch; // the server's operating state, from the stream and from reads while it is down
   /** The quotes the page wants, kept for a stream opened later. */
@@ -244,6 +245,16 @@ export class LiveEngineClient implements EngineClient {
     this.stream?.setQuotes(request);
   }
 
+  /** Each command once a chain point has confirmed it; the stream stays open while any subscribes. */
+  subscribeConfirmed(onMessage: (message: StreamMessage) => void): Unsubscribe {
+    this.confirmedSubscribers.add(onMessage);
+    const stop = this.subscribe(() => undefined);
+    return () => {
+      this.confirmedSubscribers.delete(onMessage);
+      stop();
+    };
+  }
+
   subscribe(onMessage: (message: StreamMessage) => void): Unsubscribe {
     this.subscribers.add(onMessage);
     if (this.stream === null) {
@@ -253,6 +264,7 @@ export class LiveEngineClient implements EngineClient {
         onConfirmedCommand: (message) => {
           const entry = setParamsOf(message.cmd, message.events);
           if (entry !== null) this.houseFold.foldStreamParams(message.seq, entry);
+          for (const subscriber of this.confirmedSubscribers) subscriber(message);
         },
         onUnconfirmed: ({ offsets, fromMs }) => this.emit({ type: "unconfirmed", offsets, fromMs }),
         onQuote: (quote) => this.emit({ type: "quote", quote }),

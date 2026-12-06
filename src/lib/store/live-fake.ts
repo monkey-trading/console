@@ -203,7 +203,13 @@ export class FakeClient implements EngineClient {
   schedule: EmissionSchedule | null | Error = null;
   scheduleReads = 0;
   async emissionSchedule() { this.scheduleReads++; if (this.schedule instanceof Error) throw this.schedule; return this.schedule; }
-  subscribe(onMessage: (message: StreamMessage) => void) { this.onMessage = onMessage; return () => { this.onMessage = null; }; }
+  private readonly subscribers = new Set<(message: StreamMessage) => void>();
+  /** Each subscriber, the store's and its confirmed path's, takes every message a test delivers through `onMessage`. */
+  subscribe(onMessage: (message: StreamMessage) => void) {
+    this.subscribers.add(onMessage);
+    this.onMessage = (message) => { for (const subscriber of [...this.subscribers]) subscriber(message); };
+    return () => { this.subscribers.delete(onMessage); if (this.subscribers.size === 0) this.onMessage = null; };
+  }
 }
 
 export function setup(extra: Partial<StoreDeps> = {}) {

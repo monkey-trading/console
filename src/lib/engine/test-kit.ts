@@ -247,7 +247,7 @@ export const settle = async (): Promise<void> => {
 /** A frame checker that accepts every frame and point, each confirmed as it arrives. */
 export const acceptingFrames = (): FrameChecker => ({
   verify: (text) => ({ ok: true, msg: (JSON.parse(text) as { msg: string }).msg }), confirmPoint: () => ({ ok: true }), check: () => ({ ok: true }),
-  confirmedOffset: () => null, waiting: () => false, free: () => {},
+  waiting: () => false, free: () => {},
 });
 
 /**
@@ -257,23 +257,20 @@ export const acceptingFrames = (): FrameChecker => ({
 export function scriptedFrames(budgetMs = 7_000): FrameChecker {
   let failed: string | null = null;
   let waitingSince: number | null = null;
-  let newest: string | null = null;
-  let confirmed: string | null = null;
   const refuse = (reason: string) => ({ ok: false as const, reason: (failed = failed ?? reason) });
   const check = (nowMs: number) => (failed !== null ? refuse(failed) : waitingSince !== null && nowMs - waitingSince > budgetMs ? refuse("no chain point in time") : { ok: true as const });
-  const confirm = () => { waitingSince = null; confirmed = newest; };
+  const confirm = () => { waitingSince = null; };
   return {
     verify: (text, nowMs) => {
       const checked = check(nowMs);
       if (!checked.ok) return checked;
       const frame = JSON.parse(text) as { msg: string; pq?: string };
-      newest = (JSON.parse(frame.msg) as { offset?: string }).offset ?? newest;
       if (frame.pq !== undefined) confirm();
       else waitingSince = waitingSince ?? nowMs;
       return { ok: true, msg: frame.msg };
     },
     confirmPoint: (_text, nowMs) => { const checked = check(nowMs); if (checked.ok) confirm(); return checked; },
-    check, confirmedOffset: () => confirmed, waiting: () => waitingSince !== null, free: () => {},
+    check, waiting: () => waitingSince !== null, free: () => {},
   };
 }
 

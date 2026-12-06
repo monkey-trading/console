@@ -25,13 +25,13 @@ function session(resume: Resume | null = null, budgetMs = 7_000) {
     const verdict = opened.verify(frame(msg, point));
     if (!verdict.ok) return verdict.reason;
     const { offset } = JSON.parse(msg) as { offset?: string };
-    return offset === undefined ? "new" : opened.resent(offset, msg);
+    return offset === undefined ? "new" : opened.resent(offset, msg, 1);
   };
   return { opened, scheduler, deadlines, receive, confirmed, points: () => points };
 }
 
 describe("resumeQuery", () => {
-  const shown = [{ offset: "1205:2", msg: command(1205, 2) }];
+  const shown = [{ offset: "1205:2", msg: command(1205, 2), ts: 1 }];
 
   it("starts the first connection at the live end", () => {
     expect(resumeQuery(null, 0)).toEqual({ query: "", withdrawn: [] });
@@ -52,10 +52,10 @@ describe("resumeQuery", () => {
 });
 
 describe("withdrawnSpan", () => {
-  it("names every offset and the earliest time among the commands, none when no command is withdrawn", () => {
-    const checkpoint = { offset: "1206:1", msg: '{"offset":"1206:1","type":"checkpoint","seq":1206,"root":"0x00"}' };
-    const later = { offset: "1207:0", msg: command(1207).replace('"ts":1', '"ts":9') };
-    expect(withdrawnSpan([checkpoint, later, { offset: "1205:0", msg: command(1205) }])).toEqual({ offsets: ["1206:1", "1207:0", "1205:0"], fromMs: 1 });
+  it("names every offset and the earliest time a command among them was shown at, none when no command is withdrawn", () => {
+    const checkpoint = { offset: "1206:1", msg: '{"offset":"1206:1","type":"checkpoint","seq":1206,"root":"0x00"}', ts: null };
+    const later = { offset: "1207:0", msg: command(1207), ts: 9 };
+    expect(withdrawnSpan([checkpoint, later, { offset: "1205:0", msg: command(1205), ts: 1 }])).toEqual({ offsets: ["1206:1", "1207:0", "1205:0"], fromMs: 1 });
     expect(withdrawnSpan([checkpoint])).toEqual({ offsets: ["1206:1"], fromMs: null });
   });
 });
@@ -73,7 +73,7 @@ describe("a frame session", () => {
   it("holds what it shows until a chain point confirms it, then resumes after the newest confirmed offset", () => {
     const { opened, receive } = session();
     expect([receive(HEARTBEAT, true), receive(command(1205)), receive(command(1206))]).toEqual(["new", "new", "new"]);
-    expect(opened.end(5)).toEqual({ after: null, shown: [{ offset: "1205:0", msg: command(1205) }, { offset: "1206:0", msg: command(1206) }], lastFrameMs: 5 });
+    expect(opened.end(5)).toEqual({ after: null, shown: [{ offset: "1205:0", msg: command(1205), ts: 1 }, { offset: "1206:0", msg: command(1206), ts: 1 }], lastFrameMs: 5 });
     const again = session();
     again.receive(command(1205));
     again.receive(command(1206), true);
@@ -82,7 +82,7 @@ describe("a frame session", () => {
   });
 
   it("takes a resent message once, unchanged, and shows what follows it", () => {
-    const shown = [{ offset: "1205:0", msg: command(1205) }, { offset: "1205:1", msg: command(1205, 1) }];
+    const shown = [{ offset: "1205:0", msg: command(1205), ts: 1 }, { offset: "1205:1", msg: command(1205, 1), ts: 1 }];
     const { opened, receive } = session({ after: null, shown, lastFrameMs: 0 });
     expect([receive(command(1205)), receive(command(1205, 1)), receive(command(1206))]).toEqual(["again", "again", "new"]);
     expect(opened.end(0).shown.map((s) => s.offset)).toEqual(["1205:0", "1205:1", "1206:0"]);
@@ -91,20 +91,20 @@ describe("a frame session", () => {
   it("finds a message that is not after the last one taken, or that comes before the next one shown, as a differing log", () => {
     expect(session({ after: "1205:0", shown: [], lastFrameMs: 0 }).receive(command(1205))).toBe("differs");
     expect(session({ after: "1205:0", shown: [], lastFrameMs: 0 }).receive(command(1204))).toBe("differs");
-    const shown = [{ offset: "1205:1", msg: command(1205, 1) }];
+    const shown = [{ offset: "1205:1", msg: command(1205, 1), ts: 1 }];
     expect(session({ after: "1204:0", shown, lastFrameMs: 0 }).receive(command(1205))).toBe("differs");
     const fresh = session();
     expect([fresh.receive(command(1206)), fresh.receive(command(1205))]).toEqual(["new", "differs"]);
   });
 
   it("finds a shown message past the server's head as one it never logged", () => {
-    const { opened } = session({ after: "1204:0", shown: [{ offset: "1205:0", msg: command(1205) }], lastFrameMs: 0 });
+    const { opened } = session({ after: "1204:0", shown: [{ offset: "1205:0", msg: command(1205), ts: 1 }], lastFrameMs: 0 });
     expect([opened.beyondHead("1204:0"), opened.beyondHead(null), opened.beyondHead("1205:0"), opened.beyondHead("1300:2")]).toEqual([true, true, false, false]);
     expect(session().opened.beyondHead(null)).toBe(false);
   });
 
   it("gives up what was shown and not confirmed, on this connection and the one it resumes, and resumes with none", () => {
-    const shown = [{ offset: "1205:0", msg: command(1205) }, { offset: "1206:0", msg: command(1206) }];
+    const shown = [{ offset: "1205:0", msg: command(1205), ts: 1 }, { offset: "1206:0", msg: command(1206), ts: 1 }];
     const { opened, receive } = session({ after: "1204:0", shown, lastFrameMs: 0 });
     receive(command(1205));
     expect(opened.abandon().map((s) => s.offset)).toEqual(["1205:0", "1206:0"]);
@@ -112,13 +112,13 @@ describe("a frame session", () => {
   });
 
   it("finds a resent message that differs, or one that skips the next shown, as a differing log", () => {
-    const shown = [{ offset: "1205:0", msg: command(1205) }];
+    const shown = [{ offset: "1205:0", msg: command(1205), ts: 1 }];
     expect(session({ after: "1204:0", shown, lastFrameMs: 0 }).receive(command(1205).replace("tick", "tock"))).toBe("differs");
     expect(session({ after: "1204:0", shown, lastFrameMs: 0 }).receive(command(1206))).toBe("differs");
   });
 
   it("keeps what an interrupted resend has not sent again for the connection after it", () => {
-    const shown = [{ offset: "1205:0", msg: command(1205) }, { offset: "1206:0", msg: command(1206) }];
+    const shown = [{ offset: "1205:0", msg: command(1205), ts: 1 }, { offset: "1206:0", msg: command(1206), ts: 1 }];
     const { opened, receive } = session({ after: "1204:0", shown, lastFrameMs: 0 });
     receive(command(1205));
     expect(opened.end(3)).toEqual({ after: "1204:0", shown, lastFrameMs: 3 });
@@ -160,7 +160,7 @@ describe("a frame session", () => {
   });
 
   it("passes on a message an earlier connection showed once this one confirms it, and never one it withdrew", () => {
-    const shown = [{ offset: "1205:0", msg: command(1205) }];
+    const shown = [{ offset: "1205:0", msg: command(1205), ts: 1 }];
     const { opened, receive, confirmed } = session({ after: "1204:0", shown, lastFrameMs: 0 });
     expect(receive(command(1205), true)).toBe("again");
     expect([confirmed, opened.end(0).shown]).toEqual([[["1205:0"]], []]);

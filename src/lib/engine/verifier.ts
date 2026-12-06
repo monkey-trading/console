@@ -87,8 +87,6 @@ export interface FrameChecker {
   confirmPoint(text: string, nowMs: number): Verdict<object>;
   /** Fails once the oldest unconfirmed frame has waited past its deadline; run on a timer, so a silent connection fails too. */
   check(nowMs: number): Verdict<object>;
-  /** The offset of the newest log message a chain point confirmed, which a connection that ends is resumed after; null before one. */
-  confirmedOffset(): string | null;
   /** Whether a frame verified since the last chain point waits for one. */
   waiting(): boolean;
   /** Releases the checker once its connection has ended. */

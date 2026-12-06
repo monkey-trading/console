@@ -7,12 +7,13 @@
  */
 
 import { loadSessionKey, readStoredKey, removeSessionKey, sessionKeyName, sweepSessionKeys, type StoredKey } from "../engine/session-key-store";
+import { subscribeConfirmed } from "../engine/client";
 import type { StreamMessage } from "../engine/types";
 import type { Wallet } from "../engine/wallet";
 import { clearChoice, clearChoiceIf, type WalletChoice } from "../engine/wallet-persist";
 import { asSentence } from "../format";
 import { errorText } from "./signing";
-import { forgetAccounts } from "./acting";
+import { confirmedOwnEvents, forgetAccounts } from "./acting";
 import { installKey, keyScope, liveSessionKey, revokeSession } from "./session";
 import { revokeClears } from "../setup-steps";
 import { NO_SUB_ACCOUNTS } from "../sub-accounts";
@@ -215,18 +216,36 @@ export function storedKeyChanged(store: ConsoleStore, name: string | null): void
  * Follows the sequenced clock for as long as the store runs: the moment it passes the key's expiry
  * the connection ends. Once a connection has adopted its own entry, the first clock this page knows
  * sweeps the dead entries no connection may come back to; sooner would take a reload's own expired
- * key away from it before the reload could say so. Returns the unsubscribe.
+ * key away from it before the reload could say so. Both delete stored keys, which nothing restores, so
+ * with a client that confirms commands apart from showing them they read the time of the newest
+ * confirmed command, never a time a frame no chain point confirmed moved the clock to. It also takes
+ * the confirmed commands that drop a revoked key or count a credited deposit (`confirmedOwnEvents`).
+ * Returns the unsubscribe.
  */
 export function followSessionKey(store: ConsoleStore): () => void {
   let swept = false;
-  return store.subscribe(() => {
-    const { now, sessionExpiresAt, setup } = store.getSnapshot();
+  const separate = store.deps.client.subscribeConfirmed !== undefined;
+  let confirmedMs = 0;
+  const check = () => {
+    const { now: shownNow, sessionExpiresAt, setup } = store.getSnapshot();
+    const now = separate ? Math.min(shownNow, confirmedMs) : shownNow;
     if (!swept && now > 0 && setup.decided && store.deps.persistence !== undefined) {
       swept = true;
       sweepSessionKeys(store.deps.persistence, now);
     }
     if (sessionExpiresAt > 0 && sessionExpiresAt <= now) mainKeyDied(store, KEY_EXPIRED);
+  };
+  // A revocation, which drops a stored key, is taken only from a command a chain point has confirmed.
+  const stopConfirmed = subscribeConfirmed(store.deps.client, (message) => {
+    confirmedMs = Math.max(confirmedMs, message.ts);
+    confirmedOwnEvents(store, message);
+    check();
   });
+  const stopExpiry = store.subscribe(check);
+  return () => {
+    stopExpiry();
+    stopConfirmed();
+  };
 }
 
 /**

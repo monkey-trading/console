@@ -14,10 +14,11 @@ import type { FrameChecker, Verdict } from "./verifier";
 /** How long after the last verified frame a new connection still resumes after the confirmed offset, in milliseconds; past it, the log the gap holds is not read again, and the store reads the figures instead. */
 export const RESUME_WINDOW_MS = 60_000;
 
-/** A log message shown and not yet confirmed: its offset and its JSON text as signed. */
+/** A log message shown and not yet confirmed: its offset, its JSON text as signed, and for a command the time it was shown at, its own bounded by its frame's. */
 export interface Shown {
   offset: string;
   msg: string;
+  ts: number | null;
 }
 
 /** Where the next connection resumes, and what it must send again: the log messages shown after `after` that no chain point confirmed. */
@@ -42,13 +43,9 @@ export function resumeQuery(resume: Resume | null, nowMs: number): { query: stri
   return { query: `&after=${resume.after}`, withdrawn: [] };
 }
 
-/** What withdrawing `shown` takes away: their offsets, and the earliest sequenced time a command among them carries, null when none is a command. */
+/** What withdrawing `shown` takes away: their offsets, and the earliest time a command among them was shown at, null when none is a command. */
 export function withdrawnSpan(shown: readonly Shown[]): { offsets: string[]; fromMs: number | null } {
-  // Each was a verified frame's message, parsed when it was shown.
-  const times = shown.flatMap(({ msg }) => {
-    const { type, ts } = JSON.parse(msg) as { type?: unknown; ts?: unknown };
-    return type === "command" && typeof ts === "number" ? [ts] : [];
-  });
+  const times = shown.flatMap(({ ts }) => (ts === null ? [] : [ts]));
   return { offsets: shown.map((s) => s.offset), fromMs: times.length === 0 ? null : Math.min(...times) };
 }
 
@@ -99,16 +96,16 @@ export class FrameSession {
   /**
    * The log message at `offset`, verified on this connection: `again` when it is the next one an earlier connection showed and is sent
    * unchanged, so it is not shown twice; `differs` when that one is sent otherwise or not at all, or the offset is not after the last
-   * one taken; `new` otherwise.
+   * one taken; `new` otherwise. `ts` is the time a command was shown at, null for any other message.
    */
-  resent(offset: string, msg: string): Resent {
+  resent(offset: string, msg: string, ts: number | null): Resent {
     if (this.last !== null && atOrPast(position(this.last), position(offset))) return "differs";
     const next = this.held[0];
     if (next !== undefined && (next.offset !== offset || next.msg !== msg)) return "differs";
     this.last = offset;
-    if (next === undefined) return this.show(offset, msg, "new");
+    if (next === undefined) return this.show({ offset, msg, ts }, "new");
     this.held.shift();
-    return this.show(offset, msg, "again");
+    return this.show(next, "again"); // shown at the time the earlier connection showed it
   }
 
   /** Whether the server's head, as a heartbeat names it, is before a message an earlier connection showed, which it then never logged. */
@@ -137,8 +134,8 @@ export class FrameSession {
     return { after: this.after, shown: [...this.shown, ...this.held], lastFrameMs };
   }
 
-  private show(offset: string, msg: string, resent: Resent): Resent {
-    this.shown.push({ offset, msg });
+  private show(shown: Shown, resent: Resent): Resent {
+    this.shown.push(shown);
     if (!this.frames.waiting()) this.confirm();
     return resent;
   }
@@ -153,7 +150,8 @@ export class FrameSession {
 
   private confirm(): void {
     const confirmed = this.shown;
-    this.after = this.frames.confirmedOffset() ?? this.after;
+    // The newest message taken, never one the point covers that the stream then refused.
+    this.after = confirmed.at(-1)?.offset ?? this.after;
     this.shown = [];
     this.disarm();
     this.deps.onConfirmed(confirmed);

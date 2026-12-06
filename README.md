@@ -66,8 +66,9 @@ checks the attestation:
 The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
 From then on, the console shows an answer only if the enclave signed it for that request with both
 keys. It shows a stream message once the message's ECDSA signature verifies, and holds the message
-as confirmed once a later post-quantum signature in the same stream covers it. The house's
-parameters, checkpoints and withdrawal authorisations change only with a confirmed message. A
+as confirmed once a post-quantum signature on it, or on a later message in the same stream, covers
+it. Only a confirmed message changes the house's parameters, checkpoints and withdrawal
+authorisations, revokes a session key, or adds to the deposit and distribution histories. A
 connection is closed when a post-quantum signature fails, or when none arrives within the server's
 heartbeat interval and two seconds. After an interruption of up to a minute, the console resumes
 the stream after the last confirmed message, and the server must send again, unchanged, every

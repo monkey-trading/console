@@ -98,11 +98,4 @@ describe("a connection that ends before a chain point", () => {
     await settle();
     expect(store.getSnapshot().markets[0]?.mark).toBe(fixedFromWire("100001"));
   });
-
-  it("forgets the deposits the stream showed credited, which the signed history then decides", async () => {
-    const made = await started();
-    made.store.creditedDeposits.add("7");
-    made.client.listener?.({ type: "feed", status: "stale", time: T0 });
-    expect([...made.store.creditedDeposits]).toEqual([]);
-  });
 });

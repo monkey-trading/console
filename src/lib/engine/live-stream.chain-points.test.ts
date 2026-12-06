@@ -129,6 +129,33 @@ describe("a connection that ends", () => {
     expect([t.messages.map((m) => m.cmd.type), t.sockets[2]?.closed, t.stream.confirmedOffset()]).toEqual([["tick", "tick", "tock"], false, "1205:0"]);
   });
 
+  it("resumes after the last message taken when the differing message is itself a chain point, and shows the server's", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(frame(0, command(1204), true));
+    t.sockets[0]?.receive(frame(1, command(1205)));
+    t.sockets[0]?.drop("close");
+    await reconnect(t);
+    t.sockets[1]?.receive(frame(0, { type: "heartbeat", head: "1205:0" }, true));
+    t.sockets[1]?.receive(frame(1, command(1205, { type: "tock" }), true));
+    expect([t.unconfirmed.map((w) => w.offsets), t.sockets[1]?.closed]).toEqual([[["1205:0"]], true]);
+    await settle();
+    await reconnect(t);
+    expect(t.sockets[2]?.url).toBe(`wss://node.test/v1/stream?signed=1&after=1204:0&challenge=${connection.challenge}`);
+    t.sockets[2]?.receive(frame(0, command(1205, { type: "tock" }), true));
+    expect(t.messages.map((m) => m.cmd.type)).toEqual(["tick", "tick", "tock"]);
+  });
+
+  it("withdraws a command from the time it was shown at, its frame's, when its own is later", async () => {
+    const clock = { ms: time };
+    const t = await started({ verifier: scripted, clock });
+    t.sockets[0]?.receive(frame(0, command(1204), true));
+    t.sockets[0]?.receive(frame(1, { ...command(1205), ts: 4_102_444_800_000 }));
+    t.sockets[0]?.drop("close");
+    clock.ms += RESUME_WINDOW_MS + 1;
+    await reconnect(t);
+    expect(t.unconfirmed).toEqual([{ offsets: ["1205:0"], fromMs: time }]);
+  });
+
   it("does not count a differing frame as one taken, so a resume past the window from the last one taken starts at the live end", async () => {
     const clock = { ms: time };
     const t = await started({ verifier: scripted, clock });

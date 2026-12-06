@@ -137,7 +137,15 @@ export class ActionClient implements EngineClient {
   private subscribers = new Set<(message: StreamMessage) => void>();
   subscribe(onMessage: (message: StreamMessage) => void) { this.subscribers.add(onMessage); return () => { this.subscribers.delete(onMessage); }; }
   /** Delivers one stream message to every subscriber, as the node would. */
-  deliver(message: StreamMessage) { for (const subscriber of this.subscribers) subscriber(message); }
+  /** Shows a message, as the stream does once its ECDSA signature verifies, and confirms it as a chain point covering it does, unless `confirmed` is false. */
+  deliver(message: StreamMessage, confirmed = true) {
+    for (const subscriber of this.subscribers) subscriber(message);
+    if (confirmed) this.confirm(message);
+  }
+  private readonly confirmedSubscribers = new Set<(message: StreamMessage) => void>();
+  subscribeConfirmed(onMessage: (message: StreamMessage) => void) { this.confirmedSubscribers.add(onMessage); return () => { this.confirmedSubscribers.delete(onMessage); }; }
+  /** Confirms a message, as a chain point does: what acts on a message takes it only now. */
+  confirm(message: StreamMessage) { for (const subscriber of this.confirmedSubscribers) subscriber(message); }
 }
 
 /** A started store over an `ActionClient`, connected to a wallet over a stub provider with Anvil's account 0. */
