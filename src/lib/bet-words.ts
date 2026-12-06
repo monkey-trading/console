@@ -91,7 +91,7 @@ function unnamedReason(reason: never): string {
 export function describeBetProblem(problem: BetProblem): string {
   switch (problem.kind) {
     case "contracts": return "Enter a whole number of contracts, at least one.";
-    case "capacity": return problem.max === 0n ? "The house has reached its limit for this side of the question, so no more contracts can be bought." : `The house can take at most ${formatContracts(problem.max)} more contracts on this side of the question. Please enter a smaller number.`;
+    case "capacity": return problem.max === 0n ? "The house has reached its limit for this side of the question, so no more contracts can be bought." : `The house can take at most ${formatContracts(problem.max)} more contract${problem.max === SCALE ? "" : "s"} on this side of the question. Please enter a smaller number.`;
     case "cash": return `Insufficient funds. These contracts cost ${formatUsd(problem.cost)}, but you can spend at most ${formatUsd(problem.available)} at the moment, which is the cash you could withdraw.`;
   }
 }
@@ -117,7 +117,7 @@ export function describeBetRefusal(reason: string): string {
 }
 
 /** `5 Yes contracts`, or `1 No contract`. */
-function contractsOf(contracts: Fixed, side: BetSide): string {
+export function contractsOf(contracts: Fixed, side: BetSide): string {
   return `${formatContracts(contracts)} ${side === "yes" ? "Yes" : "No"} contract${contracts === SCALE ? "" : "s"}`;
 }
 

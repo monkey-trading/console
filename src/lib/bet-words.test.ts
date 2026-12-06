@@ -55,6 +55,7 @@ describe("describeBetProblem", () => {
   it("asks for whole contracts, names the contracts left or that none are, and the cost against the cash", () => {
     expect(describeBetProblem({ kind: "contracts" })).toBe("Enter a whole number of contracts, at least one.");
     expect(describeBetProblem({ kind: "capacity", max: fixedFromInt(1_200) })).toBe("The house can take at most 1,200 more contracts on this side of the question. Please enter a smaller number.");
+    expect(describeBetProblem({ kind: "capacity", max: fixedFromInt(1) })).toBe("The house can take at most 1 more contract on this side of the question. Please enter a smaller number.");
     expect(describeBetProblem({ kind: "capacity", max: 0n })).toBe("The house has reached its limit for this side of the question, so no more contracts can be bought.");
     expect(describeBetProblem({ kind: "cash", cost: fixedFromInt(50), available: f("12.5") })).toBe("Insufficient funds. These contracts cost $50.00, but you can spend at most $12.50 at the moment, which is the cash you could withdraw.");
   });

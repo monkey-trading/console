@@ -6,7 +6,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { sellBackOrder, strikeOf, type BetBoard, type BetHolding } from "@/lib/bets";
 import { sellBackBlock } from "@/lib/bet-ticket";
-import { betQuestion, describeBetRequest, formatBetPrice, formatContracts, SELL_BACK_TIP } from "@/lib/bet-words";
+import { betQuestion, contractsOf, describeBetRequest, formatBetPrice, SELL_BACK_TIP } from "@/lib/bet-words";
 import { formatUsd, SCALE } from "@/lib/fixed";
 import { placeBet } from "@/lib/store/bet-actions";
 import type { ConsoleState } from "@/lib/store/state";
@@ -64,7 +64,6 @@ function HoldingRow({ holding, board, readOnly, gate, selling, onSelling }: { ho
       if (node !== null && node.contains(document.activeElement)) node.closest<HTMLElement>("[data-focus-home]")?.focus();
     };
   }, []);
-  const named = holding.side === "yes" ? "Yes" : "No";
   const block = readOnly ? "Selling back is unavailable because you are viewing this account in read-only mode." : sellBackBlock(holding, strikeOf(board, holding.market));
   const order = sellBackOrder(holding);
   const ready = block === null && order !== null && !busy && selling === null && !gate.blocked;
@@ -79,7 +78,7 @@ function HoldingRow({ holding, board, readOnly, gate, selling, onSelling }: { ho
     <li ref={row} className="border-b border-line py-2 last:border-b-0">
       <p id={`${id}-question`} className="text-data text-fg">{betQuestion(holding.underlying, holding.strike, holding.expiryMs)}</p>
       <dl className="mt-1 space-y-1">
-        <Row label="Answer" tip="The answer your contracts pay out on." value={`${named}, ${formatContracts(holding.contracts)} contracts`} tone="glow" />
+        <Row label="Holding" tip="The answer your contracts pay out on, and how many you hold." value={contractsOf(holding.contracts, holding.side)} tone="glow" />
         <Row label="Price paid" tip="The average price you paid for each contract." value={formatBetPrice(holding.paidPerContract)} />
         <Row label="Selling back pays" tip={SELL_BACK_TIP} value={holding.sellBack === null ? "—" : formatUsd(holding.sellBack)} />
         <Row label="Pays if right" tip="What the holding pays at expiry if your answer is right: 1 USDC for each contract." value={formatUsd(holding.payoutIfWins)} />

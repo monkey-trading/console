@@ -6,7 +6,7 @@ import { useId } from "react";
 
 import type { BetExpiry, BetSide, BetStrike } from "@/lib/bets";
 import { sideOffer, type SideOffer } from "@/lib/bet-ticket";
-import { betQuestion, formatBetPrice, formatContracts, untradableText } from "@/lib/bet-words";
+import { betQuestion, contractsOf, formatBetPrice, untradableText } from "@/lib/bet-words";
 
 import { useConsoleValue, useSession } from "../ConsoleProvider";
 import { BetTicket } from "./BetTicket";
@@ -56,7 +56,7 @@ export function BetRow({ strike, underlying, expiry, stale, chosen, onChoose }: 
       <div className="grid grid-cols-2 gap-2 px-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] sm:items-center">
         <div className="col-span-2 sm:col-span-1">
           <p id={`${id}-question`} className="text-data text-fg">{betQuestion(underlying, strike.strike, expiry.expiryMs)}</p>
-          {held !== undefined && <p className="text-label text-glow">You hold {formatContracts(held.contracts)} {held.side === "yes" ? "Yes" : "No"} contracts on this question.</p>}
+          {held !== undefined && <p className="text-label text-glow">You hold {contractsOf(held.contracts, held.side)} on this question.</p>}
           {why !== null && <p className="text-label leading-relaxed text-fg-3">{why}</p>}
         </div>
         {sideButton("yes")}

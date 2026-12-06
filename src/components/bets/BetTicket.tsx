@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { withdrawableOf } from "@/lib/account-figures";
 import { betOrder, checkBet, type BetExpiry, type BetSide, type BetStrike } from "@/lib/bets";
 import type { SideOffer } from "@/lib/bet-ticket";
-import { describeBetProblem, describeBetRequest, formatBetPrice, formatContracts } from "@/lib/bet-words";
+import { contractsOf, describeBetProblem, describeBetRequest, formatBetPrice, formatContracts } from "@/lib/bet-words";
 import { formatUsd } from "@/lib/fixed";
 import { placeBet } from "@/lib/store/bet-actions";
 
@@ -58,7 +58,7 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale }: Be
     setPending(true);
     setAnnounce("");
     void placeBet(store, { market: strike.market, contracts: check.contracts, order, sellBack: false, summary }, "bet").then((filled) => {
-      if (filled) setAnnounce(`Bought ${formatContracts(check.contracts)} ${named} contracts.`);
+      if (filled) setAnnounce(`Bought ${contractsOf(check.contracts, side)}.`);
     }).finally(() => setPending(false));
   };
   return (
@@ -68,7 +68,7 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale }: Be
         <div><dt className="text-label text-fg-3">Price per contract</dt><dd className="tabular-nums">{price === null ? "—" : formatBetPrice(price)}</dd></div>
         <div><dt className="text-label text-fg-3">Cost</dt><dd className="tabular-nums">{check?.ok === true ? formatUsd(check.cost) : "—"}</dd></div>
         <div><dt className="text-label text-fg-3">Pays if right</dt><dd className="tabular-nums">{check?.ok === true ? formatUsd(check.contracts) : "—"}</dd></div>
-        <div><dt className="text-label text-fg-3">Available</dt><dd className="tabular-nums">{offer.open && offer.capacity !== null ? `${formatContracts(offer.capacity)} contracts` : "—"}</dd></div>
+        <div><dt className="text-label text-fg-3">Contracts available</dt><dd className="tabular-nums">{offer.open && offer.capacity !== null ? formatContracts(offer.capacity) : "—"}</dd></div>
       </dl>
       <label htmlFor={`${id}-contracts`} className="mt-3 block text-caption text-fg-2">Contracts</label>
       <div className="mt-1 flex flex-col gap-2 sm:flex-row">
