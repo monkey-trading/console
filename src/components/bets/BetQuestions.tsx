@@ -1,0 +1,76 @@
+"use client";
+
+/** The questions: a choice of underlying, then of its expiry, then that expiry's questions, each with a Yes and a No price, and the ticket under the one chosen. */
+
+import { useState } from "react";
+
+import type { BetBoard, BetSide } from "@/lib/bets";
+import { expiryName } from "@/lib/bet-words";
+import { formatSpan } from "@/lib/time";
+
+import { Panel, PANEL_TITLE } from "../house/Panel";
+import { NodeTime } from "../NodeTime";
+import { BetRow } from "./BetRow";
+
+/** What the panel's questions are, beside its title. */
+const QUESTIONS_TIP = "Each question asks whether the index will be at or above a price at a set time. Each button shows the price of one contract, which pays 1 USDC if your answer is right.";
+
+const CHOICE = "min-h-11 rounded border px-3 py-2 text-left text-caption lg:min-h-0 focus-visible:outline-2 focus-visible:outline-glow";
+const chosen = (on: boolean) => (on ? "border-glow bg-glow/10 text-glow" : "border-line-2 text-fg-2 hover:border-edge");
+
+/** The questions of `board`; `stale` while its prices have stopped updating, which holds every Buy. */
+export function BetQuestions({ board, stale }: { board: BetBoard; stale: boolean }) {
+  const [underlyingId, setUnderlyingId] = useState<number | null>(null);
+  const [expiryKey, setExpiryKey] = useState<string | null>(null);
+  const [chosenBet, setChosenBet] = useState<{ market: number; side: BetSide } | null>(null);
+  const underlying = board.underlyings.find((u) => u.market === underlyingId) ?? board.underlyings[0];
+  const keyOf = (e: { kind: string; expiryMs: number }) => `${e.kind}:${e.expiryMs}`;
+  // The expiry chosen, or the soonest once it has settled and gone.
+  const expiry = underlying?.expiries.find((e) => keyOf(e) === expiryKey) ?? underlying?.expiries[0];
+  return (
+    <Panel title="Questions" tip={QUESTIONS_TIP}>
+      <fieldset className="flex flex-wrap gap-2">
+        <legend className={`${PANEL_TITLE} mb-2`}>Market</legend>
+        {board.underlyings.map((u) => (
+          <button key={u.market} type="button" aria-pressed={u.market === underlying?.market} onClick={() => { setUnderlyingId(u.market); setExpiryKey(null); setChosenBet(null); }} className={`${CHOICE} ${chosen(u.market === underlying?.market)}`}>{u.symbol}</button>
+        ))}
+      </fieldset>
+      {underlying === undefined || underlying.expiries.length === 0 ? (
+        <p className="text-data text-fg-2">No questions are listed at the moment. New questions are listed for each expiry once prices are available.</p>
+      ) : (
+        <>
+          <fieldset className="mt-2 grid gap-2 sm:grid-cols-2">
+            <legend className={`${PANEL_TITLE} mb-2`}>Expiry</legend>
+            {underlying.expiries.map((e) => (
+              <button key={keyOf(e)} type="button" aria-pressed={expiry !== undefined && keyOf(e) === keyOf(expiry)} onClick={() => { setExpiryKey(keyOf(e)); setChosenBet(null); }} className={`${CHOICE} ${chosen(expiry !== undefined && keyOf(e) === keyOf(expiry))}`}>
+                <span className="block">{expiryName(e.kind, e.expiryMs)}</span>
+                <span className="block text-label text-fg-3"><NodeTime format={(now) => (now >= e.cutoffMs ? "Closed until settlement" : `${formatSpan(e.expiryMs - now)} left`)} /></span>
+              </button>
+            ))}
+          </fieldset>
+          {expiry !== undefined && (
+            <div className="mt-2">
+              <p className="text-label leading-relaxed text-fg-3">
+                <NodeTime format={(now) => (now >= expiry.cutoffMs ? "Bets on this expiry have closed and will settle at expiry." : `Bets close in ${formatSpan(expiry.cutoffMs - now)}, 45 minutes before expiry.`)} />
+              </p>
+              <div className="mt-2 hidden grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] gap-2 px-2 text-label text-fg-3 sm:grid" aria-hidden="true">
+                <span>Question</span>
+                <span className="text-center">Yes</span>
+                <span className="text-center">No</span>
+              </div>
+              <ul className="mt-1 flex flex-col">
+                {expiry.strikes.map((strike) => (
+                  <BetRow
+                    key={strike.market} strike={strike} underlying={underlying.symbol} expiry={expiry} stale={stale}
+                    chosen={chosenBet?.market === strike.market ? chosenBet.side : null}
+                    onChoose={(side) => setChosenBet(side === null ? null : { market: strike.market, side })}
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}

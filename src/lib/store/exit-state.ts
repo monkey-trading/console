@@ -146,10 +146,10 @@ export function ownerView(state: ConsoleState): ConsoleState {
   return state.subAccounts.acting === null ? state : { ...state, account: state.mainAccount, history: [], accountHistory: "waiting" };
 }
 
-/** Whether what the page has read says the account holds something now: a balance, a position, senior notes or a queued withdrawal. A balance under one USDC base unit does not count: it can be neither withdrawn nor claimed, as `accountClaim` floors it, and a full withdrawal leaves one. */
+/** Whether what the page has read says the account holds something now: a balance, a position, senior notes, a bet or a queued withdrawal. A balance under one USDC base unit does not count: it can be neither withdrawn nor claimed, as `accountClaim` floors it, and a full withdrawal leaves one. */
 export function holdsNow(state: Pick<ConsoleState, "account" | "queue">): boolean {
   const { account } = state;
-  return (account !== null && (account.balance >= USDC_UNIT || account.unfinalised !== 0n || account.positions.length > 0 || account.notes !== undefined)) || state.queue.length > 0;
+  return (account !== null && (account.balance >= USDC_UNIT || account.unfinalised !== 0n || account.positions.length > 0 || account.notes !== undefined || account.binaries !== undefined)) || state.queue.length > 0;
 }
 
 /**

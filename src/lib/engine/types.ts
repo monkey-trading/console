@@ -15,6 +15,7 @@ import type { VolumeTierWire } from "./volume-types";
 export type { VolumeTierWire } from "./volume-types";
 import type { GuaranteedStopSpecWire, LevelReject } from "./level-types";
 import type { NotesReject } from "./notes-types";
+import type { BinaryReject } from "./binary-types";
 import type { PortfolioGridWire } from "./portfolio-types";
 export type { GuaranteedStopSpecWire, LevelEvent, LevelKind, LevelReject, LevelsRemovedReason, PositionLevelsRequest, PositionLevelsWire } from "./level-types";
 export type { Fill } from "./fill-types";
@@ -27,10 +28,7 @@ export type Side = "buy" | "sell";
 
 export type AssetClass = "fx" | "index" | "commodity" | "equity" | "crypto";
 
-export interface Tier {
-  up_to: string | null;
-  bps: number;
-}
+export interface Tier { up_to: string | null; bps: number }
 
 import type { Schedule } from "./schedule-types";
 export type { LocalPeriod, Schedule, Window } from "./schedule-types";
@@ -219,7 +217,9 @@ export type Reject =
   /** A pair of linked orders sequenced before the node's protocol reached V99; it used no nonce. */
   | { kind: "oco_unsupported" }
   | LevelReject
-  | NotesReject;
+  | NotesReject
+  /** From V107: a bet the binary rules refuse. */
+  | BinaryReject;
 
 /** The listing fields of an `AdminCommand::UpsertMarket` as the log serializes them; the optional ones are absent in entries older than the fields. */
 export interface UpsertMarket {

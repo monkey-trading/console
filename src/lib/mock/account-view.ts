@@ -1,4 +1,4 @@
-/** The mock node's `GET /v1/accounts/{address}`: an account's balance, equity, margin, positions, orders, close-outs, close fees, levels and, under its grid, its portfolio requirement. */
+/** The mock node's `GET /v1/accounts/{address}`: an account's balance, equity, margin, positions, orders, close-outs, close fees, levels, bets and, under its grid, its portfolio requirement. */
 
 import type { AccountView, Address } from "../engine/types";
 import { fixedToWire } from "../fixed";
@@ -9,6 +9,7 @@ import { withdrawable } from "./funds";
 import { closeoutRequirementOf, equityOf, feeBaseOf, initialMarginOf, marginFloorOf, marginOf, tierTable } from "./accounts";
 import { closeoutsOf } from "./closeout-price";
 import { holdingOf } from "./notes";
+import { binaryHoldingsOf } from "./binary-quotes";
 import { closeoutShare, portfolioStanding } from "./portfolio";
 import { levelsWire } from "../levels";
 import { premiumsOf } from "./guaranteed";
@@ -49,6 +50,7 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
   const floor = marginFloorOf(state, account);
   const portfolio = portfolioStanding(state, account, floor);
   const notes = holdingOf(state, address);
+  const binaries = binaryHoldingsOf(state, address);
   const maxLeverages: Record<string, string> = {};
   for (const [id, runtime] of state.markets) maxLeverages[String(id)] = fixedToWire(maxLeverage(runtime.listed.spec.margin_tiers, floor));
   return {
@@ -74,6 +76,7 @@ export function accountViewOf(state: MockState, address: Address): AccountView |
     ...(premiums.size > 0 ? { guaranteed_stops: Object.fromEntries([...premiums].map(([id, premium]) => [String(id), fixedToWire(premium)])) } : {}),
     ...(portfolio === undefined ? {} : { portfolio_margin: portfolio }),
     ...(notes === undefined ? {} : { notes }),
+    ...(binaries === undefined ? {} : { binaries }),
     ...subAccountFields(state, address),
   };
 }

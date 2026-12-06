@@ -1,0 +1,124 @@
+/** Tests for bets in words: the question, the expiry's name, a question that cannot be bet on, the ticket's problems, the engine's refusals and the history's lines. */
+
+import { describe, expect, it } from "vitest";
+
+import type { BinaryEvent, BinaryUntradable } from "./engine/binary-types";
+import type { HistoryEvent } from "./engine/types";
+import { betHistoryLines, betQuestion, describeBetEvent, describeBetProblem, describeBetRefusal, describeBetRequest, expiryName, formatBetPrice, formatStrike, untradableText } from "./bet-words";
+import { fixedFromInt, parseFixed } from "./fixed";
+
+const f = (text: string) => parseFixed(text) ?? 0n;
+// Monday 7 December 2026 and Friday 11 December 2026, each at 08:00 UTC.
+const MONDAY_8 = Date.UTC(2026, 11, 7, 8);
+const FRIDAY_8 = Date.UTC(2026, 11, 11, 8);
+const ME = "0xabc";
+
+describe("the question", () => {
+  it("names the asset, the strike in whole dollars or with cents, and the expiry's time and day in UTC", () => {
+    expect(betQuestion("BTC-USD", fixedFromInt(100_000), MONDAY_8)).toBe("Will BTC be at or above $100,000 at 08:00 UTC on 7 December?");
+    expect(betQuestion("ETH-USD", f("2612.5"), FRIDAY_8)).toBe("Will ETH be at or above $2,612.50 at 08:00 UTC on 11 December?");
+  });
+
+  it("is what a wallet asked to confirm a bet reads", () => {
+    expect(describeBetRequest("buy", "yes", fixedFromInt(5), f("0.423"), "BTC-USD", fixedFromInt(100_000), MONDAY_8)).toBe("buy 5 Yes contracts at $0.423 each on whether BTC will be at or above $100,000 at 08:00 UTC on 7 December");
+    expect(describeBetRequest("sell", "no", fixedFromInt(1), f("0.6"), "ETH-USD", fixedFromInt(2_600), FRIDAY_8)).toBe("sell back 1 No contract at $0.600 each on whether ETH will be at or above $2,600 at 08:00 UTC on 11 December");
+  });
+});
+
+describe("figures", () => {
+  it("shows a price to the tenth of a cent and a strike as dollars", () => {
+    expect(formatBetPrice(f("0.4"))).toBe("$0.400");
+    expect(formatStrike(fixedFromInt(1_234_567))).toBe("$1,234,567");
+  });
+
+  it("names a daily by its date and a weekly by its weekday too", () => {
+    expect(expiryName("daily", MONDAY_8)).toBe("Daily, 7 December 08:00 UTC");
+    expect(expiryName("weekly", FRIDAY_8)).toBe("Weekly, Friday 11 December 08:00 UTC");
+  });
+});
+
+describe("untradableText", () => {
+  it("says why each reason holds the question", () => {
+    const reasons: BinaryUntradable[] = ["past_cutoff", "no_level", "stale_level", "no_index", "no_quote", "reduce_only"];
+    expect(reasons.map((reason) => untradableText(reason, "ETH-USD"))).toEqual([
+      "This question has closed, and nothing can be bought or sold until it settles.",
+      "Prices for this question are temporarily unavailable.",
+      "Prices for this question are temporarily unavailable.",
+      "The ETH-USD price feed is unavailable, so this question cannot be priced.",
+      "This question cannot be priced at the moment.",
+      "Only sales of bets already held are accepted at the moment.",
+    ]);
+  });
+});
+
+describe("describeBetProblem", () => {
+  it("asks for whole contracts, names the contracts left or that none are, and the cost against the cash", () => {
+    expect(describeBetProblem({ kind: "contracts" })).toBe("Enter a whole number of contracts, at least one.");
+    expect(describeBetProblem({ kind: "capacity", max: fixedFromInt(1_200) })).toBe("The house can take at most 1,200 more contracts on this side of the question. Please enter a smaller number.");
+    expect(describeBetProblem({ kind: "capacity", max: 0n })).toBe("The house has reached its limit for this side of the question, so no more contracts can be bought.");
+    expect(describeBetProblem({ kind: "cash", cost: fixedFromInt(50), available: f("12.5") })).toBe("Insufficient funds. These contracts cost $50.00, but you can spend at most $12.50 at the moment, which is the cash you could withdraw.");
+  });
+});
+
+describe("describeBetRefusal", () => {
+  it("words each of the engine's reasons", () => {
+    expect([
+      "past the cut-off: nothing trades until settlement", "the volatility level is stale", "no volatility level has been set", "the underlying has no index", "no quote: SpreadTooWide",
+      "the quote moved past the bound", "a sell does not turn yes into no, nor a buy no into yes: close first", "only a reduction is taken", "the price is more than the account's withdrawable cash",
+      "the strike's payout ceiling is reached", "the strike's share of the house's capital is reached", "the expiry's share of the house's capital is reached", "a binary is bought in whole contracts of at least one",
+    ].map(describeBetRefusal)).toEqual([
+      "This question has closed. Nothing can be bought or sold from 45 minutes before expiry until the bet settles.",
+      "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly.",
+      "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly.",
+      "The price feed for this market is unavailable, so your order was not accepted. Please try again once prices resume.",
+      "This question cannot be priced at the moment, so your order was not accepted. Please try again shortly.",
+      "The price changed before your order reached the server, so it was not accepted. Check the new price and try again.",
+      "This order would turn your Yes contracts into No contracts, or the reverse. Sell back the contracts you hold first.",
+      "Only sales of bets you already hold are accepted at the moment, so new bets cannot be placed.",
+      "Insufficient funds. The cost of this bet is more than the cash available in your account.",
+      "The house has reached its limit on this question. Please try a smaller number of contracts.",
+      "The house has reached its limit on this question. Please try a smaller number of contracts.",
+      "The house has reached its limit on bets for this expiry. Please try a smaller number of contracts.",
+      "Enter a whole number of contracts, at least one.",
+    ]);
+  });
+
+  it("reads a reason it does not know as a sentence of its own", () => {
+    expect(describeBetRefusal("something new.")).toBe("This bet cannot be placed. Something new.");
+  });
+});
+
+describe("describeBetEvent", () => {
+  const filled = (side: "buy" | "sell", qty: string, price: string, cash: string, held: string): Extract<BinaryEvent, { type: "binary_filled" }> => ({ type: "binary_filled", account: ME, market: 11, side, qty, price, cash, held });
+  const payout = (qty: string, paid: string): Extract<BinaryEvent, { type: "binary_payout" }> => ({ type: "binary_payout", account: ME, market: 11, qty, payout: paid });
+
+  it("says a bought bet's side, contracts and price, a no at one less the yes price", () => {
+    expect(describeBetEvent(filled("buy", "5", "0.423", "-2.115", "5"))).toBe("Bet bought: 5 Yes contracts at $0.423 each, $2.11 paid");
+    expect(describeBetEvent(filled("sell", "1", "0.6", "-0.4", "-1"))).toBe("Bet bought: 1 No contract at $0.400 each, $0.40 paid");
+    expect(describeBetEvent(filled("buy", "2", "0.45", "-0.9", "7"))).toBe("Bet bought: 2 Yes contracts at $0.450 each, $0.90 paid");
+  });
+
+  it("says a sale back's side, contracts and what it received", () => {
+    expect(describeBetEvent(filled("sell", "3", "0.4", "1.2", "2"))).toBe("Bet sold back: 3 Yes contracts at $0.400 each, $1.20 received");
+    expect(describeBetEvent(filled("buy", "4", "0.7", "1.2", "0"))).toBe("Bet sold back: 4 No contracts at $0.300 each, $1.20 received");
+  });
+
+  it("says a settled holding won 1 a contract, lost, or was cancelled and refunded what was paid", () => {
+    expect(describeBetEvent(payout("6", "6"))).toBe("Bet won: 6 Yes contracts, $6.00 paid");
+    expect(describeBetEvent(payout("-2", "0"))).toBe("Bet lost: 2 No contracts, nothing paid");
+    expect(describeBetEvent(payout("3", "1.269"))).toBe("Bet cancelled: 3 Yes contracts, the price paid of $1.26 refunded in full");
+  });
+
+  it("lists the history's bets newest first, at most the number asked, and nothing else", () => {
+    const history: HistoryEvent[] = [
+      { ...payout("6", "6"), cursor: "9:2", ts: 9 },
+      { type: "deposited", account: ME, amount: "10", cursor: "8:0", ts: 8 },
+      { ...filled("buy", "6", "0.5", "-3", "6"), cursor: "7:1", ts: 7 },
+      { ...filled("buy", "1", "0.5", "-0.5", "1"), cursor: "6:1", ts: 6 },
+    ];
+    expect(betHistoryLines(history, 2)).toEqual([
+      { cursor: "9:2", ts: 9, text: "Bet won: 6 Yes contracts, $6.00 paid" },
+      { cursor: "7:1", ts: 7, text: "Bet bought: 6 Yes contracts at $0.500 each, $3.00 paid" },
+    ]);
+  });
+});

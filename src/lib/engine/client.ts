@@ -1,6 +1,7 @@
 /** The interface the console talks to an engine node through: the in-browser mock or the live client. */
 
 import type { AttestationStatus, FeedStatus } from "./attestation";
+import type { BinariesView } from "./binary-types";
 import type { EmissionSchedule } from "./emission-schedule";
 import type { EntitlementProof } from "./emissions";
 import type { QueueTotals } from "../house";
@@ -151,6 +152,8 @@ export interface EngineClient {
   readonly notes: NotesRoutes;
   /** The owner's sub-account requests, from V94. */
   readonly subAccounts: SubAccountRoutes;
+  /** From V107, `GET /v1/binaries`: each underlying's listed bets with their prices and capacity; rejects with a 404 `EngineError` from a node that predates the route. */
+  binaries(): Promise<BinariesView>;
   /**
    * The house's latest `set_params` and checkpoint from `GET /v1/house/state`, kept at least as new
    * as the stream's; null from a node that predates the route.

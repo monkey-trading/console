@@ -20,6 +20,7 @@ import { MARKETS, type ListedMarket } from "./markets";
 import { MockMonkey } from "./monkey-state";
 import { MockGovernance } from "./governance";
 import { MockNotes } from "./notes-state";
+import { MockBinaries } from "./binaries-state";
 import { MockSubAccounts } from "./sub-accounts-state";
 import { newBook, type VolumeBook } from "./volume";
 import { MockOperators } from "./operators";
@@ -108,7 +109,7 @@ export const FINALITY_MS = 6_000;
  * too; the engine's own is its config's.
  */
 export const CHECKPOINT_EVERY = 50;
-/** The protocol version the mock states: V103, the newest whose rules it models. */
+/** The protocol version the mock states: V103, the newest whose rules it models in full; it lists V107's binary options as well, which no screen gates on the version. */
 export const MOCK_PROTOCOL = 103;
 const LOG_LIMIT = 1_000;
 
@@ -196,6 +197,8 @@ export class MockState {
   readonly notes: MockNotes;
   /** The owners' sub-accounts, from V94. */
   readonly subAccounts = new MockSubAccounts();
+  /** The binary options, from V107: the strikes listed, their settlement windows and every holding. */
+  readonly binaries = new MockBinaries();
 
   /** Where the rotation's set times are counted from: the node's clock start, which a demo's backstory begins before. */
   rotationFromMs: number;

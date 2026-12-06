@@ -6,6 +6,7 @@ import { EngineError, type ActionResult, type ClientEvent, type EngineClient, ty
 import type { EmissionSchedule } from "../engine/emission-schedule";
 import type { EntitlementProof } from "../engine/emissions";
 import type { NotesView } from "../engine/notes-types";
+import type { BinariesView } from "../engine/binary-types";
 import type { ScanBudget, ScannedMark } from "../engine/live-marks";
 import type { SessionRule } from "../engine/mark-session";
 import type { DistributionEpochsPage, OperatorList } from "../engine/staking-reads";
@@ -72,6 +73,9 @@ export class FakeClient implements EngineClient {
     redeem: () => { throw new EngineError(501, "no"); },
   };
   readonly subAccounts: SubAccountRoutes = { open: () => { throw new EngineError(501, "no"); }, transfer: () => { throw new EngineError(501, "no"); } };
+  /** The binaries read a test canned, and how many times it was read; null answers the node's 404 of a server that predates them. */
+  binariesView: BinariesView | null = null; binariesReads = 0;
+  async binaries(): Promise<BinariesView> { this.binariesReads++; if (this.binariesView === null) throw new EngineError(404, "not found"); return this.binariesView; }
   readonly stats: StatsReads = {
     positions: async (market: MarketId) => this.canned(`positions:${market}`, this.positionsView),
     series: async (query: SeriesQuery) => {
@@ -133,13 +137,15 @@ export class FakeClient implements EngineClient {
   async withdrawalTotals() { if (this.totalsError !== null) throw this.totalsError; return this.totals; }
   /** Whether the account read answers as a credited account; false answers the node's 404. How many times the account and its entitlement were read. */
   credited = false;
+  /** The bets a credited account's read holds; none while undefined. */
+  heldBinaries: AccountView["binaries"] = undefined;
   accountReads = 0;
   emissionsReads = 0;
   async account(): Promise<AccountView> {
     this.accountReads++;
     if (this.accountError !== null) throw this.accountError;
     if (!this.credited) throw new EngineError(404, "not found");
-    return { balance: "1000", equity: "1000", margin: "0", positions: {}, orders: {}, toxicity_bps: 0 };
+    return { balance: "1000", equity: "1000", margin: "0", positions: {}, orders: {}, toxicity_bps: 0, ...(this.heldBinaries === undefined ? {} : { binaries: this.heldBinaries }) };
   }
   async accessProbe() {}
   /** The wallets each connection handed over, oldest first. */

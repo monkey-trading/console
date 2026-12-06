@@ -1,0 +1,149 @@
+/** Bets in words: the questions, their prices and times, why one cannot be bet on, the engine's refusals and the history's lines. */
+
+import type { BinaryExpiryKind, BinaryEvent, BinaryUntradable } from "./engine/binary-types";
+import type { HistoryEvent } from "./engine/types";
+import { fixedFromWire, formatFixedPlaces, formatUsd, SCALE, type Fixed } from "./fixed";
+import type { BetProblem, BetSide } from "./bets";
+
+/** What a bet is and what it costs, at the top of the page. */
+export const BETS_INTRO_NOTE = "A bet is a yes or no question about where BTC-USD or ETH-USD will settle at a set time. Each contract pays 1 USDC if your answer is right and nothing if it is wrong, so the price you pay is the most you can lose.";
+/** How a bet settles and when it closes. */
+export const BETS_RULES_NOTE = "A bet settles on the average of the index over the 30 minutes before expiry, and if the price feed was unavailable for more than five of those minutes, every bet on that expiry is cancelled and the price paid is refunded in full. Nothing can be bought or sold from 45 minutes before expiry until the bet settles.";
+/** What a bet does not have. */
+export const BETS_COSTS_NOTE = "A bet needs no margin and has no financing charge, profit fee, stop loss or take profit. The difference between the buying and selling prices is its only cost.";
+/** The price a side's button shows. */
+export const BET_PRICE_TIP = "The price of one contract, which pays 1 USDC if your answer is right. It is also the most you can lose on each contract.";
+/** What selling a bet back does. */
+export const SELL_BACK_TIP = "Selling back closes the whole holding at the current selling price, which may be less than you paid.";
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+/** The day of `ms` as a sentence names it, in UTC: `7 December`, or with `weekday` `Friday 11 December`. */
+export function betDay(ms: number, weekday = false): string {
+  const date = new Date(ms);
+  const day = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()] ?? ""}`;
+  return weekday ? `${WEEKDAYS[date.getUTCDay()] ?? ""} ${day}` : day;
+}
+
+/** `08:00`, the time of day of `ms` in UTC. */
+function clockOf(ms: number): string {
+  return new Date(ms).toISOString().slice(11, 16);
+}
+
+/** A strike as dollars: whole dollars where it is whole, else with cents, such as `$100,000` or `$2,612.50`. */
+export function formatStrike(strike: Fixed): string {
+  return `$${formatFixedPlaces(strike, strike % SCALE === 0n ? 0 : 2)}`;
+}
+
+/** A contract's price to the tenth of a cent, such as `$0.423`. */
+export function formatBetPrice(price: Fixed): string {
+  return `$${formatFixedPlaces(price, 3)}`;
+}
+
+/** A count of whole contracts, such as `1,200`. */
+export function formatContracts(contracts: Fixed): string {
+  return formatFixedPlaces(contracts, 0);
+}
+
+/** What a question asks of `underlying`'s asset, named by the symbol's first part, such as BTC: its subject and the condition. */
+function questionParts(underlying: string, strike: Fixed, expiryMs: number): { asset: string; condition: string } {
+  return { asset: underlying.split("-")[0] ?? underlying, condition: `at or above ${formatStrike(strike)} at ${clockOf(expiryMs)} UTC on ${betDay(expiryMs)}` };
+}
+
+/** The question a strike asks: `Will BTC be at or above $100,000 at 08:00 UTC on 7 December?` */
+export function betQuestion(underlying: string, strike: Fixed, expiryMs: number): string {
+  const { asset, condition } = questionParts(underlying, strike, expiryMs);
+  return `Will ${asset} be ${condition}?`;
+}
+
+/** What a bet's request does, as a wallet asked to confirm it reads it after "Confirm the request in your wallet to". */
+export function describeBetRequest(action: "buy" | "sell", side: BetSide, contracts: Fixed, price: Fixed, underlying: string, strike: Fixed, expiryMs: number): string {
+  const { asset, condition } = questionParts(underlying, strike, expiryMs);
+  return `${action === "buy" ? "buy" : "sell back"} ${contractsOf(contracts, side)} at ${formatBetPrice(price)} each on whether ${asset} will be ${condition}`;
+}
+
+/** An expiry's name in a list: `Daily, 7 December 08:00 UTC` or `Weekly, Friday 11 December 08:00 UTC`. */
+export function expiryName(kind: BinaryExpiryKind, expiryMs: number): string {
+  return `${kind === "daily" ? "Daily" : "Weekly"}, ${betDay(expiryMs, kind === "weekly")} ${clockOf(expiryMs)} UTC`;
+}
+
+/** Why a question cannot be bet on now, as its row says it. */
+export function untradableText(reason: BinaryUntradable, underlying: string): string {
+  switch (reason) {
+    case "past_cutoff": return "This question has closed, and nothing can be bought or sold until it settles.";
+    case "no_level":
+    case "stale_level": return "Prices for this question are temporarily unavailable.";
+    case "no_index": return `The ${underlying} price feed is unavailable, so this question cannot be priced.`;
+    case "no_quote": return "This question cannot be priced at the moment.";
+    case "reduce_only": return "Only sales of bets already held are accepted at the moment.";
+  }
+  return unnamedReason(reason);
+}
+
+/** The text for a reason the switch above does not name; `never` makes a new member a type error there. */
+function unnamedReason(reason: never): string {
+  void reason;
+  return "This question cannot be bet on at the moment.";
+}
+
+/** Why the ticket does not send a bet, under its Buy button. */
+export function describeBetProblem(problem: BetProblem): string {
+  switch (problem.kind) {
+    case "contracts": return "Enter a whole number of contracts, at least one.";
+    case "capacity": return problem.max === 0n ? "The house has reached its limit for this side of the question, so no more contracts can be bought." : `The house can take at most ${formatContracts(problem.max)} more contracts on this side of the question. Please enter a smaller number.`;
+    case "cash": return `Insufficient funds. These contracts cost ${formatUsd(problem.cost)}, but you can spend at most ${formatUsd(problem.available)} at the moment, which is the cash you could withdraw.`;
+  }
+}
+
+const SAYINGS: [RegExp, string][] = [
+  [/^past the cut-off/, "This question has closed. Nothing can be bought or sold from 45 minutes before expiry until the bet settles."],
+  [/^(the volatility level is stale|no volatility level has been set|the series' model is gone)$/, "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
+  [/^the underlying has no index$/, "The price feed for this market is unavailable, so your order was not accepted. Please try again once prices resume."],
+  [/^no quote/, "This question cannot be priced at the moment, so your order was not accepted. Please try again shortly."],
+  [/^the quote moved past the bound$/, "The price changed before your order reached the server, so it was not accepted. Check the new price and try again."],
+  [/^a sell does not turn yes into no/, "This order would turn your Yes contracts into No contracts, or the reverse. Sell back the contracts you hold first."],
+  [/^only a reduction is taken$/, "Only sales of bets you already hold are accepted at the moment, so new bets cannot be placed."],
+  [/^the price is more than the account's withdrawable cash$/, "Insufficient funds. The cost of this bet is more than the cash available in your account."],
+  [/^the strike's (payout ceiling|share of the house's capital) is reached$/, "The house has reached its limit on this question. Please try a smaller number of contracts."],
+  [/^the expiry's share of the house's capital is reached$/, "The house has reached its limit on bets for this expiry. Please try a smaller number of contracts."],
+  [/^a binary is bought in whole contracts/, "Enter a whole number of contracts, at least one."],
+];
+
+/** The engine's reason for a bet it refuses, in plain words; one not known reads as a sentence of its own. */
+export function describeBetRefusal(reason: string): string {
+  const found = SAYINGS.find(([pattern]) => pattern.test(reason));
+  return found?.[1] ?? `This bet cannot be placed. ${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.$/, "")}.`;
+}
+
+/** `5 Yes contracts`, or `1 No contract`. */
+function contractsOf(contracts: Fixed, side: BetSide): string {
+  return `${formatContracts(contracts)} ${side === "yes" ? "Yes" : "No"} contract${contracts === SCALE ? "" : "s"}`;
+}
+
+/** A bet bought or sold back, or a holding settled, as the account history lists it. */
+export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_filled" | "binary_payout" }>): string {
+  const abs = (value: Fixed) => (value < 0n ? -value : value);
+  if (event.type === "binary_payout") {
+    const held = fixedFromWire(event.qty);
+    const paid = fixedFromWire(event.payout);
+    const contracts = contractsOf(abs(held), held > 0n ? "yes" : "no");
+    // A winning contract pays 1 and a losing one nothing; anything between is a cancelled bet's refund of its price.
+    if (paid === 0n) return `Bet lost: ${contracts}, nothing paid`;
+    return paid === abs(held) ? `Bet won: ${contracts}, ${formatUsd(paid)} paid` : `Bet cancelled: ${contracts}, the price paid of ${formatUsd(paid)} refunded in full`;
+  }
+  const qty = fixedFromWire(event.qty);
+  const after = fixedFromWire(event.held);
+  const before = after - (event.side === "buy" ? qty : -qty);
+  const opened = abs(after) > abs(before);
+  const side: BetSide = (opened ? after : before) > 0n ? "yes" : "no";
+  const yesPrice = fixedFromWire(event.price);
+  const each = formatBetPrice(side === "yes" ? yesPrice : SCALE - yesPrice);
+  const cash = formatUsd(abs(fixedFromWire(event.cash)));
+  return opened ? `Bet bought: ${contractsOf(qty, side)} at ${each} each, ${cash} paid` : `Bet sold back: ${contractsOf(qty, side)} at ${each} each, ${cash} received`;
+}
+
+/** The account's latest bets bought, sold back and settled from its history, newest first, at most `limit` of them, each with its time and line. */
+export function betHistoryLines(history: readonly HistoryEvent[], limit: number): { cursor: string; ts: number; text: string }[] {
+  return history.flatMap((entry) => (entry.type === "binary_filled" || entry.type === "binary_payout" ? [{ cursor: entry.cursor, ts: entry.ts, text: describeBetEvent(entry) }] : [])).slice(0, limit);
+}

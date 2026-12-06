@@ -26,6 +26,8 @@ import { previewKnockOut } from "./knock-out-preview";
 import { attestEligibility, cancelOrder, checkAccess, placeOrder } from "./orders";
 import { mockTotals, queuePage, withdraw } from "./funds";
 import { mockNotes } from "./notes";
+import { binariesViewOf } from "./binary-quotes";
+import type { BinariesView } from "../engine/binary-types";
 import { mockSubAccounts } from "./sub-accounts";
 import type { SubAccountRoutes } from "../engine/sub-account-types";
 import { postedStanding } from "./monkey-state";
@@ -148,9 +150,10 @@ export class MockEngineClient implements EngineClient {
     }));
   }
 
-  async house(): Promise<HouseView> {
-    return this.houseView();
-  }
+  async house(): Promise<HouseView> { return this.houseView(); }
+
+  /** From V107, the bets listed on BTC-USD and ETH-USD, with their prices and what each side still takes. */
+  async binaries(): Promise<BinariesView> { return binariesViewOf(this.state); }
 
   houseView(): HouseView {
     return houseFigures(this.state);

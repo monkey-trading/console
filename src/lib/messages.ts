@@ -8,6 +8,7 @@ import { formatHold } from "./fee-words";
 import { absFixed, fixedFromWire, formatFixedPlaces, formatUsd } from "./fixed";
 import { formatMonkey, formatRate } from "./format";
 import { describeLevelEvent, describeLevelReject } from "./level-words";
+import { describeBetEvent, describeBetRefusal } from "./bet-words";
 import { formatDue } from "./notes-view";
 import { subAccountName } from "./sub-accounts";
 import { describeSubAccountReject } from "./sub-account-words";
@@ -102,6 +103,7 @@ export function describeReject(reject: Reject): string {
     case "guaranteed_stop_too_far":
     case "knock_out_unavailable":
     case "guaranteed_stop_cap": return describeLevelReject(reject);
+    case "binary_unavailable": return describeBetRefusal(reject.reason);
   }
   // A refusal the engine adds later must get a case above; until then the user still sees that one happened.
   return unnamed(reject);
@@ -222,6 +224,11 @@ export function describeEvent(event: EngineEvent, symbolOf: (id: MarketId) => st
     case "position_level_triggered":
     case "guaranteed_stop_filled":
     case "position_levels_removed": return describeLevelEvent(event, symbolOf);
+    case "binary_filled":
+    case "binary_payout": return describeBetEvent(event);
+    // A ladder listed and a question settled are the bets page's to show; a holder's own payout is its line.
+    case "binary_listed": return null;
+    case "binary_settled": return null;
   }
   // Events the engine adds later stay out of the log until they get a case above.
   return unnamedEvent(event);

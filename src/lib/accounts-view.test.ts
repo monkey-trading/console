@@ -93,7 +93,7 @@ describe("transferProblem", () => {
 
 describe("the navigation", () => {
   it("links Accounts after Funding only where the server takes sub-accounts", () => {
-    expect(pagesFor(true).map((p) => p.label)).toEqual(["Trade", "House", "MONKEY", "Staking", "Notes", "Dashboard", "Funding", "Accounts", "Settings"]);
+    expect(pagesFor(true).map((p) => p.label)).toEqual(["Trade", "Bets", "House", "MONKEY", "Staking", "Notes", "Dashboard", "Funding", "Accounts", "Settings"]);
     expect(pagesFor(false)).toBe(PAGES);
   });
 });

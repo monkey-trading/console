@@ -1,6 +1,7 @@
 /** The engine client for a real node: verified attestation, signed reads, and the signed stream. */
 
 import type { AttestationStatus, FeedStatus } from "./attestation";
+import type { BinariesView } from "./binary-types";
 import type { PinnedRelease } from "./manifests";
 import type { DeploymentReads, VaultFacts } from "./registry";
 import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type SignatureChecks, type Unsubscribe } from "./client";
@@ -161,6 +162,8 @@ export class LiveEngineClient implements EngineClient {
     return (await this.transport.get("/v1/house")) as HouseView;
   }
 
+  async binaries(): Promise<BinariesView> { return (await this.transport.get("/v1/binaries")) as BinariesView; }
+
   /** The house's latest parameters and checkpoint in one signed read; null from a node that predates the route. */
   houseState(): Promise<HouseState | null> {
     return readHouseState(() => this.transport.get("/v1/house/state"), this.houseFold);
@@ -224,14 +227,10 @@ export class LiveEngineClient implements EngineClient {
 
   withdraw(request: WithdrawalRequest): Promise<ActionResult> { return this.action("POST", "/v1/withdrawals", request); }
 
-  registerSessionKey(request: SessionKeyRequest): Promise<ActionResult> {
-    return this.action("POST", "/v1/session-keys", request);
-  }
+  registerSessionKey(request: SessionKeyRequest): Promise<ActionResult> { return this.action("POST", "/v1/session-keys", request); }
 
   /** The node's route is `DELETE` with the same signed body shape as the registration, minus the expiry. */
-  revokeSessionKey(request: SessionKeyRevocationRequest): Promise<ActionResult> {
-    return this.action("DELETE", "/v1/session-keys", request);
-  }
+  revokeSessionKey(request: SessionKeyRevocationRequest): Promise<ActionResult> { return this.action("DELETE", "/v1/session-keys", request); }
 
   async reissue(account: Address, nonce: number, body: { replaces_expires_at: number; signature: string }): Promise<void> {
     await this.transport.post(`/v1/accounts/${account}/withdrawals/${nonce}/reissue`, body);

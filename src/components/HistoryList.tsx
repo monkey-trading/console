@@ -23,7 +23,7 @@ const KIND: Partial<Record<EngineEvent["type"], string>> = {
   position_levels_set: "Position", position_level_triggered: "Position", position_levels_removed: "Position", guaranteed_stop_filled: "Position",
   notes_subscribed: "Senior notes", notes_redemption_queued: "Senior notes", notes_redeemed: "Senior notes", notes_rejected: "Senior notes",
   sub_account_opened: "Sub-account", sub_account_rejected: "Sub-account", funds_transferred: "Transfer", funds_received: "Transfer", transfer_rejected: "Transfer",
-  award_approved: "Bug bounty", award_paid: "Bug bounty",
+  award_approved: "Bug bounty", award_paid: "Bug bounty", binary_filled: "Bet", binary_payout: "Bet",
 };
 
 const CHECK = "mt-1 min-h-11 text-left text-caption text-fg-2 underline hover:text-glow focus-visible:outline-2 focus-visible:outline-glow lg:min-h-0";
