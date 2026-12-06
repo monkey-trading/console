@@ -136,12 +136,13 @@ describe("bets on a dev node", () => {
   });
 
   it("sells the holding back in full at the price its row shows, and lists both trades in the history", async () => {
-    for (let attempt = 0; attempt < 3 && snapshot().account?.binaries !== undefined; attempt += 1) {
+    // A sale the price moved past is refused and tried again; one that fills ends the loop, before the read it starts has landed.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       await rig.store.refresh(true); // so the sale back quotes the price the read shows now
       const held = snapshot().account?.binaries?.find((h) => h.market === market);
       const order = held === undefined ? null : sellBackOrder(held, boundBps());
       if (held === undefined || order === null) throw new Error("no holding to sell back");
-      await placeBet(rig.store, { market, contracts: held.contracts, order, sellBack: true, summary: "sell back the bet" }, "betHoldings");
+      if ((await placeBet(rig.store, { market, contracts: held.contracts, order, sellBack: true, summary: "sell back the bet" }, "betHoldings")) !== null) break;
     }
     await wait(() => snapshot().account !== null && snapshot().account?.binaries === undefined, 30_000, "the holding sold back");
     expect(snapshot().notices.betHoldings).toBeUndefined();
