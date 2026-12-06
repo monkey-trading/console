@@ -63,6 +63,16 @@ describe("a fill the account read does not show yet", () => {
     expect(sideOffer(STRIKE, "no", knownQty(11, [], [fill]), "BTC-USD")).toEqual({ open: false, why: "You hold Yes contracts on this question. Sell them back before you buy No." });
   });
 
+  it("holds both sides of a question whose order may have run with no answer, which every later fill there follows", () => {
+    const unknown = { account: "0xabc", market: 11, held: null, seq: null, after: 3 };
+    expect(knownQty(11, [holding("yes")], [unknown])).toBeNull();
+    const why = "The result of your last order on this question is not yet known, so no bet can be placed on it until your account has been updated.";
+    expect([sideOffer(STRIKE, "yes", null, "BTC-USD"), sideOffer(STRIKE, "no", null, "BTC-USD")]).toEqual([{ open: false, why }, { open: false, why }]);
+    expect(withFill([fill], unknown)).toEqual([unknown]);
+    const answered = { ...fill, seq: 45, after: 4 };
+    expect(withFill([unknown], answered)).toEqual([answered]);
+  });
+
   /** One step of a page that shares its fills between both panels: what the question offers, and the fills left, once a read is on screen. */
   const onScreen = (fills: readonly PendingFill[], read: { serial: number; holdings: BetHolding[] }) => {
     const standing = standingFills(fills, ME, read.serial);

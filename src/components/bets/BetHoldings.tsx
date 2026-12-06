@@ -34,12 +34,12 @@ interface RowProps {
   /** Whether a fill on the holding's question is not yet in the account read, so the row's figures may be out of date. */
   unread: boolean;
   onSell: (market: number) => void;
-  /** A sale back answered: the fill it made, if it filled, and what a screen reader is told. */
-  onSold: (fill: PendingFill | null, announce: string) => void;
+  /** A sale back answered, with what a screen reader is told. */
+  onSold: (announce: string) => void;
 }
 
-/** The holdings panel, reading each question's price and state from `board`, and the page's fills not yet read (`standingFills`), which it adds to. */
-export function BetHoldings({ board, fills, onFill }: { board: BetBoard; fills: readonly PendingFill[]; onFill: (fill: PendingFill) => void }) {
+/** The holdings panel, reading each question's price and state from `board`, and the fills no read on screen shows yet (`standingFills`). */
+export function BetHoldings({ board, fills }: { board: BetBoard; fills: readonly PendingFill[] }) {
   const { connected, readOnly, read, readFailed, holdings } = useSelected(selectHolder);
   const [selling, setSelling] = useState<number | null>(null);
   // A holding a fill not yet read has sold back is not listed, since the read still shows what the fill sold.
@@ -64,7 +64,7 @@ export function BetHoldings({ board, fills, onFill }: { board: BetBoard; fills: 
                 key={holding.market} holding={holding} board={board} readOnly={readOnly} gate={gate} selling={selling} lastSold={lastSold}
                 unread={fills.some((fill) => fill.market === holding.market)}
                 onSell={(market) => { setSelling(market); setLastSold(market); setAnnounce(""); }}
-                onSold={(fill, said) => { setSelling(null); setAnnounce(said); if (fill !== null) onFill(fill); }}
+                onSold={(said) => { setSelling(null); setAnnounce(said); }}
               />
             ))}
           </ul>
@@ -103,8 +103,8 @@ function HoldingRow({ holding, board, readOnly, gate, selling, lastSold, unread,
     const summary = describeBetRequest("sell", holding.side, holding.contracts, each, holding.underlying, holding.strike, holding.expiryMs);
     onSell(holding.market);
     void placeBet(store, { market: holding.market, contracts: holding.contracts, order, sellBack: true, summary }, "betHoldings").then(
-      (fill) => onSold(fill, fill === null ? "" : `Sold back ${contracts}.`),
-      () => onSold(null, ""),
+      (fill) => onSold(fill === null ? "" : `Sold back ${contracts}.`),
+      () => onSold(""),
     );
   };
   return (

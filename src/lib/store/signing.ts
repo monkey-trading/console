@@ -20,8 +20,8 @@ export const REQUEST_TTL_MS = 120_000;
 /** The sentinel an abandoned action throws when its connection ends between a wait and the send. */
 export const DISCONNECTED = new Error("Your wallet disconnected before the request could be sent.");
 
-/** A refusal shown to the user, never thrown past an action. */
-export type Outcome = { ok: true; result: ActionResult; /** The account the request was for. */ account: string } | { ok: false };
+/** A refusal shown to the user, never thrown past an action; one that may have run anyway, with no answer or one that did not verify, names the account it was for. */
+export type Outcome = { ok: true; result: ActionResult; /** The account the request was for. */ account: string } | { ok: false; mayHaveRun?: { account: string } };
 
 /** The connected wallet when the console may use it now; otherwise says why on `surface`, the control the user pressed, and returns null. */
 export function usableWallet(store: ConsoleStore, action: string, surface: NoticeSurface): Wallet | null {
@@ -129,7 +129,7 @@ export async function signed(
     else store.notify(surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
     // A sent request the node refused, left unanswered, or answered unverifiably may still have run: the account is read again, but not waited for, since every tick can ask that read to run again and the controls would stay busy for as long as ticks keep coming.
     if (left) void store.refresh(true);
-    return { ok: false };
+    return left && mayHaveRun(error) ? { ok: false, mayHaveRun: { account } } : { ok: false };
   } finally {
     notBusy(store, wallet);
   }

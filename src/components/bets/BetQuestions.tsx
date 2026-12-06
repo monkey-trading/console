@@ -6,11 +6,11 @@ import { useState } from "react";
 
 import type { BetBoard, BetSide } from "@/lib/bets";
 import { knownQty, type PendingFill } from "@/lib/bet-ticket";
-import { cutoffText, expiryName, SETTLE_NOTE } from "@/lib/bet-words";
+import { betQuestion, cutoffText, expiryName, lastOrderOn, SETTLE_NOTE } from "@/lib/bet-words";
 import { formatSpan } from "@/lib/time";
 
 import { useConsoleValue } from "../ConsoleProvider";
-import { Notice } from "../Notice";
+import { NoticeView } from "../Notice";
 import { Panel, PANEL_TITLE } from "../house/Panel";
 import { NodeTime } from "../NodeTime";
 import { BetRow } from "./BetRow";
@@ -21,32 +21,35 @@ const QUESTIONS_TIP = "Each question asks whether the index will settle at or ab
 const CHOICE = "min-h-11 rounded border px-3 py-2 text-left text-caption lg:min-h-0 focus-visible:outline-2 focus-visible:outline-glow";
 const chosen = (on: boolean) => (on ? "border-glow bg-glow/10 text-glow" : "border-line-2 text-fg-2 hover:border-edge");
 
-/** What the panel shows the questions of, and the page's fills not yet read, which it adds to. */
+/** What the panel shows the questions of, and the fills no read on screen shows yet. */
 interface BetQuestionsProps {
   board: BetBoard;
   /** While the prices have stopped updating, which holds every Buy. */
   stale: boolean;
   /** The fills that stand for the account the terminal acts for (`standingFills`). */
   fills: readonly PendingFill[];
-  onFill: (fill: PendingFill) => void;
 }
 
 /** The questions of `board`. */
-export function BetQuestions({ board, stale, fills, onFill }: BetQuestionsProps) {
+export function BetQuestions({ board, stale, fills }: BetQuestionsProps) {
   const [underlyingId, setUnderlyingId] = useState<number | null>(null);
   const [expiryKey, setExpiryKey] = useState<string | null>(null);
   const [chosenBet, setChosenBet] = useState<{ market: number; side: BetSide } | null>(null);
   // The question of the last Buy, under which its refusal and the wallet's request show, and whether it is under way, which holds every Buy.
-  const [lastSent, setLastSent] = useState<number | null>(null);
+  const [lastSent, setLastSent] = useState<{ market: number; question: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [announce, setAnnounce] = useState("");
   const holdings = useConsoleValue((s) => s.account?.binaries);
+  const notice = useConsoleValue((s) => s.notices.bet);
+  const prompt = useConsoleValue((s) => (s.promptAt === "bet" ? s.prompt : null));
   const underlying = board.underlyings.find((u) => u.market === underlyingId) ?? board.underlyings[0];
   // A bet is bounded by its underlying's slippage limit, which each of its strikes keeps from its listing.
   const boundBps = useConsoleValue((s) => s.markets.find((m) => m.id === underlying?.market)?.view.max_slippage_bps ?? null);
   const keyOf = (e: { kind: string; expiryMs: number }) => `${e.kind}:${e.expiryMs}`;
   // The expiry chosen, or the first that still takes bets, or the soonest while none does.
   const expiry = underlying?.expiries.find((e) => keyOf(e) === expiryKey) ?? underlying?.expiries.find((e) => e.cutoffMs > board.nowMs) ?? underlying?.expiries[0];
+  // The question of the last Buy is off screen once another underlying or expiry is chosen.
+  const away = lastSent !== null && expiry?.strikes.some((strike) => strike.market === lastSent.market) !== true;
   return (
     <Panel title="Questions" tip={QUESTIONS_TIP}>
       <fieldset className="flex flex-wrap gap-2">
@@ -83,11 +86,11 @@ export function BetQuestions({ board, stale, fills, onFill }: BetQuestionsProps)
                 {expiry.strikes.map((strike) => (
                   <BetRow
                     key={strike.market} strike={strike} underlying={underlying.symbol} expiry={expiry} stale={stale} boundBps={boundBps}
-                    held={knownQty(strike.market, holdings, fills)} sent={lastSent === strike.market} sending={sending}
+                    held={knownQty(strike.market, holdings, fills)} sent={lastSent?.market === strike.market} sending={sending}
                     chosen={chosenBet?.market === strike.market ? chosenBet.side : null}
                     onChoose={(side) => setChosenBet(side === null ? null : { market: strike.market, side })}
-                    onSend={() => { setLastSent(strike.market); setSending(true); setAnnounce(""); }}
-                    onAnswered={(fill, said) => { setSending(false); setAnnounce(said); if (fill !== null) onFill(fill); }}
+                    onSend={() => { setLastSent({ market: strike.market, question: betQuestion(underlying.symbol, strike.strike, expiry.expiryMs) }); setSending(true); setAnnounce(""); }}
+                    onAnswered={(said) => { setSending(false); setAnnounce(said); }}
                   />
                 ))}
               </ul>
@@ -95,9 +98,9 @@ export function BetQuestions({ board, stale, fills, onFill }: BetQuestionsProps)
           )}
         </>
       )}
-      {/* A Buy's result is told here, in a region that outlives its ticket; its refusal shows under its question, or here once that is not on screen. */}
+      {/* A Buy's result is told here, in a region that outlives its ticket; its refusal shows under its question, or here, naming it, once that is not on screen. */}
       <p role="status" className="sr-only">{announce}</p>
-      <Notice surface="bet" shown={lastSent !== null && expiry?.strikes.some((strike) => strike.market === lastSent) !== true} />
+      <NoticeView notice={away && notice !== undefined ? { ...notice, text: notice.tone === "error" ? `${lastOrderOn(lastSent.question)} ${notice.text}` : notice.text } : undefined} prompt={away ? prompt : null} />
     </Panel>
   );
 }

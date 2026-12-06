@@ -17,14 +17,15 @@ const named = (side: BetSide) => (side === "yes" ? "Yes" : "No");
 /**
  * A fill the account read may not show yet: the account and the question it was in, what the account holds there after it, yes positive,
  * the command's seq, and how many account reads had started when its reply came (`BetReads.started`). A read started after the reply holds
- * the fill: a read answers from the commands the server has taken when it arrives, waiting for any still being written (`docs/api.md`,
- * "Durable answers").
+ * the fill: the node hands each batch to the copy it answers reads from before it sends the batch's replies (`ApiState::read`; `docs/api.md`,
+ * "Durable answers"). An order that may have run but gave no answer, or one that did not verify, is held the same way with neither a
+ * holding nor a seq, numbered when the attempt ended.
  */
 export interface PendingFill {
   account: string;
   market: MarketId;
-  held: Fixed;
-  seq: number;
+  held: Fixed | null;
+  seq: number | null;
   after: number;
 }
 
@@ -42,25 +43,31 @@ export function standingFills(fills: readonly PendingFill[], account: string | n
   return fills.filter((fill) => pendingStands(fill, account, serial));
 }
 
-/** `fills` with `fill` in place of an earlier fill of its account and question, or left as they are when a later one is already there. */
+/**
+ * `fills` with `fill` in place of an earlier fill of its account and question, or left as they are when a later command's is already there.
+ * An order with no answer holds its question's every order until a read shows it, so it follows every fill there and comes before any.
+ */
 export function withFill(fills: readonly PendingFill[], fill: PendingFill): readonly PendingFill[] {
   const same = (held: PendingFill) => held.account === fill.account && held.market === fill.market;
-  if (fills.some((held) => same(held) && held.seq > fill.seq)) return fills;
+  const { seq } = fill;
+  if (seq !== null && fills.some((held) => same(held) && held.seq !== null && held.seq > seq)) return fills;
   return [...fills.filter((held) => !same(held)), fill];
 }
 
-/** What the account holds in `market`, yes positive and no negative, as far as the page knows: its standing fill's holding, else the read's. */
-export function knownQty(market: MarketId, holdings: readonly BetHolding[] | undefined, standing: readonly PendingFill[]): Fixed {
-  return standing.find((fill) => fill.market === market)?.held ?? heldQty(holdings, market);
+/** What the account holds in `market`, yes positive and no negative, as far as the page knows: its standing fill's holding, else the read's; null while an order there may have run with no answer. */
+export function knownQty(market: MarketId, holdings: readonly BetHolding[] | undefined, standing: readonly PendingFill[]): Fixed | null {
+  const fill = standing.find((held) => held.market === market);
+  return fill === undefined ? heldQty(holdings, market) : fill.held;
 }
 
 /**
  * Whether `side` of `strike` can be bought now: the question takes bets and has a price, the house still takes contracts of the side, and
  * the account, which holds `held` there (yes positive, no negative), holds none of the other side, which a buy of this one would sell back
- * rather than add to.
+ * rather than add to. While what it holds there is not known (`held` null), neither side is offered.
  */
-export function sideOffer(strike: BetStrike, side: BetSide, held: Fixed, underlying: string): SideOffer {
+export function sideOffer(strike: BetStrike, side: BetSide, held: Fixed | null, underlying: string): SideOffer {
   if (strike.reason !== null) return { open: false, why: untradableText(strike.reason, underlying) };
+  if (held === null) return { open: false, why: "The result of your last order on this question is not yet known, so no bet can be placed on it until your account has been updated." };
   const prices = side === "yes" ? strike.yes : strike.no;
   if (prices === null) return { open: false, why: untradableText("no_quote", underlying) };
   const heldSide: BetSide | null = held > 0n ? "yes" : held < 0n ? "no" : null;

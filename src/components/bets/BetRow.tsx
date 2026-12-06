@@ -6,7 +6,7 @@ import { useId } from "react";
 
 import type { BetExpiry, BetSide, BetStrike } from "@/lib/bets";
 import type { Fixed } from "@/lib/fixed";
-import { sideOffer, type PendingFill, type SideOffer } from "@/lib/bet-ticket";
+import { sideOffer, type SideOffer } from "@/lib/bet-ticket";
 import { betQuestion, contractsOf, formatBetPrice, untradableText } from "@/lib/bet-words";
 
 import { useSession } from "../ConsoleProvider";
@@ -23,8 +23,8 @@ interface BetRowProps {
   stale: boolean;
   /** The underlying's slippage limit, which bounds a bet's order; null until the markets are read. */
   boundBps: number | null;
-  /** What the account holds in the question, yes positive and no negative, a fill the read does not show yet included. */
-  held: Fixed;
+  /** What the account holds in the question, yes positive and no negative, a fill the read does not show yet included; null while an order on it may have run with no answer. */
+  held: Fixed | null;
   /** Whether the last Buy was sent from this question, whose refusal and wallet request show under it. */
   sent: boolean;
   /** Whether a Buy is under way, from any question. */
@@ -32,8 +32,8 @@ interface BetRowProps {
   chosen: BetSide | null;
   onChoose: (side: BetSide | null) => void;
   onSend: () => void;
-  /** A Buy answered: its fill, if it filled, and what a screen reader is told. */
-  onAnswered: (fill: PendingFill | null, said: string) => void;
+  /** A Buy answered, with what a screen reader is told. */
+  onAnswered: (said: string) => void;
 }
 
 /** A question's row in the list. */
@@ -68,7 +68,7 @@ export function BetRow({ strike, underlying, expiry, stale, boundBps, held, sent
       <div className="grid grid-cols-2 gap-2 px-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] sm:items-center">
         <div className="col-span-2 sm:col-span-1">
           <p id={`${id}-question`} className="text-data text-fg">{betQuestion(underlying, strike.strike, expiry.expiryMs)}</p>
-          {held !== 0n && <p className="text-label text-glow">You hold {contractsOf(held > 0n ? held : -held, held > 0n ? "yes" : "no")} on this question.</p>}
+          {held !== null && held !== 0n && <p className="text-label text-glow">You hold {contractsOf(held > 0n ? held : -held, held > 0n ? "yes" : "no")} on this question.</p>}
           {why !== null && <p className="text-label leading-relaxed text-fg-3">{why}</p>}
         </div>
         {sideButton("yes")}

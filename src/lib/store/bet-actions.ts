@@ -30,9 +30,10 @@ export interface BetRequest {
 
 /**
  * Sends `request` from `surface`; its fill, with what the account holds after it, yes positive and no negative, or null when it did not
- * fill. A fill is the screen's to show, in the holdings and the history; a refusal says why on `surface`. The account, the questions and
- * the bets' history are read again, without waiting, as the notes' requests are, and the account read that starts here is the first that
- * holds the fill.
+ * fill. A fill is the screen's to show, in the holdings and the history; a refusal says why on `surface`. The fill, or an order that may
+ * have run with no answer, is recorded in the store (`BetReads.record`) until a read started after it is on screen. The account, the
+ * questions and the bets' history are read again, without waiting, as the notes' requests are, and the account read that starts here is
+ * numbered past the fill.
  */
 export async function placeBet(store: ConsoleStore, request: BetRequest, surface: NoticeSurface): Promise<PendingFill | null> {
   const qty = fixedToWire(request.contracts);
@@ -41,14 +42,22 @@ export async function placeBet(store: ConsoleStore, request: BetRequest, surface
   const out = await sessionSigned(store, surface, request.summary, (t, account) => orderTypedData(domainOf(store), { ...order, account }, t), (auth, _wallet, account) =>
     store.deps.client.placeOrder({ ...order, account, auth }), "report",
   );
-  if (!out.ok) return null;
+  if (!out.ok) {
+    // An order that may have run holds its question until a read started after the attempt shows the account; that read is asked for here.
+    if (out.mayHaveRun !== undefined) {
+      store.bets.record({ account: out.mayHaveRun.account.toLowerCase(), market: request.market, held: null, seq: null, after: store.bets.started });
+      void store.refresh(true);
+    }
+    return null;
+  }
   const refused = out.result.events.find((event): event is Extract<EngineEvent, { type: "order_rejected" }> => event.type === "order_rejected");
   if (refused !== undefined) notifyFor(store, out.account, surface, describeReject(refused.reason));
-  const after = store.bets.started;
+  const filled = out.result.events.find((event): event is Extract<EngineEvent, { type: "binary_filled" }> => event.type === "binary_filled");
+  // Numbered at the reply, before the read below starts: every read started from here on holds the fill.
+  const fill = refused !== undefined || filled === undefined ? null : { account: out.account.toLowerCase(), market: request.market, held: fixedFromWire(filled.held), seq: out.result.seq, after: store.bets.started };
+  if (fill !== null) store.bets.record(fill);
   void store.refresh(true);
   store.houseStats.refresh(betsKey(enclaveOf(store.getSnapshot().attestation)));
   store.houseStats.refresh(betHistoryKey(out.account));
-  const filled = out.result.events.find((event): event is Extract<EngineEvent, { type: "binary_filled" }> => event.type === "binary_filled");
-  if (refused !== undefined || filled === undefined) return null;
-  return { account: out.account.toLowerCase(), market: request.market, held: fixedFromWire(filled.held), seq: out.result.seq, after };
+  return fill;
 }

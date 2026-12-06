@@ -7,11 +7,11 @@
  */
 
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { readBlock } from "@/lib/engine/attestation";
 import { BETS_COSTS_NOTE, BETS_INTRO_NOTE, BETS_RULES_NOTE } from "@/lib/bet-words";
-import { standingFills, withFill, type PendingFill } from "@/lib/bet-ticket";
+import { standingFills } from "@/lib/bet-ticket";
 import { betsFeed } from "@/lib/store/bets-feed";
 import { feedProblem } from "@/lib/store/house-feed-text";
 import type { ConsoleState } from "@/lib/store/state";
@@ -43,12 +43,10 @@ export function BetsPage() {
   const untrusted = useSelected(selectUntrusted);
   const board = feed.data;
   // Each question's last fill, from either panel, until an account read started after its reply is on screen: until then the read may not
-  // hold it, and a buy of the other side could sell it back.
-  const [fills, setFills] = useState<readonly PendingFill[]>([]);
+  // hold it, and a buy of the other side could sell it back. The store keeps them, so they outlive the page and a change of account.
+  const fills = useSyncExternalStore(store.bets.subscribe, store.bets.fills, store.bets.fills);
   const reader = useSelected(selectReader);
   const standing = standingFills(fills, reader.account, reader.serial);
-  if (standing.length !== fills.length) setFills(standing);
-  const onFill = useCallback((fill: PendingFill) => setFills((held) => withFill(held, fill)), []);
   const problem = feedProblem(feed, "the bets");
   return (
     <div role="region" aria-label="Bets" tabIndex={0} className="relative min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-glow">
@@ -71,9 +69,9 @@ export function BetsPage() {
         {board !== null && (
           // The panels stay mounted while the server is not trusted, hidden, so each keeps what was typed.
           <div hidden={untrusted} className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <BetQuestions board={board} stale={blocked || feed.stale} fills={standing} onFill={onFill} />
+            <BetQuestions board={board} stale={blocked || feed.stale} fills={standing} />
             <div className="flex flex-col gap-3">
-              <BetHoldings board={board} fills={standing} onFill={onFill} />
+              <BetHoldings board={board} fills={standing} />
               <BetResults />
             </div>
           </div>

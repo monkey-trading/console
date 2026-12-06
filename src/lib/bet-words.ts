@@ -96,6 +96,11 @@ export function cutoffText(expiryMs: number, cutoffMs: number, now: number): str
   return `Bets close in ${formatSpanWords(cutoffMs - now)}, ${formatSpanWords(expiryMs - cutoffMs)} before expiry. Nothing on this expiry can be bought or sold from then until it settles.`;
 }
 
+/** The sentence that names the question of the last Buy before what is said of it, where that question is not on screen. */
+export function lastOrderOn(question: string): string {
+  return `Your last order was on the question “${question}”`;
+}
+
 /** Why a question cannot be bet on now, as its row says it. */
 export function untradableText(reason: BinaryUntradable, underlying: string): string {
   switch (reason) {

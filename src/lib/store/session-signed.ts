@@ -108,7 +108,7 @@ export async function sessionSigned(
     notifyFor(store, account, surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
     // A sent request the node refused, left unanswered, or answered unverifiably may still have run: the account is read again, but not waited for, since every tick can ask that read to run again and the controls would stay busy for as long as ticks keep coming.
     if (left) void store.refresh(true);
-    return { ok: false };
+    return left && mayHaveRun(error) ? { ok: false, mayHaveRun: { account } } : { ok: false };
   } finally {
     notBusy(store, wallet);
   }

@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { withdrawableOf } from "@/lib/account-figures";
 import { betOrder, checkBet, type BetExpiry, type BetSide, type BetStrike } from "@/lib/bets";
-import type { PendingFill, SideOffer } from "@/lib/bet-ticket";
+import type { SideOffer } from "@/lib/bet-ticket";
 import { describeBetFill, describeBetProblem, describeBetRequest, describeMaxLoss, formatBetAmount, formatBetPrice, formatContracts } from "@/lib/bet-words";
 import { placeBet } from "@/lib/store/bet-actions";
 
@@ -30,8 +30,8 @@ interface BetTicketProps {
   /** Whether a Buy is under way, from this ticket or another, which holds this one. */
   sending: boolean;
   onSend: () => void;
-  /** The Buy answered: its fill, if it filled, and what a screen reader is told. */
-  onAnswered: (fill: PendingFill | null, said: string) => void;
+  /** The Buy answered, with what a screen reader is told. */
+  onAnswered: (said: string) => void;
 }
 
 /** A question's ticket. */
@@ -61,8 +61,8 @@ export function BetTicket({ strike, side, offer, underlying, expiry, stale, boun
     const summary = describeBetRequest("buy", side, contracts, price, underlying, strike.strike, expiry.expiryMs);
     onSend();
     void placeBet(store, { market: strike.market, contracts, order, sellBack: false, summary }, "bet").then(
-      (fill) => onAnswered(fill, fill === null ? "" : describeBetFill(side, contracts, fill.held)),
-      () => onAnswered(null, ""),
+      (fill) => onAnswered(fill === null || fill.held === null ? "" : describeBetFill(side, contracts, fill.held)),
+      () => onAnswered(""),
     );
   };
   return (

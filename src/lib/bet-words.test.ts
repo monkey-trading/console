@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BinaryEvent, BinaryUntradable } from "./engine/binary-types";
 import type { HistoryEvent } from "./engine/types";
-import { betHistoryLines, betQuestion, cutoffText, describeBetEvent, describeBetFill, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, formatBetBound, formatBetPrice, formatStrike, untradableText } from "./bet-words";
+import { betHistoryLines, betQuestion, cutoffText, describeBetEvent, describeBetFill, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, lastOrderOn, formatBetBound, formatBetPrice, formatStrike, untradableText } from "./bet-words";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -53,6 +53,12 @@ describe("cutoffText", () => {
     expect(cutoffText(MONDAY_8, MONDAY_8 - 45 * 60_000, at)).toBe("Bets close in 2 hours and 15 minutes, 45 minutes before expiry. Nothing on this expiry can be bought or sold from then until it settles.");
     expect(cutoffText(MONDAY_8, MONDAY_8 - 3_600_000, at)).toBe("Bets close in 2 hours, 1 hour before expiry. Nothing on this expiry can be bought or sold from then until it settles.");
     expect(cutoffText(MONDAY_8, MONDAY_8 - 45 * 60_000, MONDAY_8 - 45 * 60_000)).toBe("Bets on this expiry have closed and will settle at expiry.");
+  });
+});
+
+describe("lastOrderOn", () => {
+  it("names the question a refusal is about, where that question is not on screen", () => {
+    expect(`${lastOrderOn(betQuestion("BTC-USD", fixedFromInt(100_000), MONDAY_8))} This question has closed, so your order was not accepted.`).toBe("Your last order was on the question “Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?” This question has closed, so your order was not accepted.");
   });
 });
 
