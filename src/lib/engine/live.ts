@@ -2,7 +2,6 @@
 
 import type { AttestationStatus, FeedStatus } from "./attestation";
 import type { BinariesView } from "./binary-types";
-import type { PinnedRelease } from "./manifests";
 import type { DeploymentReads, VaultFacts } from "./registry";
 import { EngineError, type ActionResult, type ClientEvent, type EngineClient, type SignatureChecks, type Unsubscribe } from "./client";
 import type { EntitlementProof } from "./emissions";
@@ -20,38 +19,17 @@ import { collateral, plainText, READ_TIMEOUT_MS } from "./live-plain";
 import { scanForMarks, type ScanBudget, type ScannedMark } from "./live-marks";
 import type { SessionRule } from "./mark-session";
 import { StatusWatch } from "./live-status";
-import { LiveStream, type QuoteRequest, type Scheduler, type Socket } from "./live-stream";
+import type { LiveDeps } from "./live-deps";
+import { LiveStream, type QuoteRequest } from "./live-stream";
 import { VaultReads, VerifierLoader } from "./live-verifier";
 import { SignedTransport } from "./transport";
 import { NodeTrust } from "./trust";
 import type { AccountView, Address, Attestation, CancelAllRequest, CancelRequest, CloseAllRequest, EligibilityRequest, EligibilityView, HistoryPage, HouseView, OcoRequest, OrderRequest, PayoutsPage, PositionLevelsRequest, PriceRules, SessionKeyRequest, SessionKeyRevocationRequest, StreamMessage, WithdrawalPage, WithdrawalRequest, MarketId, MarketView } from "./types";
 import type { MarkPage, MarkResolution } from "./mark-types";
-import type { Verifier } from "./verifier";
+import type { EnclaveIdentity } from "./verifier";
 import { newChallenge } from "./wire";
 
-export interface LiveDeps {
-  /** The node's `https://` origin. */
-  origin: string;
-  /** The node's `wss://` origin. */
-  streamOrigin: string;
-  chainId: number;
-  vault: string;
-  heartbeatMs: number;
-  /** Loads the verifier; called once, when the node is first trusted. */
-  loadVerifier(): Promise<Verifier>;
-  /** The releases this build pins. */
-  releases: readonly PinnedRelease[];
-  /** A dev build's stand-ins for the launch digest a mock quote cannot measure. */
-  devDigests?: readonly string[];
-  acceptsMock: boolean;
-  fetch: typeof fetch;
-  openSocket(url: string): Socket;
-  scheduler: Scheduler;
-  nowMs(): number;
-  challenge?: () => string;
-  /** A signal that aborts a read of the node when it stalls; ten seconds by default. */
-  signal?: () => AbortSignal;
-}
+export type { LiveDeps } from "./live-deps";
 
 export class LiveEngineClient implements EngineClient {
   readonly signatures: SignatureChecks = "checked";
@@ -99,7 +77,7 @@ export class LiveEngineClient implements EngineClient {
       },
       onEnclaveChanged: () => this.emit({ type: "enclave" }),
       onSignerNamed: () => this.emit({ type: "signer" }),
-      operatorClaim: (address) => readClaim(() => this.transport.getUnder("/v1/operator?limit=1", address), this.lastRoute),
+      operatorClaim: (signer) => readClaim(() => this.transport.getUnder("/v1/operator?limit=1", signer), this.lastRoute),
     });
     this.transport = new SignedTransport({ ...deps, verifier: () => this.verifiers.loaded(), trust: this.trust, challenge, signal: this.signal });
     const trusted = () => ["mock", "verified", "attested"].includes(this.trust.status.kind);
@@ -243,17 +221,22 @@ export class LiveEngineClient implements EngineClient {
 
   async scanMarks(fromSeq: number, budget: ScanBudget, rules: Readonly<Record<number, PriceRules>>, sessions: Readonly<Record<number, SessionRule>>, dead?: () => boolean): Promise<ScannedMark[]> {
     const signer = await this.trust.signer();
-    return scanForMarks(this.scanDeps(signer), fromSeq, budget, rules, sessions, () => dead?.() === true || this.trust.refuses(signer));
+    return scanForMarks(this.scanDeps(signer), fromSeq, budget, rules, sessions, () => dead?.() === true || this.trust.refuses(signer.address));
   }
 
   /** The deps a signed log scan takes: the stream origin, a verified signer, and a fresh challenge. */
-  private scanDeps(signer: string): import("./log-scan").ScanDeps {
+  private scanDeps(signer: EnclaveIdentity): import("./log-scan").ScanDeps {
     return { ...this.deps, origin: this.deps.streamOrigin, signer, verifier: this.verifiers.loaded(), challenge: this.deps.challenge ?? (() => newChallenge()) };
   }
 
   /** The market's index-mark history, one signed page; the enclave signs the shape, as every answer. */
   async marks(market: MarketId, resolution: MarkResolution, fromMs: number, toMs: number): Promise<MarkPage> {
     return (await this.transport.get(`/v1/markets/${market}/marks?${new URLSearchParams({ resolution, from_ms: String(fromMs), to_ms: String(toMs) })}`)) as MarkPage;
+  }
+
+  /** The offset of the newest log message the stream's chain points confirmed; null before one. */
+  confirmedOffset(): string | null {
+    return this.stream?.confirmedOffset() ?? null;
   }
 
   quotes(request: QuoteRequest | null): void {
@@ -271,6 +254,7 @@ export class LiveEngineClient implements EngineClient {
           if (entry !== null) this.houseFold.foldStreamParams(message.seq, entry);
           for (const subscriber of this.subscribers) subscriber(message);
         },
+        onUnconfirmed: (offsets) => this.emit({ type: "unconfirmed", offsets }),
         onQuote: (quote) => this.emit({ type: "quote", quote }),
         onQuoteError: (error) => this.emit({ type: "quote_error", error }),
         onWithdrawal: (withdrawal) => this.emit({ type: "withdrawal", withdrawal }),

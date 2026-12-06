@@ -22,7 +22,7 @@ function accepting(sockets: FakeSocket[] = []) {
     origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: conflict.vault, heartbeatMs: 5_000,
     loadVerifier: async () => acceptAll, releases: [], acceptsMock: true, fetch: node.fetch,
     openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
-    scheduler, nowMs: () => 1_000, challenge: () => "ab".repeat(32),
+    scheduler, monotonicMs: () => 0, nowMs: () => 1_000, challenge: () => "ab".repeat(32),
   });
   const reply = (path: string, status: number, body: unknown, seq = 9) => node.signed(path, () => ({ status, body: JSON.stringify(body), signature: "0x00", timeMs: 1_000, seq }));
   return { node, client, reply, scheduler };
@@ -31,7 +31,7 @@ function accepting(sockets: FakeSocket[] = []) {
 describe("signed actions", () => {
   it("reads a signed 409 as the nonce the node expects, verified for the exact request posted", async () => {
     const { node, client } = setup({ challenge: conflict.challenge, nowMs: conflict.time_ms });
-    node.signed("/v1/orders", () => ({ status: conflict.status, body: conflict.body, signature: conflict.signature, timeMs: conflict.time_ms, seq: conflict.head_seq }));
+    node.signed("/v1/orders", () => ({ status: conflict.status, body: conflict.body, signature: conflict.signature, pqSignature: conflict.pq_signature, timeMs: conflict.time_ms, seq: conflict.head_seq }));
     // The same keys in the same order as the vector's body, so the bytes posted are the bytes it signed over.
     const request = JSON.parse(conflict.request_body) as OrderRequest;
     const refusal = await client.placeOrder(request).catch((error: unknown) => error);
@@ -42,7 +42,7 @@ describe("signed actions", () => {
 
   it("refuses a signed answer that was made for another request body", async () => {
     const { node, client } = setup({ challenge: conflict.challenge, nowMs: conflict.time_ms });
-    node.signed("/v1/orders", () => ({ status: conflict.status, body: conflict.body, signature: conflict.signature, timeMs: conflict.time_ms, seq: conflict.head_seq }));
+    node.signed("/v1/orders", () => ({ status: conflict.status, body: conflict.body, signature: conflict.signature, pqSignature: conflict.pq_signature, timeMs: conflict.time_ms, seq: conflict.head_seq }));
     const request = { ...(JSON.parse(conflict.request_body) as OrderRequest), client_id: 2 };
     await expect(client.placeOrder(request)).rejects.toBeInstanceOf(SignatureError);
   });

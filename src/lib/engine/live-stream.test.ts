@@ -1,74 +1,17 @@
 /** Tests for the signed stream: ordering, tampering, staleness, resumption and a changed enclave. */
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import type { FeedStatus } from "./attestation";
-import { EngineError } from "./client";
-import { LiveStream, STALE_AFTER_INTERVALS } from "./live-stream";
-import { acceptAll, FakeScheduler, FakeSocket, mockAttestation, settle } from "./test-kit";
-import type { StatusNotice } from "./notice-types";
-import type { ServerStatus } from "./status-types";
-import { NodeTrust } from "./trust";
-import type { StreamMessage } from "./types";
-import type { FrameConnection, Verifier } from "./verifier";
-import { realVerifier, VECTORS, vectorConnection } from "./test-vectors";
-
-const connection = vectorConnection("three frames");
-const HEARTBEAT_MS = 5_000;
-let real: Verifier;
-beforeAll(async () => {
-  real = await realVerifier();
-});
-const OTHER = "0x00000000000000000000000000000000000000aa";
-
-function setup(options: { address?: () => string; clockMs?: number; accept?: boolean; status?: boolean; notice?: boolean } = {}) {
-  const scheduler = new FakeScheduler();
-  const sockets: FakeSocket[] = [];
-  const messages: StreamMessage[] = [];
-  const feeds: FeedStatus[] = [];
-  const feedTimes: (number | undefined)[] = [];
-  const problems: string[] = [];
-  const statuses: ServerStatus[] = [];
-  const notices: (StatusNotice | null)[] = [];
-  let noticeReads = 0;
-  const opened: FrameConnection[] = [];
-  // The vectors were opened with `after` first in the query; the client's own path is checked below, and the real verifier checks the vector's.
-  const verifier: Verifier = options.accept
-    ? acceptAll
-    : { ...real, openFrames: (c) => { opened.push(c); return real.openFrames({ ...c, pathAndQuery: connection.path_and_query }); } };
-  const address = options.address ?? (() => VECTORS.signer);
-  const trust = new NodeTrust({
-    attestation: async () => mockAttestation(address()), collateral: async () => null, verifier: async () => verifier, releases: [], devDigests: [], vaultFacts: () => null, acceptsMock: true, nowMs: () => 0, onStatus: () => {}, onEnclaveChanged: () => {},
-  });
-  const stream = new LiveStream({
-    origin: "wss://node.test", chainId: connection.chain_id, vault: connection.vault, heartbeatMs: HEARTBEAT_MS, verifier: () => verifier, trust,
-    openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
-    scheduler, nowMs: () => options.clockMs ?? connection.frames[0]?.time ?? 0, challenge: () => connection.challenge,
-    onMessage: (m) => messages.push(m), onFeed: (f, time) => { feeds.push(f); feedTimes.push(time); }, onProblem: (p) => problems.push(p),
-    // Quotes, checkpoints and authorizations are tested through the live client in live-actions.test.ts.
-    onQuote: () => {}, onQuoteError: () => {}, onWithdrawal: () => {}, onCheckpoint: () => {},
-    statusFrames: async () => options.status === true, onStatus: (s) => statuses.push(s),
-    readNotice: async () => (noticeReads++, options.notice === true ? { notice: null } : Promise.reject(new EngineError(404, "not found"))), onNotice: (n) => notices.push(n),
-  });
-  return { stream, sockets, messages, feeds, feedTimes, problems, statuses, notices, noticeReads: () => noticeReads, scheduler, opened };
-}
-
-const send = (socket: FakeSocket | undefined, ...indexes: number[]) => {
-  for (const i of indexes) socket?.receive(JSON.stringify(connection.frames[i]));
-};
-
-async function started(options?: Parameters<typeof setup>[0]) {
-  const t = setup(options);
-  t.stream.start();
-  await settle();
-  return t;
-}
+import { STALE_AFTER_INTERVALS } from "./live-stream";
+import { connection, HEARTBEAT_MS, OTHER, send, setup, started } from "./live-stream-kit";
+import { settle } from "./test-kit";
+import { VECTORS } from "./test-vectors";
 
 describe("a signed stream", () => {
   it("opens with signed=1 and a fresh challenge, delivers each verified command once, and goes live on the first frame", async () => {
     const t = await started();
     expect(t.sockets[0]?.url).toBe(`wss://node.test/v1/stream?signed=1&challenge=${connection.challenge}`);
-    expect(t.opened[0]).toMatchObject({ signer: VECTORS.signer, pathAndQuery: `/v1/stream?signed=1&challenge=${connection.challenge}` });
+    expect(t.opened[0]).toMatchObject({ signer: { address: VECTORS.signer, pqPublicKey: VECTORS.pq_public_key }, heartbeatMs: HEARTBEAT_MS, pathAndQuery: `/v1/stream?signed=1&challenge=${connection.challenge}` });
     expect(t.feeds).toEqual([]);
     send(t.sockets[0], 0, 1, 2);
     expect(t.messages.map((m) => m.offset)).toEqual(["1205:0", "1206:0"]);
@@ -196,8 +139,9 @@ describe("a stale feed", () => {
     expect(t.feeds.at(-1)).toBe("stale");
   });
 
-  it("reopens at the live end, never replaying from an old offset, with a delay that doubles while it keeps failing", async () => {
+  it("reopens from the first message no chain point confirmed, with a delay that doubles while it keeps failing", async () => {
     const t = await started();
+    // The heartbeat is a chain point and the command after it is not: nothing confirmed holds an offset, so the next connection sends 1205 again.
     send(t.sockets[0], 0, 1);
     t.sockets[0]?.drop("close");
     t.scheduler.advance(999);
@@ -205,7 +149,7 @@ describe("a stale feed", () => {
     expect(t.sockets).toHaveLength(1);
     t.scheduler.advance(1);
     await settle();
-    expect(t.sockets[1]?.url).toBe(`wss://node.test/v1/stream?signed=1&challenge=${connection.challenge}`);
+    expect(t.sockets[1]?.url).toBe(`wss://node.test/v1/stream?signed=1&from=1205&challenge=${connection.challenge}`);
     t.sockets[1]?.drop("error");
     t.scheduler.advance(1_999);
     await settle();

@@ -172,8 +172,11 @@ if scenario == "portfolio":
     # The dev tiers with production's 5% margin floor at tier 0, under which closing one leg of a hedge can raise the initial margin past the equity.
     cfg["genesis"]["params"]["volume_tiers"][0]["margin_floor_bps"] = 500
 if scenario == "notes":
-    # The engine's labelled fixture (config/anvil.toml's [genesis.notes]) with a boost for tiers 1 and 2; the dev genesis names no staking, so the house's capital counts in full toward the capacity.
+    # The engine's labelled fixture (config/anvil.toml's [genesis.notes]) with a boost for tiers 1 and 2.
     cfg["genesis"]["notes"] = {"coupon_bps": 500, "tier_boosts_bps": [0, 500, 1000], "coverage_bps": 30000, "redemption_notice_ms": 2419200000, "cut_notice_ms": 3024000000}
+    # From V100 the notes have no capacity while staking is not initialised: no liquidity floor, so the house's capital counts in full
+    # toward the capacity, and a first epoch in 2100, as the engine's exit scenario names, so no epoch closes during the run.
+    cfg["genesis"]["staking"] = {"liquidity_floor": "0", "epoch_ms": 300000, "start_ms": 4102444800000, "cooldown_ms": 300000}
 if scenario in ("subaccounts", "accounts"):
     # Mock custody reads no factory from a chain, so the config names one (a dev build only; a production build refuses the section).
     cfg["custody"]["sub_accounts"] = {"factory": "0x00000000000000000000000000000000000000f1", "init_code_hash": "0x" + "5a" * 32,

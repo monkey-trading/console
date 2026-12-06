@@ -1,0 +1,66 @@
+/** Tests only: a signed stream over fake sockets and timers, with the real verifier checking the engine's vector connections. */
+
+import { EngineError } from "./client";
+import { dev } from "./live-setup";
+import { LiveStream } from "./live-stream";
+import { acceptAll, FakeScheduler, FakeSocket, mockAttestation, settle } from "./test-kit";
+import type { FeedStatus } from "./attestation";
+import type { StatusNotice } from "./notice-types";
+import type { ServerStatus } from "./status-types";
+import { NodeTrust } from "./trust";
+import type { StreamMessage } from "./types";
+import type { FrameConnection, Verifier } from "./verifier";
+import { VECTORS, vectorConnection } from "./test-vectors";
+
+export const connection = vectorConnection("three frames");
+export const HEARTBEAT_MS = 5_000;
+const real = dev;
+export const OTHER = "0x00000000000000000000000000000000000000aa";
+
+/** A stream for the vector connections' signer, its frames checked under the vectors' opening request; `clock` is the device clock, moved by the test. */
+export function setup(options: { address?: () => string; clockMs?: number; clock?: { ms: number }; accept?: boolean; verifier?: Verifier; status?: boolean; notice?: boolean } = {}) {
+  const scheduler = new FakeScheduler();
+  const sockets: FakeSocket[] = [];
+  const messages: StreamMessage[] = [];
+  const feeds: FeedStatus[] = [];
+  const feedTimes: (number | undefined)[] = [];
+  const problems: string[] = [];
+  const statuses: ServerStatus[] = [];
+  const notices: (StatusNotice | null)[] = [];
+  let noticeReads = 0;
+  const opened: FrameConnection[] = [];
+  // The vectors were opened with `after` first in the query; the client's own path is checked below, and the real verifier checks the vector's.
+  const unconfirmed: string[][] = [];
+  const verifier: Verifier = options.verifier ?? (options.accept
+    ? acceptAll
+    : { ...real, openFrames: (c) => { opened.push(c); return real.openFrames({ ...c, pathAndQuery: connection.path_and_query }); } });
+  const address = options.address ?? (() => VECTORS.signer);
+  const trust = new NodeTrust({
+    attestation: async () => mockAttestation(address()), collateral: async () => null, verifier: async () => verifier, releases: [], devDigests: [], vaultFacts: () => null, acceptsMock: true, nowMs: () => 0, onStatus: () => {}, onEnclaveChanged: () => {},
+  });
+  const stream = new LiveStream({
+    origin: "wss://node.test", chainId: connection.chain_id, vault: connection.vault, heartbeatMs: HEARTBEAT_MS, verifier: () => verifier, trust,
+    openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
+    scheduler, nowMs: () => options.clock?.ms ?? options.clockMs ?? connection.frames[0]?.time ?? 0, monotonicMs: () => scheduler.now, challenge: () => connection.challenge,
+    onMessage: (m) => messages.push(m), onUnconfirmed: (offsets) => unconfirmed.push([...offsets]), onFeed: (f, time) => { feeds.push(f); feedTimes.push(time); }, onProblem: (p) => problems.push(p),
+    // Quotes, checkpoints and authorizations are tested through the live client in live-actions.test.ts.
+    onQuote: () => {}, onQuoteError: () => {}, onWithdrawal: () => {}, onCheckpoint: () => {},
+    statusFrames: async () => options.status === true, onStatus: (s) => statuses.push(s),
+    readNotice: async () => (noticeReads++, options.notice === true ? { notice: null } : Promise.reject(new EngineError(404, "not found"))), onNotice: (n) => notices.push(n),
+  });
+  return { stream, sockets, messages, feeds, feedTimes, problems, statuses, notices, noticeReads: () => noticeReads, scheduler, opened, unconfirmed };
+}
+
+/** Delivers frames `indexes` of `frames`, the vectors' "three frames" by default. */
+export const send = (socket: FakeSocket | undefined, ...indexes: number[]) => sendOf(connection.frames, socket, ...indexes);
+export const sendOf = (frames: readonly unknown[], socket: FakeSocket | undefined, ...indexes: number[]) => {
+  for (const i of indexes) socket?.receive(JSON.stringify(frames[i]));
+};
+
+/** A stream started over `setup`, once its first socket has opened. */
+export async function started(options?: Parameters<typeof setup>[0]) {
+  const t = setup(options);
+  t.stream.start();
+  await settle();
+  return t;
+}

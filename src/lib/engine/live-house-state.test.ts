@@ -29,7 +29,7 @@ function house() {
     origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: conflict.vault, heartbeatMs: 5_000,
     loadVerifier: async () => acceptAll, releases: [], acceptsMock: true, fetch: node.fetch,
     openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
-    scheduler: new FakeScheduler(), nowMs: () => 1_000, challenge: () => "ab".repeat(32),
+    scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => 1_000, challenge: () => "ab".repeat(32),
   });
   const reply = (status: number, body: unknown) => node.signed("/v1/house/state", () => ({ status, body: JSON.stringify(body), signature: "0x00", timeMs: 1_000, seq: 9 }));
   /** Opens the stream and returns a sender of its signed frames. */

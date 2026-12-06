@@ -91,6 +91,14 @@ describe("the nodes a build may follow", () => {
     expect(() => parseDeploy({ ...live, devLaunchDigests: "0x12" })).toThrow("48-byte");
   });
 
+  it("takes the alpha's classical identity only when a live build says so, and refuses any other value", () => {
+    expect([parseDeploy(live).alphaClassical, parseDeploy({ ...live, alphaClassical: "" }).alphaClassical, parseDeploy({}).alphaClassical]).toEqual([false, false, false]);
+    expect(parseDeploy({ ...live, mode: "live", alphaClassical: "true" }).alphaClassical).toBe(true);
+    expect(parseDeploy({ ...live, alphaClassical: "false" }).alphaClassical).toBe(false);
+    expect(() => parseDeploy({ ...live, alphaClassical: "1" })).toThrow("NEXT_PUBLIC_ENGINE_ALPHA_CLASSICAL must be true or false");
+    expect(() => parseDeploy({ alphaClassical: "true" })).toThrow("only to a live build");
+  });
+
   it("accepts a mock quote only from an origin the dev build lists as a dev origin", () => {
     const deploy = parseDeploy({ ...live, candidateOrigins: "https://b.example,https://c.example", devOrigins: "https://127.0.0.1:8080,https://b.example" });
     expect(acceptsMockAttestation(deploy, "https://b.example")).toBe(true);

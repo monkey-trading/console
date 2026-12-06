@@ -1,13 +1,14 @@
 /** Tests only: a fake node's HTTP routes, WebSocket, and timers for the live client. */
 
-import { createHash } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, sign as signMessage } from "node:crypto";
 
 import { concat, hexToBytes, keccak256, numberToBytes, sha256, toBytes, type Hex } from "viem";
 import { sign } from "viem/accounts";
 
 import type { Scheduler, Socket } from "./live-stream";
-import type { Verifier } from "./verifier";
-import { CHALLENGE_HEADER, SEQ_HEADER, SIGNATURE_HEADER, TIME_HEADER } from "./wire";
+import type { FrameChecker, Verifier } from "./verifier";
+import { CHALLENGE_HEADER, PQ_SIGNATURE_HEADER, SEQ_HEADER, SIGNATURE_HEADER, TIME_HEADER } from "./wire";
+import vectors from "./wire-vectors.json";
 
 const hex = (bytes: Buffer | Uint8Array) => `0x${Buffer.from(bytes).toString("hex")}`;
 
@@ -25,43 +26,73 @@ export interface MadeUpAnswer {
   seq: number;
 }
 
-/** How a fake node signs the answers it makes up: its signed time, and the signature over an answer. */
+/** How a fake node signs the answers it makes up: its signed time, and the ECDSA and ML-DSA signatures over an answer. */
 export interface FakeSigning {
   timeMs(): number;
   signature(answer: MadeUpAnswer): Promise<string>;
+  /** Null for a node that sends no `X-Engine-Signature-PQ`. */
+  pqSignature(answer: MadeUpAnswer): string | null;
 }
 
 /** For a verifier that accepts every answer: any signature, at a time near where the tests' clocks start. */
-export const UNCHECKED: FakeSigning = { timeMs: () => 1, signature: async () => "0x" };
+export const UNCHECKED: FakeSigning = { timeMs: () => 1, signature: async () => "0x", pqSignature: () => null };
 
 /** The published mock enclave key, 32 bytes of 0x43 (the engine's `tee.use_published_mock_key`), whose address is `VECTORS.signer`. */
 export const MOCK_ENCLAVE_KEY: Hex = `0x${"43".repeat(32)}`;
+/** The published mock enclave's ML-DSA-65 seed, whose key is `VECTORS.pq_public_key`, and another enclave's, as the vectors publish them. */
+export const MOCK_PQ_SEED = vectors.pq_seed as Hex; // the vectors hold it as 0x hex
+/** The published mock enclave's ML-DSA-65 public key, in standard base64. */
+export const MOCK_PQ_KEY: string = vectors.pq_public_key;
+export const OTHER_PQ_SEED = vectors.other_pq_seed as Hex; // the vectors hold it as 0x hex
+
+/** The ML-DSA-65 private key `seed` derives, through the test's own Node: PKCS #8 holding the 32-byte seed (OID 2.16.840.1.101.3.4.3.18). */
+const pqPrivateKey = (seed: Hex) => createPrivateKey({ key: Buffer.concat([Buffer.from("3034020100300b060960864801650304031204228020", "hex"), Buffer.from(seed.slice(2), "hex")]), format: "der", type: "pkcs8" });
+
+/** The standard base64 ML-DSA-65 public key `seed` derives, as an attestation serves it. */
+export function pqPublicKeyOf(seed: Hex): string {
+  const jwk = createPublicKey(pqPrivateKey(seed)).export({ format: "jwk" });
+  if (typeof jwk.pub !== "string") throw new Error("Node exported no ML-DSA public key");
+  return Buffer.from(jwk.pub, "base64url").toString("base64");
+}
+
+/** The ML-DSA-65 signature an enclave holding `seed` makes over `digest`: over `engine.hybrid.v1` and the digest, with an empty context, in standard base64. */
+export function pqSign(seed: Hex, digest: Hex): string {
+  return signMessage(null, Buffer.concat([Buffer.from("engine.hybrid.v1"), hexToBytes(digest)]), pqPrivateKey(seed)).toString("base64");
+}
 
 /**
- * Signs as an enclave holding `key()` for `deployment` at `timeMs()`, over the response digest engine-wire defines (`response_digest`:
- * the tag, chain id, vault, challenge, time, seq, status, request hash and the two body hashes), so the real verifier checks it.
+ * Signs as an enclave holding `key()` and the ML-DSA seed `pqSeed()` for `deployment` at `timeMs()`, over the response digest engine-wire
+ * defines (`response_digest`: the tag, chain id, vault, challenge, time, seq, status, request hash and the two body hashes), so the real
+ * verifier checks both signatures.
  */
-export function enclaveSigning(deployment: { chainId: number; vault: string }, timeMs: () => number, key: () => Hex = () => MOCK_ENCLAVE_KEY): FakeSigning {
+export function enclaveSigning(deployment: { chainId: number; vault: string }, timeMs: () => number, key: () => Hex = () => MOCK_ENCLAVE_KEY, pqSeed: () => Hex = () => MOCK_PQ_SEED): FakeSigning {
+  const digest = (answer: MadeUpAnswer) => {
+    const request = sha256(concat([toBytes(answer.method), new Uint8Array([0]), toBytes(answer.pathAndQuery)]), "bytes");
+    return keccak256(concat([
+      toBytes("engine.response.v1"), numberToBytes(deployment.chainId, { size: 8 }), hexToBytes(deployment.vault as Hex), hexToBytes(`0x${answer.challenge}`),
+      numberToBytes(answer.timeMs, { size: 8 }), numberToBytes(answer.seq, { size: 8 }), numberToBytes(answer.status, { size: 2 }),
+      request, sha256(new Uint8Array(), "bytes"), sha256(toBytes(answer.body), "bytes"),
+    ]));
+  };
   return {
     timeMs,
-    signature: (answer) => {
-      const request = sha256(concat([toBytes(answer.method), new Uint8Array([0]), toBytes(answer.pathAndQuery)]), "bytes");
-      const digest = keccak256(concat([
-        toBytes("engine.response.v1"), numberToBytes(deployment.chainId, { size: 8 }), hexToBytes(deployment.vault as Hex), hexToBytes(`0x${answer.challenge}`),
-        numberToBytes(answer.timeMs, { size: 8 }), numberToBytes(answer.seq, { size: 8 }), numberToBytes(answer.status, { size: 2 }),
-        request, sha256(new Uint8Array(), "bytes"), sha256(toBytes(answer.body), "bytes"),
-      ]));
-      return sign({ hash: digest, privateKey: key(), to: "hex" });
-    },
+    signature: (answer) => sign({ hash: digest(answer), privateKey: key(), to: "hex" }),
+    pqSignature: (answer) => pqSign(pqSeed(), digest(answer)),
   };
 }
 
-/** A node's mock attestation naming `address`, as `GET /v1/attestation` serves it: the bundle, its binding report data, and the mock quote. */
-export function mockAttestation(address: string): string {
-  const bundle = Buffer.concat([Buffer.from("engine.attestation.v1"), Buffer.from(address.slice(2), "hex"), Buffer.alloc(32, 1), Buffer.alloc(32, 2)]);
+/**
+ * A node's mock attestation naming `address` and the ML-DSA key `pqPublicKey`, as `GET /v1/attestation` serves it: the v2 bundle, its
+ * binding report data, and the mock quote; with no key, the alpha's v1 bundle of the address alone.
+ */
+export function mockAttestation(address: string, pqPublicKey: string | null = MOCK_PQ_KEY): string {
+  const key = pqPublicKey === null ? null : Buffer.from(pqPublicKey, "base64");
+  const fields = [Buffer.from(address.slice(2), "hex"), Buffer.alloc(32, 1), Buffer.alloc(32, 2)];
+  const bundle = key === null ? Buffer.concat([Buffer.from("engine.attestation.v1"), ...fields]) : Buffer.concat([Buffer.from("engine.attestation.v2"), ...fields, hexToBytes(keccak256(key))]);
   const reportData = Buffer.concat([createHash("sha256").update(bundle).digest(), Buffer.alloc(32)]);
   return JSON.stringify({
     provider: "mock", enclave_address: address, config_sha256: hex(Buffer.alloc(32, 1)), tls_public_key_sha256: hex(Buffer.alloc(32, 2)),
+    ...(pqPublicKey === null ? {} : { pq_public_key: pqPublicKey }),
     bundle: hex(bundle), report_data: hex(reportData), quote: hex(Buffer.concat([Buffer.from("MOCK-ATTESTATION-NOT-A-TEE:"), reportData])),
   });
 }
@@ -70,6 +101,8 @@ export interface SignedReply {
   status: number;
   body: string;
   signature: string;
+  /** The ML-DSA signature, which a node of the alpha's release omits. */
+  pqSignature?: string | null;
   timeMs: number;
   seq: number;
   /** A `Retry-After` header the answer carries. */
@@ -103,8 +136,9 @@ export class FakeNode {
     return route ? route(headers.get("X-Engine-Challenge")) : new Response('{"error":"not found"}', { status: 404 });
   };
 
-  attestation(address: () => string): void {
-    this.routes.set("/v1/attestation", () => new Response(mockAttestation(address())));
+  /** Serves a mock attestation naming `address()` and the key `pqPublicKey()`, the published mock enclave's by default. */
+  attestation(address: () => string, pqPublicKey: () => string | null = () => MOCK_PQ_KEY): void {
+    this.routes.set("/v1/attestation", () => new Response(mockAttestation(address(), pqPublicKey())));
   }
 
   /** Answers `GET path` with `status` and `body`, signed with the node's own signing for each request's challenge. */
@@ -112,17 +146,21 @@ export class FakeNode {
     this.routes.set(path, async (challenge) => {
       const echoed = challenge ?? "0".repeat(64);
       const timeMs = this.signing.timeMs();
-      const signature = await this.signing.signature({ challenge: echoed, method: "GET", pathAndQuery: path, status, body, timeMs, seq });
-      return new Response(body, { status, headers: { [SIGNATURE_HEADER]: signature, [TIME_HEADER]: String(timeMs), [SEQ_HEADER]: String(seq), [CHALLENGE_HEADER]: echoed } });
+      const answer = { challenge: echoed, method: "GET", pathAndQuery: path, status, body, timeMs, seq };
+      const [signature, pq] = [await this.signing.signature(answer), this.signing.pqSignature(answer)];
+      return new Response(body, { status, headers: { [SIGNATURE_HEADER]: signature, ...(pq === null ? {} : { [PQ_SIGNATURE_HEADER]: pq }), [TIME_HEADER]: String(timeMs), [SEQ_HEADER]: String(seq), [CHALLENGE_HEADER]: echoed } });
     });
   }
 
   signed(path: string, reply: () => SignedReply): void {
     // The node echoes the request's challenge, or 32 zero bytes when it sent none.
     this.routes.set(path, (challenge) => {
-      const { status, body, signature, timeMs, seq, retryAfter } = reply();
+      const { status, body, signature, pqSignature, timeMs, seq, retryAfter } = reply();
       const echoed = challenge ?? "0".repeat(64);
-      return new Response(body, { status, headers: { [SIGNATURE_HEADER]: signature, [TIME_HEADER]: String(timeMs), [SEQ_HEADER]: String(seq), [CHALLENGE_HEADER]: echoed, ...(retryAfter === undefined ? {} : { "Retry-After": retryAfter }) } });
+      const headers: Record<string, string> = { [SIGNATURE_HEADER]: signature, [TIME_HEADER]: String(timeMs), [SEQ_HEADER]: String(seq), [CHALLENGE_HEADER]: echoed };
+      if (pqSignature !== undefined && pqSignature !== null) headers[PQ_SIGNATURE_HEADER] = pqSignature;
+      if (retryAfter !== undefined) headers["Retry-After"] = retryAfter;
+      return new Response(body, { status, headers });
     });
   }
 }
@@ -206,10 +244,43 @@ export const settle = async (): Promise<void> => {
   for (let i = 0; i < 50; i++) await Promise.resolve();
 };
 
+/** A frame checker that accepts every frame and point, each confirmed as it arrives. */
+export const acceptingFrames = (): FrameChecker => ({
+  verify: (text) => ({ ok: true, msg: (JSON.parse(text) as { msg: string }).msg }), confirmPoint: () => ({ ok: true }), check: () => ({ ok: true }),
+  confirmedOffset: () => null, waiting: () => false, free: () => {},
+});
+
+/**
+ * A frame checker that takes every signature as valid and follows chain points as the verifier does: a frame carrying `pq`, or a bare
+ * point, confirms itself and every frame before it, and the oldest unconfirmed frame waits for one at most `budgetMs` on the caller's clock.
+ */
+export function scriptedFrames(budgetMs = 7_000): FrameChecker {
+  let failed: string | null = null;
+  let waitingSince: number | null = null;
+  let newest: string | null = null;
+  let confirmed: string | null = null;
+  const refuse = (reason: string) => ({ ok: false as const, reason: (failed = failed ?? reason) });
+  const check = (nowMs: number) => (failed !== null ? refuse(failed) : waitingSince !== null && nowMs - waitingSince > budgetMs ? refuse("no chain point in time") : { ok: true as const });
+  const confirm = () => { waitingSince = null; confirmed = newest; };
+  return {
+    verify: (text, nowMs) => {
+      const checked = check(nowMs);
+      if (!checked.ok) return checked;
+      const frame = JSON.parse(text) as { msg: string; pq?: string };
+      newest = (JSON.parse(frame.msg) as { offset?: string }).offset ?? newest;
+      if (frame.pq !== undefined) confirm();
+      else waitingSince = waitingSince ?? nowMs;
+      return { ok: true, msg: frame.msg };
+    },
+    confirmPoint: (_text, nowMs) => { const checked = check(nowMs); if (checked.ok) confirm(); return checked; },
+    check, confirmedOffset: () => confirmed, waiting: () => waitingSince !== null, free: () => {},
+  };
+}
+
 /** A verifier that accepts every answer, for tests of what the client does with an answer once it verifies. */
 export const acceptAll: Verifier = {
   verifyAttestation: () => ({ ok: false, reason: "unused" }),
-  verifyMockAttestation: () => ({ ok: true, enclave: { address: "0x0000000000000000000000000000000000000001", release: null, config: null } }),
+  verifyMockAttestation: () => ({ ok: true, enclave: { address: "0x0000000000000000000000000000000000000001", pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }),
   verifyResponse: (input) => ({ ok: true, response: { timeMs: Number(input.time) } }),
-  openFrames: () => ({ verify: (text) => ({ ok: true, msg: (JSON.parse(text) as { msg: string }).msg }) }),
+  openFrames: acceptingFrames,
 };

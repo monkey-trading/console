@@ -21,7 +21,7 @@ function rig(devDigests: readonly string[], sockets: FakeSocket[] = []) {
   const clock = { now: markets.time_ms };
   const client = new LiveEngineClient({
     origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: markets.vault, heartbeatMs: 5_000, loadVerifier: async () => dev,
-    releases: [], devDigests, acceptsMock: true, fetch: node.fetch, openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler, nowMs: () => clock.now,
+    releases: [], devDigests, acceptsMock: true, fetch: node.fetch, openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler, monotonicMs: () => 0, nowMs: () => clock.now,
   });
   const attestations = () => node.requests.filter((r) => r.path === "/v1/attestation").length;
   return { client, scheduler, clock, attestations };

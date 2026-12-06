@@ -121,7 +121,7 @@ describe("a fresh wallet at tier 0", () => {
     let text: string | undefined;
     for (let i = 0; i < 40 && text === undefined; i += 1) {
       await cancelOrder(rig.store, 999_999);
-      text = snapshot().notices.orders?.text.startsWith("Requests are coming faster") ? snapshot().notices.orders?.text : undefined;
+      text = snapshot().notices.orders?.text.startsWith("Your request was not processed. You are sending requests faster") ? snapshot().notices.orders?.text : undefined;
     }
     expect(text, `the 429s the node answered: ${JSON.stringify(rig.limited)}`).toBe("You are sending requests faster than volume tier 0 allows, which is 3 per second, so your request was not processed. Wait a moment and try again.");
     // The tier's own refusal is signed by the enclave, so the client reads the tier and rate from it.

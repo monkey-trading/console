@@ -113,7 +113,7 @@ describe("what the build trusts", () => {
     const client = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: markets.vault, heartbeatMs: 5_000,
       loadVerifier: async () => { if (++attempts === 1) throw new Error("The verifier's WebAssembly does not match the build's pin."); return dev; },
-      releases: [], acceptsMock: true, fetch: node.fetch, openSocket: () => { throw new Error("unused"); }, scheduler: new FakeScheduler(), nowMs: () => markets.time_ms,
+      releases: [], acceptsMock: true, fetch: node.fetch, openSocket: () => { throw new Error("unused"); }, scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => markets.time_ms,
     });
     await expect(client.verify()).resolves.toMatchObject({ kind: "unverified", reason: expect.stringContaining("pin") });
     await expect(client.verify()).resolves.toEqual({ kind: "mock" });
@@ -203,7 +203,7 @@ describe("a stream replaced while the node is being verified", () => {
     const client = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: markets.vault, heartbeatMs: 5_000, loadVerifier: async () => acceptAll,
       releases: [], acceptsMock: true, fetch: node.fetch, openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
-      scheduler: new FakeScheduler(), nowMs: () => markets.time_ms,
+      scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => markets.time_ms,
     });
     // React's setup, cleanup, setup: the first stream is stopped while its open still waits on the verifier.
     client.subscribe(() => {})();

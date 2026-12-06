@@ -2,7 +2,16 @@
 
 import type { EngineEvent, MarketId, StreamMessage } from "../engine/types";
 import { describeEvent } from "../messages";
-import type { FeedLine } from "./state";
+
+export interface FeedLine {
+  id: number;
+  ts: number;
+  text: string;
+  /** The account the line is about, when it is about one. */
+  account?: string;
+  /** The log message the line comes from, whose withdrawal takes the line with it. */
+  offset?: string;
+}
 
 export const FEED_LIMIT = 150;
 
@@ -31,7 +40,7 @@ export function feedFrom(messages: readonly StreamMessage[], markets: readonly {
     message.events.flatMap((event) => {
       if (!isMine(event, mine)) return [];
       const text = describeEvent(event, symbolOf);
-      return text === null ? [] : [{ id: nextId(), ts: message.ts, text, ...("account" in event && event.account !== null ? { account: event.account.toLowerCase() } : {}) }];
+      return text === null ? [] : [{ id: nextId(), ts: message.ts, text, offset: message.offset, ...("account" in event && event.account !== null ? { account: event.account.toLowerCase() } : {}) }];
     }),
   );
   return lines.reverse().slice(0, FEED_LIMIT);

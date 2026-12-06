@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The live client's dev scenario: starts an engine dev node, runs the live client against it with a
-# tampering proxy in between, and checks that reads equal curl and that a flipped byte, a replayed
-# response, a dropped stream frame, and a mock attestation in a production build are each refused.
+# tampering proxy in between, and checks that reads equal curl and verify with both signatures, that
+# stream frames are confirmed by the server's chain points, and that a flipped byte, a replayed
+# response, a stripped or altered ML-DSA signature, stripped or altered chain points, a dropped
+# stream frame, and a mock attestation in a production build are each refused.
 #
 # Needs Node, curl, and either ENGINE_BIN (a built `engine` binary) with ENGINE_DIR (the engine
 # checkout holding config/dev.toml), or just ENGINE_DIR to build and run it with Cargo; set
@@ -62,4 +64,4 @@ done
 cd "$root"
 # The dev node's certificate is self-signed.
 NODE_TLS_REJECT_UNAUTHORIZED=0 ENGINE_NODE_URL="$api" nice -n 10 npx vitest run --config vitest.live.config.ts scripts/live/dev-live-client.live.test.ts
-echo "PASS: signed reads verify; tamper, replay, gap and mock-in-production are refused"
+echo "PASS: signed reads verify with both signatures and frames are confirmed; tamper, a bad ML-DSA signature or chain point, replay, gap and mock-in-production are refused"

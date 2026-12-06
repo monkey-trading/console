@@ -122,7 +122,7 @@ function client(status: number, body: unknown) {
     origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: "0x00000000000000000000000000000000000000bb", heartbeatMs: 5_000,
     loadVerifier: async () => acceptAll, releases: [], acceptsMock: true, fetch: node.fetch,
     openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
-    scheduler, nowMs: () => 1_000, challenge: () => "ab".repeat(32),
+    scheduler, monotonicMs: () => 0, nowMs: () => 1_000, challenge: () => "ab".repeat(32),
   });
   const servers: (ServerRead | null)[] = [];
   live.watch((event: ClientEvent) => { if (event.type === "server") servers.push(event.server); });

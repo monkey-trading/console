@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AttestationStatus } from "@/lib/engine/attestation";
 import { dev } from "@/lib/engine/live-setup";
+import { MOCK_PQ_KEY } from "@/lib/engine/test-kit";
 import { SIGNER_AWAITING_VAULT, SIGNER_CONFLICT, SIGNER_SUPERSEDED } from "@/lib/engine/signer-naming";
 import { NodeTrust } from "@/lib/engine/trust";
 import { NotSentError } from "@/lib/engine/trust-errors";
@@ -24,7 +25,7 @@ const HARDWARE = JSON.stringify({ provider: "sev_snp", config_sha256: `0x${"c0".
 
 /** A trust that reads a hardware quote naming `held.address`, with no wallet to read the vault. */
 async function attested(held: { address: string }) {
-  const verifier: Verifier = { ...dev, verifyAttestation: () => ({ ok: true as const, enclave: { address: held.address, release: "r", config: "c" } }) };
+  const verifier: Verifier = { ...dev, verifyAttestation: () => ({ ok: true as const, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: "r", config: "c" } }) };
   const trust = new NodeTrust({
     attestation: async () => HARDWARE, collateral: async () => "{}", verifier: async () => verifier, releases: [], devDigests: [], acceptsMock: true, nowMs: () => 0,
     vaultFacts: () => null, onStatus: () => {}, onEnclaveChanged: () => {},
@@ -127,7 +128,7 @@ describe("a node refused for the signer the vault names", () => {
       await lift(node);
       expect(trust.status.kind).toBe("attested");
       expect(trust.refuses(lifted)).toBe(false);
-      await expect(trust.signer()).resolves.toBe(lifted);
+      await expect(trust.signer()).resolves.toEqual({ address: lifted, pqPublicKey: MOCK_PQ_KEY });
     });
   }
 

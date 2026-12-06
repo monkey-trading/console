@@ -48,7 +48,8 @@ describe("the stream envelope", () => {
   it("refuses anything that is not a signed envelope or a known message", () => {
     expect(parseSignedFrame("not json")).toBeNull();
     expect(parseSignedFrame("[]")).toBeNull();
-    expect(parseSignedFrame(JSON.stringify({ ...frames[0], v: 2 }))).toBeNull();
+    expect(parseSignedFrame(JSON.stringify({ ...frames[0], v: 3 }))).toBeNull();
+    expect(parseSignedFrame(JSON.stringify({ ...frames[0], pq: 7 }))).toBeNull();
     expect(parseSignedFrame(JSON.stringify({ ...frames[0], n: 1.5 }))).toBeNull();
     expect(parseSignedFrame(JSON.stringify({ ...frames[0], msg: { type: "heartbeat" } }))).toBeNull();
     expect(parseSignedFrame(JSON.stringify({ n: 0, time: 1, msg: "{}", sig: "0x" }))).toBeNull();

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AttestationStatus } from "./attestation";
 import { LiveEngineClient } from "./live";
 import { SIGNER_CONFLICT, SIGNER_SUPERSEDED, SIGNER_UNREAD } from "./signer-naming";
-import { acceptAll, FakeNode, FakeScheduler, FakeSocket, OPERATOR_CLAIM, settle } from "./test-kit";
+import { acceptAll, FakeNode, FakeScheduler, FakeSocket, MOCK_PQ_KEY, OPERATOR_CLAIM, settle } from "./test-kit";
 import { UntrustedError } from "./trust";
 import { RefusedAnswer } from "./trust-errors";
 import { vectorResponse } from "./test-vectors";
@@ -29,7 +29,7 @@ function client(verifier: Verifier = acceptAll) {
   const live = new LiveEngineClient({
     origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: vectorResponse("markets").vault, heartbeatMs: 5_000,
     loadVerifier: async () => verifier, releases: [], acceptsMock: true, fetch: fetchThrough,
-    openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler: new FakeScheduler(), nowMs: () => 1, challenge: () => "ab".repeat(32),
+    openSocket: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; }, scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => 1, challenge: () => "ab".repeat(32),
   });
   const reply = (path: string, body: object) => node.signed(path, () => ({ status: 200, body: JSON.stringify(body), signature: "0x", timeMs: 1, seq: 1 }));
   const operator = (signer: { epoch: number; address: string } | null, enclave: string = ENCLAVE) => reply(OPERATOR_CLAIM, { operator: ENCLAVE, pending_rotation: null, rotation_enabled: true, last_election: null, enclave, ...(signer === null ? {} : { signer }) });
@@ -159,7 +159,7 @@ describe("an answer in flight", () => {
 
   it("is discarded when the node now signs as the key a later epoch names, with no wallet to say so", async () => {
     const held = { address: ENCLAVE };
-    const attests: Verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true, enclave: { address: held.address, release: null, config: null } }) };
+    const attests: Verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
     const { live, node, operator, reply, gates } = client(attests);
     operator({ epoch: 5, address: ENCLAVE });
     reply("/v1/markets", []);
@@ -180,7 +180,7 @@ describe("an answer in flight", () => {
   it("is discarded when the node now signs as another key named at the same epoch, and once a later epoch names that key (monkey-trading/console#381)", async () => {
     for (const lands of ["at the same epoch", "at the later epoch"] as const) {
       const held = { address: ENCLAVE };
-      const attests: Verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true, enclave: { address: held.address, release: null, config: null } }) };
+      const attests: Verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
       const { live, node, operator, reply, gates } = client(attests);
       operator({ epoch: 5, address: ENCLAVE });
       reply("/v1/markets", []);

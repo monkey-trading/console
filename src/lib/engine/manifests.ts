@@ -12,7 +12,18 @@ export interface PinnedRelease {
   launchDigest: `0x${string}`;
   /** The guest policy it launches with, `measurement.json`'s `policy`. */
   policy: `0x${string}`;
-  /** The lowest reported TCB a quote from it is accepted at. */
+  /** The SEV features each vCPU launches with, `measurement.json`'s `guest_features`, which must include Secure TSC. */
+  guestFeatures: `0x${string}`;
+  /** Each CPU model a quote from it is accepted from, with the lowest reported TCB accepted from that model. */
+  cpuModels: readonly PinnedCpuModel[];
+}
+
+/** A CPU model a release accepts, as its `release.toml` lists it under `[[cpu_models]]`. */
+export interface PinnedCpuModel {
+  productName: string;
+  family: number;
+  model: number;
+  stepping: number;
   minimumTcb: { bootLoader: number; tee: number; snp: number; microcode: number };
 }
 

@@ -69,6 +69,8 @@ export type ClientEvent =
   | { type: "signer" }
   /** Why the stream was dropped, written for the user. */
   | { type: "problem"; reason: string }
+  /** Log messages the stream showed that no chain point confirmed and no later connection sent again, by offset: what they showed is withdrawn. */
+  | { type: "unconfirmed"; offsets: readonly string[] }
   /** A signed checkpoint the stream carried: the vault is about to be posted its root. */
   | { type: "checkpoint"; seq: number }
   /** An executable quote for the account the console asked about. */

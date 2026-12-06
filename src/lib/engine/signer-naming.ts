@@ -8,6 +8,7 @@
  */
 
 import { notReady } from "./trust-errors";
+import type { EnclaveIdentity } from "./verifier";
 
 /** A signer epoch and the key the vault names at it. */
 export interface NamedSigner {
@@ -67,7 +68,7 @@ export function raised(floor: SignerFloor | null, named: Readonly<SignerFloor>):
 
 export class SignerNaming {
   /** `operatorClaim` reads the node's own word, under an enclave just verified; absent where nothing can. `onRaised` hears each rise of the highest epoch seen, or a second key named at it, once the judgement that raised it is settled (monkey-trading/console#377, #381). */
-  constructor(private readonly operatorClaim?: (address: string) => Promise<OperatorClaim>, private readonly onRaised: () => void = () => undefined) {}
+  constructor(private readonly operatorClaim?: (signer: EnclaveIdentity) => Promise<OperatorClaim>, private readonly onRaised: () => void = () => undefined) {}
 
   /** The highest epoch seen and the key the vault names at it, none once two were named at it. */
   private named: SignerFloor | null = null;
@@ -108,7 +109,7 @@ export class SignerNaming {
   }
 
   /**
-   * Why a node that attested `address` is refused for the signer the vault names, or null: its own signed word on it is read before any
+   * Why a node that attested `signer` is refused for the signer the vault names, or null: its own signed word on it is read before any
    * other answer is taken, so a node the vault no longer names is refused at the first check, not at the first operator read; an enclave
    * put aside earlier stays refused unless that word names it again at a later epoch, or, for one a read of the vault put aside, until a
    * read of the vault names it. A node that states none (one that predates the
@@ -118,10 +119,11 @@ export class SignerNaming {
    * asked for checks it again. A refusal past the node's own word with no read of the vault is one a read naming the enclave would have
    * lifted (`vaultLifts`, monkey-trading/console#379).
    */
-  async refusal(address: string, vaultJudged: boolean): Promise<SignerRefusal | null> {
+  async refusal(signer: EnclaveIdentity, vaultJudged: boolean): Promise<SignerRefusal | null> {
+    const { address } = signer;
     let claim: OperatorClaim;
     try {
-      claim = (await this.operatorClaim?.(address)) ?? {};
+      claim = (await this.operatorClaim?.(signer)) ?? {};
     } catch (error) {
       return { reason: `${SIGNER_UNREAD} ${error instanceof Error ? error.message : "The request failed."}`, vaultLifts: false, ...(notReady(error) ? { notReady: true as const } : {}) };
     }

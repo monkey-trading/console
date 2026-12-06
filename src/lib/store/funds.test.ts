@@ -33,6 +33,14 @@ describe("applyFeedEvent", () => {
     expect(applyFeedEvent(base(), { type: "feed", status: "stale" })).toBeNull();
   });
 
+  it("takes away the activity lines and the account notice of messages no chain point confirmed, and nothing else", () => {
+    const line = (id: number, offset?: string) => ({ id, ts: 1, text: `line ${id}`, ...(offset === undefined ? {} : { offset }) });
+    const state = { ...base(), feed: [line(3, "1206:0"), line(2, "1205:0"), line(1)], notices: { account: { id: 9, tone: "info" as const, text: "Your order filled.", offset: "1206:0" }, feed: { id: 8, tone: "error" as const, text: "Updates stopped." } } };
+    expect(applyFeedEvent(state, { type: "unconfirmed", offsets: ["1206:0"] })).toEqual({ feed: [line(2, "1205:0"), line(1)], notices: { feed: state.notices.feed } });
+    expect(applyFeedEvent(state, { type: "unconfirmed", offsets: ["1205:0"] })).toEqual({ feed: [line(3, "1206:0"), line(1)], notices: state.notices });
+    expect(applyFeedEvent(state, { type: "unconfirmed", offsets: ["1300:0"] })).toBeNull();
+  });
+
   it("drops every quote when the node refuses the request, and ignores a refusal with no wallet", () => {
     const state = { ...base(), quotes: { 1: quote(ME) } };
     expect(applyFeedEvent(state, { type: "quote_error", error: "uncredited" })).toEqual({ quotes: {}, quoteError: "uncredited" });

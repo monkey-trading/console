@@ -8,7 +8,7 @@ import { digestNamed, isConfigHash, manifestText, releaseName } from "./release-
 
 const DIGEST = `0x${"5a".repeat(48)}` as const;
 const CONFIG = `0x${"c0".repeat(32)}` as const;
-const RELEASE: PinnedRelease = { name: "v1", launchDigest: DIGEST, policy: "0x30000", minimumTcb: { bootLoader: 1, tee: 2, snp: 8, microcode: 115 } };
+const RELEASE: PinnedRelease = { name: "v1", launchDigest: DIGEST, policy: "0x30000", guestFeatures: "0x201", cpuModels: [{ productName: "Genoa", family: 0x19, model: 0xa0, stepping: 0x02, minimumTcb: { bootLoader: 1, tee: 2, snp: 8, microcode: 115 } }] };
 
 describe("isConfigHash", () => {
   it("takes 0x and 64 lowercase hex digits, and nothing else the node could send", () => {
@@ -49,15 +49,18 @@ describe("digestNamed", () => {
 
 describe("manifestText", () => {
   it("writes the release manifest the verifier reads, with the attested config", () => {
-    expect(manifestText(RELEASE, CONFIG)).toBe(`name = "v1"
+    expect(manifestText(RELEASE, CONFIG)).toBe(`format = 2
+name = "v1"
 launch_digest = "${DIGEST}"
 policy = "0x30000"
+guest_features = "0x201"
 
-[minimum_tcb]
-boot_loader = 1
-tee = 2
-snp = 8
-microcode = 115
+[[cpu_models]]
+product_name = "Genoa"
+family = 0x19
+model = 0xa0
+stepping = 0x2
+minimum_tcb = { boot_loader = 1, tee = 2, snp = 8, microcode = 115 }
 
 [config_hashes]
 "attested" = "${CONFIG}"

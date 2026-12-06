@@ -1,69 +1,20 @@
-/** The signed WebSocket stream: verifies each frame in order, tracks staleness, and reconnects at the live end. */
+/** The signed WebSocket stream: verifies each frame in order with its chain points, tracks staleness, and reconnects after what was confirmed. */
 
 import type { FeedStatus } from "./attestation";
+import { FrameSession, isBarePoint, resumeQuery, type Resume } from "./live-frames";
 import { NoticeWatch } from "./live-notice";
-import type { StatusNotice } from "./notice-types";
-import type { ServerStatus } from "./status-types";
+import type { QuoteRequest, Socket, StreamDeps } from "./live-stream-deps";
 import { CLOCK_TOLERANCE_MS } from "./transport";
-import type { NodeTrust } from "./trust";
-import type { Address, MarketId, MarketQuote, SignedWithdrawal, StreamMessage } from "./types";
-import type { Verifier } from "./verifier";
-import { parseFrameMessage, parseSignedFrame, type CheckpointEntry } from "./wire";
+import type { Address } from "./types";
+import type { EnclaveIdentity } from "./verifier";
+import { parseFrameMessage, parseSignedFrame } from "./wire";
+
+export type { QuoteRequest, Scheduler, Socket, StreamDeps } from "./live-stream-deps";
 
 /** The feed is stale after this many heartbeat intervals without a valid frame. */
 export const STALE_AFTER_INTERVALS = 3;
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 15_000;
-
-export interface Scheduler {
-  setTimeout(run: () => void, ms: number): unknown;
-  clearTimeout(handle: unknown): void;
-}
-
-/** The part of a WebSocket the stream uses. */
-export type Socket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "onerror" | "close" | "send">;
-
-/** The account and markets whose executable quotes the connection asks for. */
-export interface QuoteRequest {
-  account: Address;
-  markets: MarketId[];
-}
-
-export interface StreamDeps {
-  /** `wss://host[:port]`. */
-  origin: string;
-  chainId: number;
-  vault: string;
-  heartbeatMs: number;
-  /** The verifier, loaded by the time a connection opens. */
-  verifier(): Verifier;
-  trust: NodeTrust;
-  openSocket(url: string): Socket;
-  scheduler: Scheduler;
-  nowMs(): number;
-  challenge(): string;
-  onMessage(message: StreamMessage): void;
-  /** An executable quote for the account the connection asked about. */
-  onQuote(quote: MarketQuote): void;
-  /** The node refused the connection's quote request. */
-  onQuoteError(error: string): void;
-  /** A signed withdrawal authorization, for any account. */
-  onWithdrawal(withdrawal: SignedWithdrawal): void;
-  /** A signed checkpoint the stream carried: the state root the enclave committed at `seq`. */
-  onCheckpoint(checkpoint: CheckpointEntry): void;
-  /** Whether a connection asks for the server's operating state, once the node is trusted: false for a node that predates it, which refuses the query. Never rejects. */
-  statusFrames(): Promise<boolean>;
-  /** The server's operating state, when a connection opens and each time it changes. */
-  onStatus(status: ServerStatus): void;
-  /** `GET /v1/notice`, signed. */
-  readNotice(): Promise<unknown>;
-  /** The operator's status notice, or null for none: read before a connection opens, then when it opens and each time it changes. */
-  onNotice(notice: StatusNotice | null): void;
-  /** `time` is the signed time of the frame that made the feed live. */
-  onFeed(status: FeedStatus, time?: number): void;
-  /** Why a connection was dropped, for the log of what the user is told. */
-  onProblem(reason: string): void;
-}
 
 /** One signed stream that stays open, at most one socket at a time. */
 export class LiveStream {
@@ -86,6 +37,12 @@ export class LiveStream {
   private sent: { account: Address; op: string; refused: boolean; again: boolean } | null = null;
   /** Whether the socket has opened, so it can carry the quote request. */
   private connected = false;
+  /** The open connection's chain points and what it showed; null between connections. */
+  private session: FrameSession | null = null;
+  /** Where the next connection resumes, once one has ended; null at the start. */
+  private resume: Resume | null = null;
+  /** When the last frame was verified, on the device clock. */
+  private lastFrameMs = 0;
 
   /** The operator's status notice, read before each connection asks for its frames, which a node that predates the route is not asked for. */
   private readonly notice = new NoticeWatch({ read: () => this.deps.readNotice(), report: (notice) => this.deps.onNotice(notice) });
@@ -125,11 +82,18 @@ export class LiveStream {
     if (!this.stopped && this.socket !== null) this.fail(reason);
   }
 
+  /** The offset of the newest log message a chain point confirmed, which a connection that ends is resumed after; null before one. */
+  confirmedOffset(): string | null {
+    return this.session?.confirmedOffset ?? this.resume?.after ?? null;
+  }
+
   stop(): void {
     this.stopped = true;
     this.generation++;
     this.notice.stop();
     this.connected = false;
+    this.endSession();
+    this.resume = null; // a stream started again begins at the live end
     this.clearTimers();
     this.socket?.close();
     this.socket = null;
@@ -141,6 +105,12 @@ export class LiveStream {
     this.watchdog = this.retry = null;
   }
 
+  /** Ends the open connection's session, keeping where the next one resumes. */
+  private endSession(): void {
+    if (this.session !== null) this.resume = this.session.end(this.lastFrameMs);
+    this.session = null;
+  }
+
   private setFeed(status: FeedStatus, time?: number): void {
     if (status === this.feed) return;
     this.feed = status;
@@ -150,7 +120,7 @@ export class LiveStream {
   private async open(): Promise<void> {
     if (this.stopped) return;
     const generation = ++this.generation;
-    let signer: string;
+    let signer: EnclaveIdentity;
     try {
       signer = await this.deps.trust.signer();
     } catch (error) {
@@ -162,9 +132,18 @@ export class LiveStream {
     const [status, notice] = await Promise.all([this.deps.statusFrames(), this.notice.frames()]);
     if (generation !== this.generation || this.stopped) return;
     const challenge = this.deps.challenge();
-    // Every connection starts at the live end of the log; the store reads what an outage missed.
-    const path = `/v1/stream?signed=1${status ? "&status=1" : ""}${notice ? "&notice=1" : ""}&challenge=${challenge}`;
-    const frames = this.deps.verifier().openFrames({ signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, pathAndQuery: path });
+    // A connection resumes after the newest confirmed log message, to send again what was shown after it; the first, and one after a long
+    // outage, starts at the live end, and the store reads what the outage missed.
+    const { query, withdrawn } = resumeQuery(this.resume, this.deps.nowMs());
+    if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawn.map((shown) => shown.offset));
+    const path = `/v1/stream?signed=1${status ? "&status=1" : ""}${notice ? "&notice=1" : ""}${query}&challenge=${challenge}`;
+    const frames = this.deps.verifier().openFrames({ signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, pathAndQuery: path, heartbeatMs: this.deps.heartbeatMs });
+    const session = new FrameSession(frames, query === "" ? null : this.resume, {
+      scheduler: this.deps.scheduler, monotonicMs: () => this.deps.monotonicMs(), heartbeatMs: this.deps.heartbeatMs,
+      onDeadline: (reason) => { if (generation === this.generation) this.fail(`An update from the server failed verification: ${reason}.`, signer.address); },
+    });
+    this.session = session;
+    this.resume = null;
     let expected = 0;
     const socket = this.deps.openSocket(this.deps.origin + path);
     this.socket = socket;
@@ -179,13 +158,18 @@ export class LiveStream {
     socket.onmessage = (event) => {
       if (generation !== this.generation) return;
       const text = typeof event.data === "string" ? event.data : null;
+      if (text !== null && isBarePoint(text)) {
+        const confirmed = session.confirmPoint(text);
+        return confirmed.ok ? undefined : this.fail(`An update from the server failed verification: ${confirmed.reason}.`, signer.address);
+      }
       const frame = text === null ? null : parseSignedFrame(text);
       if (text === null || frame === null) return this.fail("The server sent an update that was not signed.");
       if (frame.n !== expected) return this.fail("An update from the server was missed, repeated or received out of order.");
-      const checked = frames.verify(text);
-      if (!checked.ok) return this.fail(`An update from the server failed verification: ${checked.reason}.`, signer);
+      const checked = session.verify(text);
+      if (!checked.ok) return this.fail(`An update from the server failed verification: ${checked.reason}.`, signer.address);
+      this.lastFrameMs = this.deps.nowMs();
       // The vault named another signer since this connection opened: its frames are refused, valid as their signatures are.
-      if (this.deps.trust.refuses(signer)) return this.fail(this.deps.trust.whyRefused(signer));
+      if (this.deps.trust.refuses(signer.address)) return this.fail(this.deps.trust.whyRefused(signer.address));
       const skewMs = frame.time - this.deps.nowMs();
       if (Math.abs(skewMs) > CLOCK_TOLERANCE_MS) {
         this.deps.trust.clockWrong(skewMs);
@@ -193,12 +177,17 @@ export class LiveStream {
       }
       const message = parseFrameMessage(checked.msg);
       if (message === null) return this.fail("The server sent an update that this version of the app does not recognise.");
+      const resent = "offset" in message ? session.resent(message.offset, checked.msg) : "new";
+      if (resent === "differs") return this.fail("An update from the server differs from the one shown before the connection was interrupted.", signer.address);
       expected++;
       this.backoff = RECONNECT_MIN_MS;
       this.reported = false;
       this.deps.trust.clockRight();
       this.setFeed("live", frame.time);
       this.armWatchdog(generation);
+      // Shown before the connection was interrupted, and sent again unchanged.
+      if (resent === "again") return;
+      if (message.type === "close") return this.fail("The connection to the server was closed.");
       if (message.type === "command") this.deps.onMessage(message);
       else if (message.type === "quote") this.deps.onQuote(message);
       else if (message.type === "withdrawal") this.deps.onWithdrawal(message);
@@ -233,13 +222,14 @@ export class LiveStream {
 
   /**
    * Drops the connection and marks the feed stale. After a frame that fails, the node's attestation
-   * is checked again, since an enclave restart changes the signing key; then the stream reopens at
-   * the live end, after a delay that doubles to 15 s while it keeps failing.
+   * is checked again, since an enclave restart changes the signing key; then the stream reopens after
+   * what was confirmed, after a delay that doubles to 15 s while it keeps failing.
    */
   private fail(reason: string, signer?: string): void {
     if (this.stopped) return;
     this.generation++;
     this.connected = false;
+    this.endSession();
     this.socket?.close();
     this.socket = null;
     this.clearTimers();

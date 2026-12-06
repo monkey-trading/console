@@ -19,13 +19,16 @@ export interface Browser {
   openSocket(url: string): Socket;
   scheduler: Scheduler;
   nowMs(): number;
+  /** The page's monotonic clock, `performance.now()`. */
+  monotonicMs(): number;
   /** Imports the verifier's glue from the app's own origin. */
   loadGlue(): Promise<VerifierModule>;
 }
 
 /**
  * The client for the node at `origin`, the build's own by default. Only a dev build for a listed dev
- * origin gets a verifier that can read a mock attestation. A client answers for one node for its
+ * origin gets a verifier that can read a mock attestation, and only the alpha deployment's build one
+ * that accepts an identity with no post-quantum key. A client answers for one node for its
  * whole life: another node is another client, so nothing read from one reaches the other.
  * Error cases:
  * - the deployment is the mock, which has no node to talk to
@@ -37,7 +40,7 @@ export function createLiveClient(deploy: Deploy, browser: Browser, load: typeof 
   const allowMock = acceptsMockAttestation(deploy, origin);
   return new LiveEngineClient({
     origin, streamOrigin: streamOrigin(origin), chainId: deploy.chainId, vault: deploy.vault, heartbeatMs: deploy.heartbeatMs,
-    loadVerifier: () => load({ allowMock, loadGlue: browser.loadGlue, fetchWasm: async () => new Uint8Array(await (await browser.fetch(WASM_PATH)).arrayBuffer()) }),
+    loadVerifier: () => load({ allowMock, alphaClassical: deploy.alphaClassical, loadGlue: browser.loadGlue, fetchWasm: async () => new Uint8Array(await (await browser.fetch(WASM_PATH)).arrayBuffer()) }),
     releases: PINNED_RELEASES, devDigests: deploy.devLaunchDigests, acceptsMock: allowMock, ...browser,
   });
 }

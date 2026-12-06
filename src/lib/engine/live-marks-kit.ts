@@ -2,7 +2,7 @@
 
 import { scanForMarks, type ScanBudget } from "./live-marks";
 import { sessionRule } from "./mark-session";
-import { acceptAll, FakeScheduler, FakeSocket } from "./test-kit";
+import { acceptAll, acceptingFrames, FakeScheduler, FakeSocket } from "./test-kit";
 import { VECTORS, vectorResponse } from "./test-vectors";
 import type { MarketId, PriceRules } from "./types";
 import type { Verifier } from "./verifier";
@@ -12,7 +12,7 @@ export const rejectFrames: Verifier = {
   verifyAttestation: () => ({ ok: false, reason: "unused" }),
   verifyMockAttestation: () => ({ ok: false, reason: "unused" }),
   verifyResponse: (input) => ({ ok: true, response: { timeMs: Number(input.time) } }),
-  openFrames: () => ({ verify: () => ({ ok: false, reason: "bad signature" }) }),
+  openFrames: () => ({ ...acceptingFrames(), verify: () => ({ ok: false, reason: "bad signature" }) }),
 };
 
 export const conflict = vectorResponse("nonce conflict");
@@ -33,7 +33,7 @@ export function sessionRulesFor(ids: readonly MarketId[]): Record<number, Return
 
 function deps(sockets: FakeSocket[], verifier: Verifier = acceptAll) {
   return {
-    origin: "wss://node.test", chainId: 31337, vault: conflict.vault, signer: VECTORS.signer, verifier,
+    origin: "wss://node.test", chainId: 31337, vault: conflict.vault, signer: { address: VECTORS.signer, pqPublicKey: VECTORS.pq_public_key }, verifier, heartbeatMs: 5_000, monotonicMs: () => 0,
     openSocket: (url: string) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
     scheduler: new FakeScheduler(), challenge: () => "ab".repeat(32),
   };

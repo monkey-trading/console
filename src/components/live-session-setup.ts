@@ -31,7 +31,7 @@ export async function createLiveSession(deploy: Deploy): Promise<Session> {
   const browser = {
     fetch: (input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(input, init),
     openSocket: (url: string) => new WebSocket(url),
-    scheduler, nowMs,
+    scheduler, nowMs, monotonicMs: () => performance.now(),
     // The glue is a static file of the app, loaded as it is rather than bundled; the bundler would otherwise look for the .wasm beside it.
     loadGlue: () => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ GLUE_PATH) as Promise<VerifierModule>,
   };

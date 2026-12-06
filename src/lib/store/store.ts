@@ -102,9 +102,9 @@ export class ConsoleStore {
 
   id = (): number => this.nextId++;
 
-  /** Puts `text` on `surface`, in place of what it held, with the level `field` it concerns, if any. It stays until the next action on that control or a change that makes it stale clears it. */
-  notify(surface: NoticeSurface, text: string, tone: Notice["tone"] = "error", field?: Notice["field"]): void {
-    this.patch({ notices: { ...this.snapshot.notices, [surface]: { id: this.id(), tone, text, ...(field === undefined ? {} : { field }) } } });
+  /** Puts `text` on `surface`, in place of what it held, with the level `field` it concerns and the log message at `offset` it is about, if any. It stays until the next action on that control or a change that makes it stale clears it. */
+  notify(surface: NoticeSurface, text: string, tone: Notice["tone"] = "error", field?: Notice["field"], offset?: string): void {
+    this.patch({ notices: { ...this.snapshot.notices, [surface]: { id: this.id(), tone, text, ...(field === undefined ? {} : { field }), ...(offset === undefined ? {} : { offset }) } } });
   }
 
   /** Clears what `surfaces` hold; nothing changes, and nothing is notified, when they hold nothing. */
@@ -182,9 +182,9 @@ export class ConsoleStore {
   /** Applies a change the client reports: the node's attestation, its feed, or a dropped stream. */
   private onClientEvent(event: ClientEvent): void {
     if (event.type === "feed") {
-      // A feed back from a failure resumes at the live end, so what it missed is read again. The
-      // first frame of the first connection does the same: the reads made while it was connecting
-      // may predate an event the stream, which starts at the live end, will never carry.
+      // A feed back from a failure resumes after what was confirmed, or at the live end after a long one, so what it missed is read
+      // again. The first frame of the first connection does the same: the reads made while it was connecting may predate an event the
+      // stream, which starts at the live end, will never carry.
       const was = this.snapshot.stream;
       const read = event.status === "live" && (was === "stale" || was === "connecting");
       if (event.status === "live") this.clearNotice("feed");
@@ -237,7 +237,7 @@ export class ConsoleStore {
     // The activity and the ledger follow the account the terminal acts for; notices come from every account the wallet owns, naming it once it owns more than one.
     const viewer = actingAddress(state) ?? this.viewer;
     const said = accountNotice(message, state.wallet === null ? this.viewer : ownedAddresses(state), state.houseParams, (id) => state.markets.find((m) => m.id === id)?.symbol ?? `market ${id}`, (id) => state.account?.orders.find((o) => o.order_id === id)?.link, (account) => (state.subAccounts.owned.length === 0 ? null : accountNameOf(state, account)), actingAddress(state) ?? undefined);
-    if (said !== null) this.notify("account", said.text, said.tone);
+    if (said !== null) this.notify("account", said.text, said.tone, undefined, message.offset);
     this.pacing?.observe(message);
     if (message.events.some((event) => event.type === "admin_applied")) stalePricing(this); // parameters, listings or notices may have changed
     this.ledger.ingest(message);
@@ -246,7 +246,7 @@ export class ConsoleStore {
     const settles = this.bets.settles(message.events);
     // Price updates change nothing on screen by themselves; only the node's tick moves the clock and the log.
     if (message.cmd.type === "prices" && lines.length === 0 && !settles) return;
-    this.patch({ now: message.ts, feed: [...lines, ...this.snapshot.feed].slice(0, FEED_LIMIT) });
+    this.patch({ now: Math.max(this.snapshot.now, message.ts), feed: [...lines, ...this.snapshot.feed].slice(0, FEED_LIMIT) }); // a resumed connection's catch-up does not move the clock back
     // An event for the connected account, from any command, may have changed its history too.
     const owned = ownedAddresses(this.snapshot);
     const own = message.events.some((e) => owned.includes(eventAccount(e) ?? ""));

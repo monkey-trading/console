@@ -3,8 +3,8 @@
 import { EngineError } from "./client";
 import { SignatureError, UntrustedError, type NodeTrust } from "./trust";
 import { SupersededAnswer, UnsignedAnswer } from "./trust-errors";
-import { CHALLENGE_HEADER, SEQ_HEADER, SIGNATURE_HEADER, TIME_HEADER } from "./wire";
-import type { Verifier } from "./verifier";
+import { CHALLENGE_HEADER, PQ_SIGNATURE_HEADER, SEQ_HEADER, SIGNATURE_HEADER, TIME_HEADER } from "./wire";
+import type { EnclaveIdentity, Verifier } from "./verifier";
 
 /** How far the node's signed time may be from the device clock, in milliseconds. */
 export const CLOCK_TOLERANCE_MS = 30_000;
@@ -82,7 +82,7 @@ export class SignedTransport {
   /**
    * `GET path`, resolving with the parsed JSON of a 2xx answer.
    * Error cases:
-   * - the answer is unsigned, or its signature does not verify for this request under the attested address: `UntrustedError`
+   * - the answer is unsigned, or its signatures do not both verify for this request under the attested identity: `UntrustedError`
    * - the device clock is off the node's signed time by more than 30 s: `UntrustedError`, and the session shows the clock as wrong
    * - the node refuses the request in a signed answer: `EngineError`
    */
@@ -94,7 +94,7 @@ export class SignedTransport {
    * `GET path`, answered under `signer`, an enclave just verified and not yet trusted, as the check of the node's own word on the
    * vault's signer needs. The answer is judged by that check, so this one does not refuse a signer put aside.
    */
-  async getUnder(path: string, signer: string): Promise<unknown> {
+  async getUnder(path: string, signer: EnclaveIdentity): Promise<unknown> {
     return (await this.attempt("GET", path, null, signer, false)).body;
   }
 
@@ -104,7 +104,7 @@ export class SignedTransport {
     try {
       return await this.attempt("GET", path, null, signer);
     } catch (error) {
-      if (!(error instanceof SignatureError) || !(await this.deps.trust.recheck(signer))) throw error;
+      if (!(error instanceof SignatureError) || !(await this.deps.trust.recheck(signer.address))) throw error;
       // The enclave restarted and the new attestation verified: answer the same request again under it.
       return this.attempt("GET", path, null, await this.deps.trust.signer());
     }
@@ -125,7 +125,7 @@ export class SignedTransport {
     return this.attempt("DELETE", path, JSON.stringify(body), await this.deps.trust.sendingSigner());
   }
 
-  private async attempt(method: "GET" | "POST" | "DELETE", path: string, requestBody: string | null, signer: string, judged = true): Promise<SignedAnswer> {
+  private async attempt(method: "GET" | "POST" | "DELETE", path: string, requestBody: string | null, signer: EnclaveIdentity, judged = true): Promise<SignedAnswer> {
     const challenge = this.deps.challenge();
     let response: Response;
     let bytes: Uint8Array;
@@ -145,12 +145,12 @@ export class SignedTransport {
     if (header(SIGNATURE_HEADER) === null) throw unsigned(response.status);
     const checked = this.deps.verifier().verifyResponse({
       signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, method, pathAndQuery: path, requestBody: requestBody === null ? new Uint8Array() : encoder.encode(requestBody),
-      status: response.status, signature: header(SIGNATURE_HEADER), time: header(TIME_HEADER), seq: header(SEQ_HEADER), echoedChallenge: header(CHALLENGE_HEADER), body: bytes,
+      status: response.status, signature: header(SIGNATURE_HEADER), pqSignature: header(PQ_SIGNATURE_HEADER), time: header(TIME_HEADER), seq: header(SEQ_HEADER), echoedChallenge: header(CHALLENGE_HEADER), body: bytes,
     });
     if (!checked.ok) throw new SignatureError(`The server's response failed verification: ${checked.reason}.`);
     const skewMs = checked.response.timeMs - this.deps.nowMs();
     // The vault named another signer while this request was in flight: an answer from the key it no longer names is discarded, valid as its signature is.
-    if (judged && this.deps.trust.refuses(signer)) throw superseded(this.deps.trust.whyRefused(signer), response.ok && Math.abs(skewMs) <= CLOCK_TOLERANCE_MS, bytes, signer);
+    if (judged && this.deps.trust.refuses(signer.address)) throw superseded(this.deps.trust.whyRefused(signer.address), response.ok && Math.abs(skewMs) <= CLOCK_TOLERANCE_MS, bytes, signer.address);
     if (Math.abs(skewMs) > CLOCK_TOLERANCE_MS) {
       this.deps.trust.clockWrong(skewMs);
       throw new UntrustedError(`Your device clock differs from the server's time by ${Math.round(Math.abs(skewMs) / 1000)} seconds, so the server's response was rejected. Correct the clock and reload the page.`);

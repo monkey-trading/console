@@ -20,7 +20,7 @@ describe("a node whose check failed because it stopped answering", () => {
     const live = new LiveEngineClient({
       origin: "https://node.test", streamOrigin: "wss://node.test", chainId: 31337, vault: vectorResponse("markets").vault, heartbeatMs: 5_000,
       loadVerifier: async () => acceptAll, releases: [], acceptsMock: true, fetch: node.fetch.bind(node),
-      openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), nowMs: () => 1, challenge: () => "ab".repeat(32),
+      openSocket: (url) => new FakeSocket(url), scheduler: new FakeScheduler(), monotonicMs: () => 0, nowMs: () => 1, challenge: () => "ab".repeat(32),
     });
     const route = { operator: ENCLAVE, pending_rotation: null, rotation_enabled: true, last_election: null, enclave: ENCLAVE, signer: { epoch: 5, address: ENCLAVE }, turn: { candidate: A, applies_at: T - 600_000 }, next_turn: { candidate: B, applies_at: T } };
     node.signed(OPERATOR_CLAIM, () => ({ status: 200, body: JSON.stringify(route), signature: "0x", timeMs: 1, seq: 1 }));

@@ -1,17 +1,21 @@
 /** What the chart's archive-scan reads of the log share: their dependencies and the order of log offsets. */
 
 import type { Scheduler, Socket } from "./live-stream";
-import type { Verifier } from "./verifier";
+import type { EnclaveIdentity, Verifier } from "./verifier";
 
 export interface ScanDeps {
   /** `wss://host[:port]`. */
   origin: string;
   chainId: number;
   vault: string;
-  signer: string;
+  signer: EnclaveIdentity;
   verifier: Verifier;
+  /** The node's heartbeat interval, which bounds a frame's wait for its chain point. */
+  heartbeatMs: number;
   openSocket(url: string): Socket;
   scheduler: Scheduler;
+  /** The page's monotonic clock, which a frame's wait for its chain point is measured on. */
+  monotonicMs(): number;
   challenge(): string;
 }
 

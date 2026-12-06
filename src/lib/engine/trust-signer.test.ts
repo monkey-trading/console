@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { dev } from "./live-setup";
+import { MOCK_PQ_KEY } from "./test-kit";
 import { liveStats } from "./live-stats";
 import { SignerNaming, SIGNER_AWAITING_VAULT, SIGNER_CONFLICT, SIGNER_SUPERSEDED, SIGNER_UNREAD, type OperatorClaim, type SignerFloor } from "./signer-naming";
 import type { OperatorRoute } from "./stats-types";
@@ -11,7 +12,9 @@ import type { Verifier } from "./verifier";
 
 const OLD = "0x00000000000000000000000000000000000000aa";
 const NEW = "0x00000000000000000000000000000000000000bb";
-const ENCLAVE = (address: string) => ({ ok: true as const, enclave: { address, release: "r", config: "attested" } });
+/** An enclave identity at `address`, with the published mock enclave's ML-DSA key. */
+const identity = (address: string) => ({ address, pqPublicKey: MOCK_PQ_KEY });
+const ENCLAVE = (address: string) => ({ ok: true as const, enclave: { address, pqPublicKey: MOCK_PQ_KEY, release: "r", config: "attested" } });
 const HARDWARE = JSON.stringify({ provider: "sev_snp", config_sha256: `0x${"c0".repeat(32)}` });
 
 describe("SignerNaming", () => {
@@ -127,10 +130,10 @@ describe("SignerNaming", () => {
       expect(told, way).toEqual([{ epoch: 4, address: OLD }, { epoch: 4, address: null }]);
       expect(naming.judge(OLD, { signer: { epoch: 4, address: OLD } }), way).toEqual({ reason: SIGNER_CONFLICT, supersede: true });
       // A node that states no signer: refused with no read of the vault, taken when this check's own read named it.
-      await expect(naming.refusal(NEW, false), way).resolves.toEqual({ reason: newRefusedAs, vaultLifts: true });
-      await expect(naming.refusal(THIRD, true), way).resolves.toBeNull();
+      await expect(naming.refusal(identity(NEW), false), way).resolves.toEqual({ reason: newRefusedAs, vaultLifts: true });
+      await expect(naming.refusal(identity(THIRD), true), way).resolves.toBeNull();
       naming.judge(null, { signer: { epoch: 5, address: NEW } });
-      expect([naming.highest, await naming.refusal(NEW, false)], way).toEqual([{ epoch: 5, address: NEW }, null]);
+      expect([naming.highest, await naming.refusal(identity(NEW), false)], way).toEqual([{ epoch: 5, address: NEW }, null]);
     }
   });
 
@@ -168,7 +171,7 @@ describe("SignerNaming", () => {
       set(naming);
       said.claim = claim;
       const reason = claim instanceof Error ? expect.stringContaining(why) : why;
-      await expect(naming.refusal(NEW, vaultJudged), refusal).resolves.toEqual(vaultLifts === null ? null : { reason, vaultLifts });
+      await expect(naming.refusal(identity(NEW), vaultJudged), refusal).resolves.toEqual(vaultLifts === null ? null : { reason, vaultLifts });
     }
   });
 });
@@ -205,7 +208,7 @@ describe("a node the vault no longer names", () => {
     trust.heedOperator({ enclave: OLD, signer: { epoch: 4, address: OLD } });
     expect(() => trust.heedOperator({ signer: { epoch: 5, address: NEW } })).toThrow(UntrustedError);
     held.address = NEW;
-    await expect(trust.signer()).resolves.toBe(NEW);
+    await expect(trust.signer()).resolves.toEqual(identity(NEW));
     expect(() => trust.heedOperator({ enclave: NEW, signer: { epoch: 5, address: NEW } })).not.toThrow();
   });
 
