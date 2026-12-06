@@ -125,8 +125,9 @@ export async function signed(
     // A wallet that declines or fails after its connection ended has nothing to tell the connection that came next.
     if (error === DISCONNECTED || (!left && store.liveWallet !== wallet)) return { ok: false };
     if (store.noteAccess(error)) return { ok: false };
-    if (gated) notifyFor(store, account, surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
-    else store.notify(surface, `${errorText(error)}${left && mayHaveRun(error) ? MAY_HAVE_RUN : ""}`);
+    const said = left && mayHaveRun(error) ? mayHaveRunText(error) : errorText(error);
+    if (gated) notifyFor(store, account, surface, said);
+    else store.notify(surface, said);
     // A sent request the node refused, left unanswered, or answered unverifiably may still have run: the account is read again, but not waited for, since every tick can ask that read to run again and the controls would stay busy for as long as ticks keep coming.
     if (left) void store.refresh(true);
     return left && mayHaveRun(error) ? { ok: false, mayHaveRun: { account } } : { ok: false };
@@ -137,6 +138,17 @@ export async function signed(
 
 /** What the console adds for a request that went out with no answer it can judge. */
 export const MAY_HAVE_RUN = " The request may still have been executed, so check your positions, orders, withdrawals and history before you try again.";
+
+/**
+ * What a sent request that may still have run says: its error, with the warning folded into the error's first sentence, so the message
+ * has no more sentences than the error: "The server did not respond, and the request may still have been executed, so check …".
+ */
+export function mayHaveRunText(error: unknown): string {
+  const text = errorText(error);
+  const end = /\.(?=\s|$)/.exec(text);
+  if (end === null) return `${text}${MAY_HAVE_RUN}`;
+  return `${text.slice(0, end.index)}, and the request may still have been executed, so check your positions, orders, withdrawals and history before you try again.${text.slice(end.index + 1)}`;
+}
 
 /** Whether a failed request left the page: it was handed to `send`, and the last gate inside that did not stop it. */
 export const wentOut = (handedToSend: boolean, error: unknown): boolean => handedToSend && !(error instanceof NotSentError);

@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import type { BetBoard, BetSide } from "@/lib/bets";
 import { knownQty, type PendingFill } from "@/lib/bet-ticket";
-import { betQuestion, cutoffText, expiryName, onLastOrder, SETTLE_NOTE } from "@/lib/bet-words";
+import { betQuestion, cutoffText, expiryName, lastOrderOn, SETTLE_NOTE } from "@/lib/bet-words";
 import { formatSpan } from "@/lib/time";
 
 import { useConsoleValue } from "../ConsoleProvider";
@@ -100,7 +100,7 @@ export function BetQuestions({ board, stale, fills }: BetQuestionsProps) {
       )}
       {/* A Buy's result is told here, in a region that outlives its ticket; its refusal shows under its question, or here, naming it, once that is not on screen. */}
       <p role="status" className="sr-only">{announce}</p>
-      <NoticeView notice={away && notice !== undefined ? { ...notice, text: notice.tone === "error" ? onLastOrder(lastSent.question, notice.text) : notice.text } : undefined} prompt={away ? prompt : null} />
+      <NoticeView notice={away && notice !== undefined ? { ...notice, text: notice.tone === "error" ? lastOrderOn(lastSent.question, notice.text) : notice.text } : undefined} prompt={away ? prompt : null} />
     </Panel>
   );
 }

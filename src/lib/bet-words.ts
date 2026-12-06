@@ -97,12 +97,11 @@ export function cutoffText(expiryMs: number, cutoffMs: number, now: number): str
 }
 
 /**
- * `text`, said of the last Buy where its question is not on screen, with the question folded into its first sentence, so it says no more
- * sentences than it does under the question. A first word that is not an ordinary capitalised word, such as BTC, keeps its case.
+ * `text`, an error of the last Buy, where its question is not on screen: a sentence naming the question, then the error's own sentences,
+ * unchanged. Every error a Buy can meet is at most two sentences, so this is at most three (`bet-off-screen.test.ts`).
  */
-export function onLastOrder(question: string, text: string): string {
-  const lead = /^[A-Z][a-z]/.test(text) ? `${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
-  return `For your last order, on the question “${question}”, ${lead}`;
+export function lastOrderOn(question: string, text: string): string {
+  return `Your last order was on the question “${question}”. ${text}`;
 }
 
 /** Why a question cannot be bet on now, as its row says it. */
@@ -140,7 +139,8 @@ function unnamedProblem(problem: never): string {
   return "This bet cannot be placed.";
 }
 
-const SAYINGS: [RegExp, string][] = [
+/** The engine's `binary_unavailable` reasons, by pattern, in plain words; exported for the test that every one stays short enough to name its question. */
+export const SAYINGS: readonly [RegExp, string][] = [
   [/^past the cut-off/, "This question has closed, so your order was not accepted. Nothing can be bought or sold on it until it settles."],
   [/^(the volatility level is stale|no volatility level has been set|the series' model is gone)$/, "Prices for this question are temporarily unavailable, so your order was not accepted. Please try again shortly."],
   [/^the underlying has no index$/, "The price feed for this market is unavailable, so your order was not accepted. Please try again once prices resume."],

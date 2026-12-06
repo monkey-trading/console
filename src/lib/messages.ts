@@ -139,7 +139,7 @@ export function describeNotesReject(reject: Reject): string {
 
 /** What a 429 that names the account's volume tier says: how fast it may send, and that nothing was recorded. */
 export function describeTierRate(limit: TierRateLimit): string {
-  return `Your request was not processed. You are sending requests faster than volume tier ${limit.tier} allows, which is ${limit.requestsPerSecond} per second. Wait a moment and try again.`;
+  return `You are sending requests faster than volume tier ${limit.tier} allows, which is ${limit.requestsPerSecond} per second, so your request was not processed. Wait a moment and try again.`;
 }
 
 /** A short line for the activity log, or null for an event the log does not show. */

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BinaryEvent, BinaryUntradable } from "./engine/binary-types";
 import type { HistoryEvent } from "./engine/types";
-import { betHistoryLines, betQuestion, cutoffText, describeBetEvent, describeBetFill, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, formatBetBound, formatBetPrice, formatStrike, onLastOrder, untradableText } from "./bet-words";
+import { betHistoryLines, betQuestion, cutoffText, describeBetEvent, describeBetFill, describeBetProblem, describeBetRefusal, describeBetRequest, describeMaxLoss, expiryName, formatBetAmount, formatBetBound, formatBetPrice, formatStrike, lastOrderOn, untradableText } from "./bet-words";
 import { fixedFromInt, parseFixed } from "./fixed";
 
 const f = (text: string) => parseFixed(text) ?? 0n;
@@ -56,16 +56,9 @@ describe("cutoffText", () => {
   });
 });
 
-describe("onLastOrder", () => {
-  const question = "Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?";
-
-  it("folds the question into the first sentence of what is said of the last Buy, adding no sentence", () => {
-    expect(onLastOrder(question, describeBetRefusal("the quote moved past the bound"))).toBe("For your last order, on the question “Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?”, the price changed before your order reached the server, so it was not accepted. Check the new price and try again.");
-    expect(onLastOrder(question, "The server did not respond. The request may still have been executed, so check your positions, orders, withdrawals and history before you try again.")).toBe("For your last order, on the question “Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?”, the server did not respond. The request may still have been executed, so check your positions, orders, withdrawals and history before you try again.");
-  });
-
-  it("keeps the case of a first word that is not an ordinary capitalised word", () => {
-    expect(onLastOrder(question, "USDC transfers are paused.")).toBe("For your last order, on the question “Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?”, USDC transfers are paused.");
+describe("lastOrderOn", () => {
+  it("names the question in a sentence of its own, before the error's own sentences, unchanged", () => {
+    expect(lastOrderOn("Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?", describeBetRefusal("the price is more than the account's withdrawable cash"))).toBe("Your last order was on the question “Will BTC settle at or above $100,000 at 08:00 UTC on 7 December?”. Insufficient funds. The cost of this bet is more than the cash available in your account.");
   });
 });
 

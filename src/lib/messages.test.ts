@@ -15,7 +15,7 @@ describe("order-limit and rate refusals", () => {
   });
 
   it("says a 429 for the tier's request rate recorded nothing", () => {
-    expect(describeTierRate({ tier: 0, requestsPerSecond: 2 })).toBe("Your request was not processed. You are sending requests faster than volume tier 0 allows, which is 2 per second. Wait a moment and try again.");
+    expect(describeTierRate({ tier: 0, requestsPerSecond: 2 })).toBe("You are sending requests faster than volume tier 0 allows, which is 2 per second, so your request was not processed. Wait a moment and try again.");
   });
 });
 
