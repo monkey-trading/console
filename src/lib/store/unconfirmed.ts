@@ -11,6 +11,17 @@ import type { ConsoleState } from "./state";
 import type { ConsoleStore } from "./store";
 
 /**
+ * The node's time for a check whose outcome no later read takes back: removing a stored key, disconnecting the wallet, opening a wallet
+ * prompt, or holding a vote's answer final. It is the newest command a chain point has confirmed, 0 before one, never a time that a frame
+ * no point has confirmed moved the shown clock to; a client whose every message is final as it is shown, the mock's, keeps the shown clock.
+ */
+export function confirmedNow(store: ConsoleStore): number {
+  const { now } = store.getSnapshot();
+  const confirmed = store.deps.client.confirmedMs?.();
+  return confirmed === undefined ? now : Math.min(now, confirmed);
+}
+
+/**
  * The stream's connection ended: nothing a frame no chain point confirmed may hold state that a later confirmed frame or signed read
  * cannot take back. The streamed marks go, and the node clock goes back to `confirmedMs`, the time of the last frame a chain point
  * confirmed, or the device's before one; the feed's return reads the rest again. What acts on a message, a revoked key or a credited

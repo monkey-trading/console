@@ -77,6 +77,20 @@ describe("MemberVoteReads", () => {
     hidden.stop();
   });
 
+  it("holds no open proposal's answer final while only a frame no chain point confirmed has moved the clock past its close", async () => {
+    const { calls, operators, store, stop } = await tab();
+    const closes = Math.max(...(operators.getSnapshot().list.value?.proposals?.open ?? []).map((proposal) => proposal.closesAtMs));
+    const confirmed = store.getSnapshot().now;
+    Object.assign(store.deps.client, { confirmedMs: () => confirmed });
+    store.patch({ now: closes + 1 });
+    await vi.advanceTimersByTimeAsync(WALLET_READ_EVERY_MS);
+    const first = calls.voted;
+    await vi.advanceTimersByTimeAsync(WALLET_READ_EVERY_MS);
+    // Alpha and bravo on proposals 7 and 8, read again as open ones are.
+    expect(calls.voted - first).toBe(4);
+    stop();
+  });
+
   it("counts as answered with no vote contract shown, so the tab does not wait on it", async () => {
     const kit = await setup();
     const operators = new OperatorReads(kit.store);

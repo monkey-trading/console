@@ -81,6 +81,21 @@ describe("a withdrawal of what no chain point confirmed", () => {
     expect(store.getSnapshot().feed.map((line) => line.offset)).toEqual(confirmed);
   });
 
+  it("keeps the confirmed lines below the list's end however many unconfirmed lines push past them, and shows them again", async () => {
+    const made = await started();
+    const { client, store } = made;
+    for (let seq = 11; seq < 11 + FEED_LIMIT; seq += 1) client.onMessage?.(closedOut(seq, T0 + seq));
+    const confirmed = store.getSnapshot().feed.map((line) => line.offset);
+    // Five messages no chain point has confirmed, each with a full list of lines: past what is kept below the end, all of them theirs.
+    const withdrawn = [0, 1, 2, 3, 4].map((i) => `${11 + FEED_LIMIT + i}:0`);
+    Object.assign(client, { unconfirmed: () => ({ offsets: withdrawn, fromMs: T0 + 1_000 }) });
+    const event = closedOut(0, 0).events[0];
+    if (event === undefined) throw new Error("no close-out event");
+    for (const offset of withdrawn) client.onMessage?.(message(Number(offset.split(":")[0]), T0 + 1_000, { type: "tick" }, Array.from({ length: FEED_LIMIT }, () => event)));
+    await reopenedAtLiveEnd(made, withdrawn, T0 + 1_000);
+    expect(store.getSnapshot().feed.map((line) => line.offset)).toEqual(confirmed);
+  });
+
   it("keeps the account notice of a confirmed message when only another is withdrawn", async () => {
     const made = await started();
     made.client.onMessage?.(closedOut(11, T0 + 1));

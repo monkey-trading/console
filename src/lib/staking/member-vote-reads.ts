@@ -13,6 +13,7 @@ import type { Wallet } from "../engine/wallet";
 import { Backoff, WALLET_READ_EVERY_MS } from "../monkey/live-reads";
 import type { OperatorReads } from "../monkey/operators";
 import type { ConsoleStore } from "../store/store";
+import { confirmedNow } from "../store/unconfirmed";
 import type { DelegationReads } from "./delegation-reads";
 import type { GovernanceReads } from "./governance-reads";
 import { RETRY_TICK_MS } from "./history-reads";
@@ -35,7 +36,11 @@ export interface MemberVotesState {
 
 const IDLE: MemberVotesState = { account: null, votingOn: null, landed: null, vote: null, status: "idle", facts: NO_FACTS, error: null };
 
-/** The vote contract and the proposals the tab shows, open ones first, from the node's two reads at `nowMs`. */
+/**
+ * The vote contract and the proposals the tab shows, open ones first, from the node's two reads at `nowMs`. A vote read once its
+ * proposal has closed is held final, so the reads judge that at the confirmed time (`confirmedNow`), never a time that a frame no chain
+ * point has confirmed moved the shown clock to.
+ */
 export function targetsOf(operators: OperatorReads, governance: GovernanceReads, nowMs: number): { vote: string | null; targets: VoteTarget[] } {
   const proposals = operators.getSnapshot().list.value?.proposals ?? null;
   const held = governance.getSnapshot().value?.view ?? null;
@@ -103,7 +108,7 @@ export class MemberVoteReads {
 
   /** What the reads are for, as text that changes when the contract, a proposal shown, its being open, or a member does. */
   private shown(): string {
-    const { vote, targets } = targetsOf(this.operators, this.governance, this.store.getSnapshot().now);
+    const { vote, targets } = targetsOf(this.operators, this.governance, confirmedNow(this.store));
     const account = this.store.liveWallet?.address.toLowerCase() ?? null;
     return JSON.stringify([vote, targets, account === null ? [] : this.members(account)]);
   }
@@ -161,7 +166,7 @@ export class MemberVoteReads {
       if (this.state.status !== "unavailable") this.set({ status: "unavailable" });
       return Promise.resolve();
     }
-    const { vote } = targetsOf(this.operators, this.governance, this.store.getSnapshot().now);
+    const { vote } = targetsOf(this.operators, this.governance, confirmedNow(this.store));
     // No vote contract shown: nothing to read, which the tab takes as answered.
     if (vote === null) {
       if (this.state.status === "idle") this.set({ status: "ready" });
@@ -178,7 +183,7 @@ export class MemberVoteReads {
       entry.started = true;
       if (!current()) return;
       // Planned when its turn comes, from what is shown then, and again as the sets land, each call once, at most `MAX_CALLS` in all.
-      const { targets } = targetsOf(this.operators, this.governance, this.store.getSnapshot().now);
+      const { targets } = targetsOf(this.operators, this.governance, confirmedNow(this.store));
       const members = this.members(account);
       const asked = new Set<string>();
       let facts = this.state.facts;

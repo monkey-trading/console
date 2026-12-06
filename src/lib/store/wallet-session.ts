@@ -14,7 +14,8 @@ import { clearChoice, clearChoiceIf, type WalletChoice } from "../engine/wallet-
 import { asSentence } from "../format";
 import { errorText } from "./signing";
 import { confirmedOwnEvents, forgetAccounts } from "./acting";
-import { installKey, keyNow, keyScope, liveSessionKey, revokeSession } from "./session";
+import { installKey, keyScope, liveSessionKey, revokeSession } from "./session";
+import { confirmedNow } from "./unconfirmed";
 import { revokeClears } from "../setup-steps";
 import { NO_SUB_ACCOUNTS } from "../sub-accounts";
 import { NO_SETUP, NO_USDC } from "./state";
@@ -125,7 +126,7 @@ export function forgetSessionKey(store: ConsoleStore): void {
 export function adoptStoredKey(store: ConsoleStore, wallet: Wallet): StoredKey["kind"] {
   const storage = store.deps.persistence;
   if (storage === undefined || wallet.readOnly === true || liveSessionKey(store) !== null) return "none";
-  const found = loadSessionKey(storage, keyScope(store, wallet), keyNow(store));
+  const found = loadSessionKey(storage, keyScope(store, wallet), confirmedNow(store));
   if (found.kind === "live") installKey(store, found.signer, found.expiresAt);
   return found.kind;
 }
@@ -183,7 +184,7 @@ export function storedKeyChanged(store: ConsoleStore, name: string | null): void
     } catch {
       return; // storage denied: what it holds cannot be told, so this tab keeps its key
     }
-    const held = readStoredKey(stored, keyScope(store, wallet, acting), keyNow(store));
+    const held = readStoredKey(stored, keyScope(store, wallet, acting), confirmedNow(store));
     if (held.kind !== "live" && store.subKeys.addressOf(acting) !== undefined) {
       clearChoiceIf(storage, ownChoice(wallet));
       dropWallet(store, false);
@@ -199,7 +200,7 @@ export function storedKeyChanged(store: ConsoleStore, name: string | null): void
   } catch {
     return; // storage denied: what it holds cannot be told, so this tab keeps its key
   }
-  const found = readStoredKey(raw, scope, keyNow(store));
+  const found = readStoredKey(raw, scope, confirmedNow(store));
   if (found.kind === "live") {
     if (found.signer.address !== store.sessionKey?.address || found.expiresAt !== sessionExpiresAt) installKey(store, found.signer, found.expiresAt);
     return;
@@ -217,14 +218,14 @@ export function storedKeyChanged(store: ConsoleStore, name: string | null): void
  * the connection ends. Once a connection has adopted its own entry, the first clock this page knows
  * sweeps the dead entries no connection may come back to; sooner would take a reload's own expired
  * key away from it before the reload could say so. Both delete stored keys, which nothing restores, so
- * they read the time of the newest confirmed command (`keyNow`). It also takes the confirmed commands
+ * they read the time of the newest confirmed command (`confirmedNow`). It also takes the confirmed commands
  * that drop a revoked key or count a credited deposit (`confirmedOwnEvents`). Returns the unsubscribe.
  */
 export function followSessionKey(store: ConsoleStore): () => void {
   let swept = false;
   const check = () => {
     const { sessionExpiresAt, setup } = store.getSnapshot();
-    const now = keyNow(store);
+    const now = confirmedNow(store);
     if (!swept && now > 0 && setup.decided && store.deps.persistence !== undefined) {
       swept = true;
       sweepSessionKeys(store.deps.persistence, now);

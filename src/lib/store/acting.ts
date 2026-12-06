@@ -12,7 +12,8 @@ import { accountNameOf, actingAddress, isActing, MAIN_NAME, offersSubAccounts, o
 import { accountsKey } from "./accounts-feed";
 import { creditDeposits } from "./deposits";
 import { eventAccount } from "./feed";
-import { keyNow, keyScope } from "./session";
+import { keyScope } from "./session";
+import { confirmedNow } from "./unconfirmed";
 import { revokeClears } from "../setup-steps";
 import { noteSessionRevoked } from "./wallet-session";
 import { type NoticeSurface } from "./state";
@@ -79,7 +80,7 @@ export function commitSettled(store: ConsoleStore, owner: string, settled: { act
 /** Takes up the stored key of the sub-account `acting` for this browser, if it holds a live one, with no signature. */
 function adoptSubKey(store: ConsoleStore, wallet: Wallet, acting: string | null): void {
   const storage = store.deps.persistence;
-  const now = keyNow(store);
+  const now = confirmedNow(store);
   if (acting === null || storage === undefined || store.subKeys.live(acting, now) !== null) return;
   const found = loadSessionKey(storage, keyScope(store, wallet, acting), now);
   if (found.kind === "live") store.subKeys.install(acting, found.signer, found.expiresAt);

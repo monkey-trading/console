@@ -67,7 +67,7 @@ export class ConsoleStore {
   /** When each market's bar bucket was last ticked from the node's mark; a merge tells a stale candle from a fresh one. Not part of the snapshot. */
   readonly barTicks: Record<number, Partial<Record<TimeframeId, Map<number, number>>>> = {};
   /** Whether the session moved to another node's store: what this one's work then comes to says nothing of the wallet's connection. */ movedAway = false;
-  /** The activity lines below the list's end, which a withdrawal shows again. */ readonly feedHold = new FeedHold();
+  /** The activity lines below the list's end, which a withdrawal shows again. */ readonly feedHold = new FeedHold(() => this.deps.client.unconfirmed?.().offsets ?? []);
   /** Stand-down flags for pending history work, bumped on each start; not part of the snapshot. */ stopped = false; scanEpoch = 0;
   /** Whether trust in the node was lost (a failed check or a wrong clock) and not yet regained. */
   private trustLost = false;
