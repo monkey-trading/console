@@ -102,7 +102,7 @@ describe("the mock's settlement", () => {
     runTo(node, THURSDAY_8);
     const tick = node.client.state.log.at(-1);
     const page = await node.client.history(ME, { limit: 5 });
-    expect(page.events[0]).toMatchObject({ type: "binary_payout", account: ME.toLowerCase(), market: below.market, qty: "-2", cursor: `${tick?.seq}:${tick?.events.length}` });
+    expect(page.events[0]).toMatchObject({ type: "binary_payout", account: ME.toLowerCase(), market: below.market, qty: "-2", question: { underlying_symbol: "BTC-USD", market: below.market }, cursor: `${tick?.seq}:${tick?.events.length}` });
     expect(tick?.events.some((e) => e.type === "binary_payout")).toBe(false);
   });
 
