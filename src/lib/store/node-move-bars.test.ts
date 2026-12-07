@@ -93,4 +93,33 @@ describe("the chart's bars across a move to another server", () => {
     await settle();
     expect(minutes(moved.store.getSnapshot().bars[1]?.["1m"] ?? []).slice(0, 5)).toEqual([-30, -20, -10, -5, 2]);
   });
+
+  it("carries a notice a chain point confirms while the old stream is still open, and keeps one still unconfirmed behind", async () => {
+    const old = await shown();
+    let pending = ["9:0", "10:0"];
+    const heard = new Set<(message: { offset: string }) => void>();
+    Object.assign(old.client, {
+      unconfirmed: () => ({ offsets: pending, fromMs: T0 }),
+      subscribeConfirmed: (listener: (message: { offset: string }) => void) => { heard.add(listener); return () => { heard.delete(listener); }; },
+    });
+    const confirm = (offset: string) => {
+      pending = pending.filter((held) => held !== offset);
+      for (const listener of [...heard]) listener({ offset });
+    };
+    old.store.notify("account", "Your order was filled.", "info", undefined, "9:0");
+    const moved = setup();
+    moved.client.marksPages = [{ entries: [], next: null }];
+    await moveToNode(old.store, moved.store);
+    expect(moved.store.getSnapshot().notices.account).toBeUndefined();
+    confirm("9:0");
+    expect(moved.store.getSnapshot().notices.account?.text).toBe("Your order was filled.");
+    // The old stream then stops and names nothing; a notice of a message never confirmed stays behind.
+    old.store.notify("payoutReads", "Your payouts could not be read.", "error", undefined, "10:0");
+    old.store.notify("account", "Your order was cancelled.", "info", undefined, "10:0");
+    pending = [];
+    old.store.patch({ timeframe: old.store.getSnapshot().timeframe });
+    expect(moved.store.getSnapshot().notices.account?.text).toBe("Your order was filled.");
+    confirm("10:0");
+    expect(moved.store.getSnapshot().notices.account?.text).toBe("Your order was cancelled.");
+  });
 });

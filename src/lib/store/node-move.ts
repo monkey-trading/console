@@ -12,6 +12,7 @@
  * the wallet, so reconnecting brings setup back at the key's step.
  */
 
+import { subscribeConfirmed } from "../engine/client";
 import type { OperatorFollower } from "../engine/operator-follow";
 import { connectWallet } from "./actions";
 import { installKey } from "./session";
@@ -35,6 +36,8 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
   old.movedAway = true;
   // What the old stream showed that no chain point confirmed goes before anything moves, as a withdrawal takes it: no read of the next node takes it back.
   const unconfirmed = old.deps.client.unconfirmed?.();
+  // The notices the withdrawal takes from the old store, which a chain point may still confirm before the old stream stops.
+  const withdrawn = carriedNotices(old.getSnapshot().notices);
   if (unconfirmed !== undefined && unconfirmed.offsets.length > 0) withdrawUnconfirmed(old, unconfirmed.offsets, unconfirmed.fromMs);
   next.exit.keeper.carry(old.getSnapshot().exit, old.exit.keeper); // a proof the browser would not keep, or the wallet has not checked, lives only in the page
   next.barsSeed.carry(old.getSnapshot()); // the chart keeps the verified bars it showed, and the new node's marks merge into them
@@ -44,7 +47,7 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
   const { walletDecided, selected, timeframe } = old.getSnapshot();
   // The page load's wallet was settled on the old store; the next one starts from that, on the same market and timeframe.
   next.patch({ walletDecided, selected, timeframe });
-  carryOutcomes(old, next);
+  carryOutcomes(old, next, withdrawn);
   if (wallet === null) return;
   // Set first, so the connect below keeps the key rather than clearing another wallet's.
   next.liveWallet = wallet;
@@ -62,14 +65,17 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
  * surfaces, and what it says after, as a request whose outcome lands only once its refresh ends, while the account is the same and until
  * the trader sends a request on `next`, whose own outcome a late one must never be read as.
  */
-function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
+function carryOutcomes(old: ConsoleStore, next: ConsoleStore, withdrawn: Notices): void {
   const account = old.getSnapshot().wallet?.address.toLowerCase();
   const acting = old.getSnapshot().subAccounts.acting;
   // A notice of a message the old stream showed with no chain point confirming it stays behind, as it is shown and after: a stopped stream
-  // names nothing unconfirmed, so every message seen so is remembered.
+  // names nothing unconfirmed, so every message seen so is remembered, until a chain point confirms it.
   const unconfirmed = new Set<string>();
+  const confirmed = new Set<string>();
+  // The notices of messages the move withdrew from `old` that no chain point has confirmed yet, by surface.
+  let held = Object.entries(withdrawn).filter(([, notice]) => notice.offset !== undefined && old.deps.client.unconfirmed?.().offsets.includes(notice.offset));
   const confirmedOn = (notices: Notices): Notices => {
-    for (const offset of old.deps.client.unconfirmed?.().offsets ?? []) unconfirmed.add(offset);
+    for (const offset of old.deps.client.unconfirmed?.().offsets ?? []) if (!confirmed.has(offset)) unconfirmed.add(offset);
     return Object.fromEntries(Object.entries(carriedNotices(notices)).filter(([, notice]) => notice.offset === undefined || !unconfirmed.has(notice.offset)));
   };
   let carried = confirmedOn(old.getSnapshot().notices);
@@ -103,14 +109,24 @@ function carryOutcomes(old: ConsoleStore, next: ConsoleStore): void {
     sentOnNext = true;
     stopSent();
   });
-  // Never stopped: the listener goes with the old store, which nothing holds once its last request has ended.
-  old.subscribe(() => {
+  // Never stopped: the listeners go with the old store, which nothing holds once its last request has ended.
+  const follow = (confirmedHeld: [string, Notices[NoticeSurface] & object][] = []) => {
     const later = confirmedOn(old.getSnapshot().notices);
-    const fresh = Object.entries(later).filter(([surface, notice]) => carried[surface as NoticeSurface]?.id !== notice.id);
-    carried = later;
+    const fresh = [...Object.entries(later).filter(([surface, notice]) => carried[surface as NoticeSurface]?.id !== notice.id), ...confirmedHeld];
+    carried = { ...later, ...Object.fromEntries(confirmedHeld) };
     if (fresh.length === 0 || sentOnNext) return;
     if (account === undefined || (sameAccount() && sameActing())) next.patch({ notices: { ...next.getSnapshot().notices, ...Object.fromEntries(fresh) } });
     else if (acting !== null) waiting = [...waiting, ...fresh];
+  };
+  old.subscribe(() => follow());
+  // A chain point that confirms a message while the old stream is still open frees its notice, which is carried at once.
+  subscribeConfirmed(old.deps.client, (message) => {
+    if (typeof message.offset !== "string") return;
+    confirmed.add(message.offset);
+    unconfirmed.delete(message.offset);
+    const now = held.filter(([, notice]) => notice.offset === message.offset);
+    held = held.filter(([, notice]) => notice.offset !== message.offset);
+    follow(now);
   });
 }
 
