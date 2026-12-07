@@ -5,12 +5,17 @@
  */
 
 import { fixedToWire, mulFixed, SCALE, type Fixed } from "../fixed";
-import type { BinariesView, BinaryExpiryWire, BinaryHoldingWire, BinaryStrikeWire, BinaryUntradable } from "../engine/binary-types";
+import type { BinariesView, BinaryExpiryWire, HistoryQuestion, BinaryHoldingWire, BinaryStrikeWire, BinaryUntradable } from "../engine/binary-types";
 import type { MarketId } from "../engine/types";
 import { houseNav } from "./accounts";
 import { yesQuote, type YesQuote } from "./binary-model";
 import { MOCK_BINARY_TERMS, termsOf, type BinaryHolding, type MockStrike, type UnderlyingTerms } from "./binaries-state";
 import type { MockState } from "./state";
+
+/** The question a history row names, as the node's account history states it for a strike it holds the terms of. */
+export function questionOfStrike(state: MockState, strike: MockStrike): HistoryQuestion {
+  return { underlying: strike.underlying, underlying_symbol: state.markets.get(strike.underlying)?.listed.spec.symbol ?? null, kind: strike.kind, strike: fixedToWire(strike.strike), expiry_ms: strike.expiryMs, market: strike.market };
+}
 
 /** The price tick, 0.1 cent, in bps of the 1 a contract pays. */
 const PRICE_TICK_BPS = 10;

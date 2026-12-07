@@ -2,7 +2,7 @@
 
 import type { BinaryExpiryKind, BinaryEvent, BinaryUntradable } from "./engine/binary-types";
 import type { HistoryEvent } from "./engine/types";
-import { fixedFromWire, formatFixedPlaces, formatUsd, SCALE, type Fixed } from "./fixed";
+import { fixedFromWire, formatFixedPlaces, formatUsd, parseFixed, SCALE, type Fixed } from "./fixed";
 import type { BetProblem, BetSide } from "./bets";
 import { formatSpanWords } from "./time";
 
@@ -79,10 +79,15 @@ export function betQuestion(underlying: string, strike: Fixed, expiryMs: number)
   return `Will ${asset} settle ${condition}?`;
 }
 
+/** The question as a clause, such as `whether BTC will settle at or above $100,000 at 08:00 UTC on 7 December`, which `describeBetRequest` and the history's lines share. */
+function questionClause(underlying: string, strike: Fixed, expiryMs: number): string {
+  const { asset, condition } = questionParts(underlying, strike, expiryMs);
+  return `whether ${asset} will settle ${condition}`;
+}
+
 /** What a bet's request does, as a wallet asked to confirm it reads it after "Confirm the request in your wallet to". */
 export function describeBetRequest(action: "buy" | "sell", side: BetSide, contracts: Fixed, price: Fixed, underlying: string, strike: Fixed, expiryMs: number): string {
-  const { asset, condition } = questionParts(underlying, strike, expiryMs);
-  return `${action === "buy" ? "buy" : "sell back"} ${contractsOf(contracts, side)} at ${formatBetPrice(price)} each on whether ${asset} will settle ${condition}`;
+  return `${action === "buy" ? "buy" : "sell back"} ${contractsOf(contracts, side)} at ${formatBetPrice(price)} each on ${questionClause(underlying, strike, expiryMs)}`;
 }
 
 /** An expiry's name in a list: `Daily, 7 December 08:00 UTC` or `Weekly, Friday 11 December 08:00 UTC`. */
@@ -177,16 +182,27 @@ function refundShown(refund: Fixed, contracts: Fixed): string {
 }
 
 /**
- * A bet bought or sold back, or a holding settled, as the account history lists it. The rows name only the question's market,
- * which a settled question leaves no read of, so no line names its question; once monkey-trading/engine#1638 adds the question to
- * `binary_filled` and `binary_payout`, read it here.
+ * The question a history row names, as ` on whether BTC will settle at or above $100,000 at 08:00 UTC on 7 December` to follow its contracts,
+ * or an empty text when the row has none: the node holds no terms for the strike, its market is no longer listed, or the field is malformed.
+ */
+function questionOf(question: unknown): string {
+  if (typeof question !== "object" || question === null) return "";
+  const { underlying_symbol: symbol, strike, expiry_ms: expiry } = question as Record<string, unknown>;
+  if (typeof symbol !== "string" || symbol === "" || typeof strike !== "string" || typeof expiry !== "number" || !Number.isSafeInteger(expiry) || expiry < 0 || expiry > 8.64e15) return "";
+  const parsed = parseFixed(strike);
+  return parsed === null ? "" : ` on ${questionClause(symbol, parsed, expiry)}`;
+}
+
+/**
+ * A bet bought or sold back, or a holding settled, as the account history lists it. A row names its question when the node sends it
+ * (`question`, from monkey-trading/engine#1638); a row with none, as for a strike listed before the node's history begins, keeps the generic line.
  */
 export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_filled" | "binary_payout" }>): string {
   const abs = (value: Fixed) => (value < 0n ? -value : value);
   if (event.type === "binary_payout") {
     const held = fixedFromWire(event.qty);
     const paid = fixedFromWire(event.payout);
-    const contracts = contractsOf(abs(held), held > 0n ? "yes" : "no");
+    const contracts = `${contractsOf(abs(held), held > 0n ? "yes" : "no")}${questionOf(event.question)}`;
     // The payout carries no void flag. A winning contract pays 1 and a losing one nothing, and a voided bet refunds what was paid,
     // a price strictly between 0 and 1 a contract, so a payout between nothing and the contracts is a refund
     // (the engine's `docs/trading-rules.md`, "Binary options": Prices, Settlement).
@@ -201,7 +217,8 @@ export function describeBetEvent(event: Extract<BinaryEvent, { type: "binary_fil
   const yesPrice = fixedFromWire(event.price);
   const each = formatBetPrice(side === "yes" ? yesPrice : SCALE - yesPrice);
   const cash = formatBetAmount(abs(fixedFromWire(event.cash)));
-  return opened ? `Bet bought: ${contractsOf(qty, side)} at ${each} each, ${cash} paid` : `Bet sold back: ${contractsOf(qty, side)} at ${each} each, ${cash} received`;
+  const bet = `${contractsOf(qty, side)}${questionOf(event.question)}`;
+  return opened ? `Bet bought: ${bet} at ${each} each, ${cash} paid` : `Bet sold back: ${bet} at ${each} each, ${cash} received`;
 }
 
 /** The account's latest bets bought, sold back and settled from its history, newest first, at most `limit` of them, each with its time and line. */

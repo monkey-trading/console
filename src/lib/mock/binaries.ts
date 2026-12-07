@@ -9,7 +9,7 @@ import { fixedToWire, type Fixed } from "../fixed";
 import type { BinaryEvent, BinaryExpiryKind } from "../engine/binary-types";
 import type { EngineEvent, StreamMessage } from "../engine/types";
 import { deviationOf, gridStrikes, roundStep } from "./binary-model";
-import { binaryIndex, collateralOf, levelFresh } from "./binary-quotes";
+import { binaryIndex, collateralOf, levelFresh, questionOfStrike } from "./binary-quotes";
 import { MOCK_BINARY_TERMS, type MockStrike, type UnderlyingTerms } from "./binaries-state";
 import { mockHex } from "./hex";
 import type { MockState } from "./state";
@@ -86,7 +86,7 @@ function settle(state: MockState): { events: EngineEvent[]; payouts: PayoutRow[]
         state.houseCash -= payout;
         paid += payout;
         state.binaries.holdingsOf(account).delete(strike.market);
-        payouts.push({ type: "binary_payout", account, market: strike.market, qty: fixedToWire(holding.qty), payout: fixedToWire(payout) });
+        payouts.push({ type: "binary_payout", account, market: strike.market, qty: fixedToWire(holding.qty), payout: fixedToWire(payout), question: questionOfStrike(state, strike) });
       }
       state.binaries.strikes.delete(strike.market);
       events.push({

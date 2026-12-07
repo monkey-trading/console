@@ -94,16 +94,23 @@ export interface BinaryHoldingWire {
   payout_if_wins: string;
 }
 
+/**
+ * The bet a history row is on, as `binary_filled` and `binary_payout` carry it, so a settled strike's row still names its question:
+ * the market whose index it settles on and its symbol (`null` once that market is no longer listed), the strike, the expiry and, for
+ * a strike taken from a snapshot's state, no `listed`. The row itself is `null` when the node holds no terms for the strike.
+ */
+export type HistoryQuestion = { underlying: MarketId; underlying_symbol: string | null; kind: BinaryExpiryKind; strike: string; expiry_ms: number; listed?: string; market: MarketId };
+
 /** The events binaries emit. */
 export type BinaryEvent =
   /** A strike the engine listed. */
   | { type: "binary_listed"; market: MarketId; underlying: MarketId; kind: BinaryExpiryKind; strike: string; expiry_ms: number }
   /** Contracts bought, sold back or opened as no, at the yes `price`; `cash` is negative when paid in, and `held` is what the account holds after it. */
-  | { type: "binary_filled"; account: Address; market: MarketId; side: Side; qty: string; price: string; cash: string; held: string }
+  | { type: "binary_filled"; account: Address; market: MarketId; side: Side; qty: string; price: string; cash: string; held: string; question?: HistoryQuestion | null }
   /** A strike settled or, with `void`, cancelled and refunded, over its holders' payouts. */
   | { type: "binary_settled"; market: MarketId; strike: string; expiry_ms: number; average: string | null; yes: boolean; void: boolean; holders: number; paid: string; payouts_root: string }
   /** What one holder was paid at a strike's settlement: the history lists it, and no command logs it. */
-  | { type: "binary_payout"; account: Address; market: MarketId; qty: string; payout: string };
+  | { type: "binary_payout"; account: Address; market: MarketId; qty: string; payout: string; question?: HistoryQuestion | null };
 
 /** A bet the binary rules refuse, with the engine's reason. */
 export type BinaryReject = { kind: "binary_unavailable"; reason: string };

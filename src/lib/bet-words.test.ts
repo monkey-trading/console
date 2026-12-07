@@ -155,6 +155,32 @@ describe("describeBetEvent", () => {
     expect(describeBetEvent(payout("2", "0.845999998"))).toBe("Bet cancelled: 2 Yes contracts, the price paid of $0.845 refunded in full");
   });
 
+  describe("naming the question", () => {
+    const question = { underlying: 1, underlying_symbol: "BTC-USD", kind: "daily" as const, strike: "100000", expiry_ms: MONDAY_8, listed: "12:3", market: 11 };
+    const asks = "on whether BTC will settle at or above $100,000 at 08:00 UTC on 7 December";
+
+    it("names it in a won, lost and cancelled bet's line", () => {
+      expect(describeBetEvent({ ...payout("400", "400"), question })).toBe(`Bet won: 400 Yes contracts ${asks}, $400.00 received`);
+      expect(describeBetEvent({ ...payout("-2", "0"), question })).toBe(`Bet lost: 2 No contracts ${asks}, nothing paid`);
+      expect(describeBetEvent({ ...payout("3", "1.269"), question })).toBe(`Bet cancelled: 3 Yes contracts ${asks}, the price paid of $1.269 refunded in full`);
+    });
+
+    it("names it in a bought and a sold back bet's line, with a strike's cents and a snapshot strike's missing listing", () => {
+      expect(describeBetEvent({ ...filled("buy", "5", "0.423", "-2.115", "5"), question })).toBe(`Bet bought: 5 Yes contracts ${asks} at $0.423 each, $2.115 paid`);
+      const eth = { ...question, underlying_symbol: "ETH-USD", strike: "2612.5", expiry_ms: FRIDAY_8, listed: undefined };
+      expect(describeBetEvent({ ...filled("sell", "3", "0.4", "1.2", "2"), question: eth })).toBe("Bet sold back: 3 Yes contracts on whether ETH will settle at or above $2,612.50 at 08:00 UTC on 11 December at $0.400 each, $1.20 received");
+    });
+
+    it("keeps the generic line when the question is null, absent, its market is no longer listed or it is malformed", () => {
+      expect(describeBetEvent({ ...payout("6", "6"), question: null })).toBe("Bet won: 6 Yes contracts, $6.00 received");
+      expect(describeBetEvent(filled("buy", "5", "0.423", "-2.115", "5"))).toBe("Bet bought: 5 Yes contracts at $0.423 each, $2.115 paid");
+      expect(describeBetEvent({ ...payout("6", "6"), question: { ...question, underlying_symbol: null } })).toBe("Bet won: 6 Yes contracts, $6.00 received");
+      expect(describeBetEvent({ ...payout("6", "6"), question: { ...question, strike: "abc" } })).toBe("Bet won: 6 Yes contracts, $6.00 received");
+      expect(describeBetEvent({ ...payout("6", "6"), question: { ...question, expiry_ms: "soon" as unknown as number } })).toBe("Bet won: 6 Yes contracts, $6.00 received");
+      expect(describeBetEvent({ ...payout("6", "6"), question: "x" as unknown as null })).toBe("Bet won: 6 Yes contracts, $6.00 received");
+    });
+  });
+
   it("lists the history's bets newest first, at most the number asked, and nothing else", () => {
     const history: HistoryEvent[] = [
       { ...payout("6", "6"), cursor: "9:2", ts: 9 },

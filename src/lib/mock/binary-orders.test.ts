@@ -27,7 +27,7 @@ describe("a bet in the mock", () => {
     const ask = strike.yes?.ask ?? "0";
     const before = node.client.state.account(ME).balance;
     const result = await bet(node, strike, "buy", "10", ask);
-    expect(result.events[1]).toEqual({ type: "binary_filled", account: ME, market: strike.market, side: "buy", qty: "10", price: ask, cash: fixedToWire(-fixedFromWire(ask) * 10n), held: "10" });
+    expect(result.events[1]).toEqual({ type: "binary_filled", account: ME, market: strike.market, side: "buy", qty: "10", price: ask, cash: fixedToWire(-fixedFromWire(ask) * 10n), held: "10", question: expect.objectContaining({ underlying_symbol: "BTC-USD", market: strike.market }) });
     expect(node.client.state.account(ME).balance).toBe(before - fixedFromWire(ask) * 10n);
     expect((await node.client.account(ME)).binaries?.[String(strike.market)]).toMatchObject({ side: "yes", contracts: "10", paid_per_contract: ask, payout_if_wins: "10" });
   });

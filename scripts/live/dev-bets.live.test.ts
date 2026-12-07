@@ -4,7 +4,7 @@
  * volatility level (`engine admin set-binary-vol`); then the signed `GET /v1/binaries` lists BTC-USD's and ETH-USD's daily and
  * weekly questions. A funded wallet buys Yes at the price the read shows, holds it in the account read, is refused by the server,
  * with each refusal worded at the ticket, for a price that has moved past the house's limit, for a No that would turn its Yes
- * into No and for a bet past its cash, sells the holding back in full, and finds both trades in its history.
+ * into No and for a bet past its cash, sells the holding back in full, and finds both trades in its history, each naming its question.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -147,9 +147,13 @@ describe("bets on a dev node", () => {
     await wait(() => snapshot().account !== null && snapshot().account?.binaries === undefined, 30_000, "the holding sold back");
     expect(snapshot().notices.betHoldings).toBeUndefined();
     await wait(() => betHistoryLines(snapshot().history, 10).length === 2, 30_000, "both trades in the history");
-    expect(betHistoryLines(snapshot().history, 10).map((line) => line.text.replace(/\$[\d.,]+/g, "$"))).toEqual([
-      "Bet sold back: 5 Yes contracts at $ each, $ received",
-      "Bet bought: 5 Yes contracts at $ each, $ paid",
+    // Each row names its question, as the bets page words it: the node holds the strike's terms from its listing.
+    const { expiry, strike } = await questionOf(market);
+    const asks = describeBetRequest("buy", "yes", fixedFromInt(1), SCALE / 2n, "BTC-USD", strike.strike, expiry.expiryMs).split(" each on ")[1] ?? "";
+    const masked = (text: string) => text.replace(/\$[\d.,]+/g, "$");
+    expect(betHistoryLines(snapshot().history, 10).map((line) => masked(line.text))).toEqual([
+      masked(`Bet sold back: 5 Yes contracts on ${asks} at $ each, $ received`),
+      masked(`Bet bought: 5 Yes contracts on ${asks} at $ each, $ paid`),
     ]);
   });
 });

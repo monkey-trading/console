@@ -7,7 +7,7 @@
 import type { EngineEvent, OrderRequest, Reject } from "../engine/types";
 import { divFixedDown, fixedToWire, mulFixed, parseFixed, SCALE, type Fixed } from "../fixed";
 import { MAX_INPUT } from "../levels";
-import { collateralOf, cutoffOf, levelFresh, strikeCap, strikeQuote, strikeTerms, binaryIndex } from "./binary-quotes";
+import { collateralOf, cutoffOf, levelFresh, questionOfStrike, strikeCap, strikeQuote, strikeTerms, binaryIndex } from "./binary-quotes";
 import type { BinaryHolding, MockStrike, StrikeBook } from "./binaries-state";
 import { withdrawable } from "./funds";
 import type { AccountState, MockState } from "./state";
@@ -105,6 +105,6 @@ export function binaryOrderEvents(state: MockState, req: OrderRequest, account: 
   const orderId = state.nextOrderId++;
   return [
     { type: "order_accepted", account: req.account, client_id: req.client_id, order_id: orderId },
-    { type: "binary_filled", account: req.account, market: strike.market, side: req.side, qty: fixedToWire(qty), price: fixedToWire(buy ? quote.ask : quote.bid), cash: fixedToWire(cash), held: fixedToWire(booked.after.qty) },
+    { type: "binary_filled", account: req.account, market: strike.market, side: req.side, qty: fixedToWire(qty), price: fixedToWire(buy ? quote.ask : quote.bid), cash: fixedToWire(cash), held: fixedToWire(booked.after.qty), question: questionOfStrike(state, strike) },
   ];
 }
