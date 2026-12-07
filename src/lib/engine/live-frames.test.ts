@@ -55,8 +55,10 @@ describe("withdrawnSpan", () => {
   it("names every offset and the earliest time a command among them was shown at, none when no command is withdrawn", () => {
     const checkpoint = { offset: "1206:1", msg: '{"offset":"1206:1","type":"checkpoint","seq":1206,"root":"0x00"}', ts: null };
     const later = { offset: "1207:0", msg: command(1207), ts: 9 };
-    expect(withdrawnSpan([checkpoint, later, { offset: "1205:0", msg: command(1205), ts: 1 }])).toEqual({ offsets: ["1206:1", "1207:0", "1205:0"], fromMs: 1 });
-    expect(withdrawnSpan([checkpoint])).toEqual({ offsets: ["1206:1"], fromMs: null });
+    expect(withdrawnSpan([checkpoint, later, { offset: "1205:0", msg: command(1205), ts: 1 }], null)).toEqual({ offsets: ["1206:1", "1207:0", "1205:0"], fromMs: 1 });
+    expect(withdrawnSpan([checkpoint], null)).toEqual({ offsets: ["1206:1"], fromMs: null });
+    // A message a chain point confirmed is never taken away, whatever names it.
+    expect(withdrawnSpan([checkpoint, later], "1206:1")).toEqual({ offsets: ["1207:0"], fromMs: later.ts });
   });
 });
 

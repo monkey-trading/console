@@ -43,10 +43,19 @@ export function resumeQuery(resume: Resume | null, nowMs: number): { query: stri
   return { query: `&after=${resume.after}`, withdrawn: [] };
 }
 
-/** What withdrawing `shown` takes away: their offsets, and the earliest time a command among them was shown at, null when none is a command. */
-export function withdrawnSpan(shown: readonly Shown[]): { offsets: string[]; fromMs: number | null } {
-  const times = shown.flatMap(({ ts }) => (ts === null ? [] : [ts]));
-  return { offsets: shown.map((s) => s.offset), fromMs: times.length === 0 ? null : Math.min(...times) };
+/**
+ * What withdrawing `shown` takes away: their offsets, and the earliest time a command among them was shown at, null when none is a
+ * command. A message at or before `confirmed`, the newest offset a chain point confirmed, is never taken away.
+ */
+export function withdrawnSpan(shown: readonly Shown[], confirmed: string | null): { offsets: string[]; fromMs: number | null } {
+  const lost = confirmed === null ? shown : shown.filter((s) => !atOrPast(position(confirmed), position(s.offset)));
+  const times = lost.flatMap(({ ts }) => (ts === null ? [] : [ts]));
+  return { offsets: lost.map((s) => s.offset), fromMs: times.length === 0 ? null : Math.min(...times) };
+}
+
+/** The resume a connection that opens at the live end starts from: nothing shown, but the newest offset a chain point confirmed stays its floor. */
+export function liveEnd(resume: Resume | null): Resume | null {
+  return resume?.after == null ? null : { after: resume.after, shown: [], lastFrameMs: resume.lastFrameMs };
 }
 
 /** Whether `text` is a bare chain point, which a client routes by its top-level `type` before reading anything as a frame. */

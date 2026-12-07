@@ -1,7 +1,7 @@
 /** The signed WebSocket stream: verifies each frame in order with its chain points, tracks staleness, and reconnects after what was confirmed. */
 
 import type { FeedStatus } from "./attestation";
-import { FrameSession, isBarePoint, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
+import { FrameSession, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
 import { NoticeWatch } from "./live-notice";
 import type { QuoteRequest, Socket, StreamDeps } from "./live-stream-deps";
 import { CLOCK_TOLERANCE_MS } from "./transport";
@@ -95,7 +95,7 @@ export class LiveStream {
 
   /** What was shown and no chain point has confirmed yet, on the open connection or the one the next resumes, for a move to another server to withdraw. */
   unconfirmed(): { offsets: string[]; fromMs: number | null } {
-    return withdrawnSpan(this.session?.pending() ?? this.resume?.shown ?? []);
+    return withdrawnSpan(this.session?.pending() ?? this.resume?.shown ?? [], this.confirmedOffset());
   }
 
   stop(): void {
@@ -147,10 +147,11 @@ export class LiveStream {
     // A connection resumes after the newest confirmed log message, to send again what was shown after it; the first, and one after a long
     // outage, starts at the live end, and the store reads what the outage missed.
     const { query, withdrawn } = resumeQuery(this.resume, this.deps.nowMs());
-    if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn));
+    if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn, this.confirmedOffset()));
     const path = `/v1/stream?signed=1${status ? "&status=1" : ""}${notice ? "&notice=1" : ""}${query}&challenge=${challenge}`;
     const frames = this.deps.verifier().openFrames({ signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, pathAndQuery: path, heartbeatMs: this.deps.heartbeatMs });
-    const session = new FrameSession(frames, query === "" ? null : this.resume, {
+    // A live-end connection keeps the newest confirmed offset as its floor, so no frame of it can reuse a confirmed line's offset.
+    const session = new FrameSession(frames, query === "" ? liveEnd(this.resume) : this.resume, {
       scheduler: this.deps.scheduler, monotonicMs: () => this.deps.monotonicMs(), heartbeatMs: this.deps.heartbeatMs,
       onDeadline: () => { if (generation === this.generation) this.fail(UNCONFIRMED, signer.address); },
       onConfirmed: (confirmed) => {
@@ -233,7 +234,7 @@ export class LiveStream {
   /** The server sent otherwise what an earlier connection showed: what was shown and not confirmed is withdrawn, and the stream starts again after what was. */
   private contradicted(session: FrameSession, signer: string): void {
     const withdrawn = session.abandon();
-    if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn));
+    if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn, this.confirmedOffset()));
     this.fail(UNCONFIRMED, signer);
   }
 
