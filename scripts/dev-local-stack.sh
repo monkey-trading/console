@@ -354,26 +354,30 @@ fi
 [[ -d "$engine_dir/contracts/dependencies" ]] ||
   die "the vault's dependencies are not installed: run \`forge soldeer install\` in $engine_dir/contracts, then run this again"
 [[ -x "$root/node_modules/.bin/next" ]] || die "the console's dependencies are not installed: run \`npm ci\` in $root"
-# The vendors whose key the keys file sets, read by name: no value is read here, printed or written anywhere.
+# Exports into the current shell each vendor key the keys file gives a value, from the last `NAME=value` line for the name,
+# optionally exported or quoted; a name whose last value is empty is left unset. Only the two names are taken, and the file
+# is never run as a script. Only the subshells below call it, so the stack's own shell holds no key.
 vendor_keys_file="${VENDOR_KEYS_FILE:-$HOME/.config/monkeytrading/vendor-keys.env}"
-vendor_key_set() { [[ -f "$vendor_keys_file" ]] && grep -qE "^[[:space:]]*(export[[:space:]]+)?$1=.+" "$vendor_keys_file"; }
+read_vendor_keys() {
+  local line name value
+  [[ -f "$vendor_keys_file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(MASSIVE_API_KEY|TRADERMADE_API_KEY)=(.*)$ ]] || continue
+    name="${BASH_REMATCH[2]}"
+    value="${BASH_REMATCH[3]}"
+    if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
+    if [[ -n "$value" ]]; then export "$name=$value"; else unset "$name"; fi
+  done <"$vendor_keys_file"
+}
+# Whether the keys file gives vendor key `$1` a value, decided in a subshell that prints nothing.
+vendor_key_set() { (read_vendor_keys && [[ -n "${!1:-}" ]]); }
 vendors=""
 if vendor_key_set MASSIVE_API_KEY; then vendors+="massive,"; fi
 if vendor_key_set TRADERMADE_API_KEY; then vendors+="tradermade,"; fi
-# Runs the engine command `$@` with the vendor keys the keys file sets in its own environment, from inside the subshell the
-# caller starts it in, so they reach that process alone. Only the two names are taken, each from a `NAME=value` line,
-# optionally exported or quoted; the file is never run as a script.
+# Runs the engine command `$@` with the vendor keys in its own environment, from inside the subshell the caller starts it in,
+# so they reach that process alone.
 with_vendor_keys() {
-  local line name value
-  if [[ -f "$vendor_keys_file" ]]; then
-    while IFS= read -r line || [[ -n "$line" ]]; do
-      [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(MASSIVE_API_KEY|TRADERMADE_API_KEY)=(.*)$ ]] || continue
-      name="${BASH_REMATCH[2]}"
-      value="${BASH_REMATCH[3]}"
-      if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
-      export "$name=$value"
-    done <"$vendor_keys_file"
-  fi
+  read_vendor_keys
   exec "$@"
 }
 [[ "$console_build" == dev || "$console_build" == production ]] || die "CONSOLE_BUILD must be dev or production: $console_build"
@@ -699,7 +703,14 @@ if launch == "1":
 heartbeat = re.fullmatch(r"(\d+)(ms|s)", cfg["api"]["heartbeat_interval"])
 assert heartbeat, "api.heartbeat_interval is not whole seconds or milliseconds"
 ms = int(heartbeat[1]) * (1 if heartbeat[2] == "ms" else 1000)
-venues = sorted({s["market"] for c in cfg["feeds"].get("venues", {}).get("connections", []) for s in c["symbols"]})
+# The markets the stack's feeds can price: those quoted by as many distinct sources as their price rules need. The others,
+# such as a share market that only Massive quotes here, stay unpriced however long the stack runs.
+sources = {}
+for conn in cfg["feeds"].get("venues", {}).get("connections", []):
+    for quoted in conn["symbols"]:
+        sources.setdefault(quoted["market"], set()).add(conn["venue"])
+min_sources = {m["id"]: m["price_rules"]["min_sources"] for m in genesis["markets"]}
+venues = sorted(m for m, names in sources.items() if len(names) >= min_sources[m])
 assert evm.get("minter"), "the engine's config names no custody.evm.minter: update the engine checkout"
 print(cfg["custody"]["vault"].lower(), evm["usdc"].lower(), evm["minter"].lower(), ms, json.dumps(venues, separators=(",", ":")), binaries)
 PY
@@ -1399,7 +1410,7 @@ venues_priced() {
       >/dev/null 2>&1
 }
 if [[ "$venue_markets" != "[]" ]] && ! poll 60 venues_priced; then
-  echo "    The venue feeds have not priced every crypto market yet; each gets a mark once two venues quote it." >&2
+  echo "    Not every market the stack's feeds can price has a price yet; each gets one once enough of its feeds quote it." >&2
 fi
 markets="$(curl -sk --max-time 5 "$api/v1/markets")"
 priced="$(jq -r '[.[] | select(.mark != null) | "\(.symbol) \(.mark)"] | join(", ")' <<<"$markets")"
@@ -1656,7 +1667,7 @@ Enclave signer     $signer_line
 Priced markets     ${priced:-none yet}
 Awaiting quotes    ${waiting:-none} (each is priced once as many of its feeds quote it as its price rules need)
 Vendor feeds       $vendor_line
-Unpriced markets   ${unfed:-none} (no feed of the stack quotes them: a vendor opens no connection without its key, the
+Unpriced markets   ${unfed:-none} (too few of the stack's feeds quote them: a vendor opens no connection without its key, the
                    trading server takes Alpaca's keys only as delivered secrets, which the stack does not deliver, and its
                    vendor sources accept their own domains only, so no local stand-in can quote them)
 Bets               $bets_line
