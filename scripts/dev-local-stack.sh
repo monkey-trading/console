@@ -385,8 +385,9 @@ if vendor_key_set MASSIVE_API_KEY; then vendors+="massive,"; fi
 if vendor_key_set TRADERMADE_API_KEY; then vendors+="tradermade,"; fi
 # Alpaca's feed takes a key ID and its secret key together.
 if vendor_key_set ALPACA_KEY_ID && vendor_key_set ALPACA_SECRET_KEY; then
-  # An engine that reads Alpaca's pair only as delivered secrets refuses the environment fields the stack writes.
-  grep -q 'key_id_env' "$engine_dir/crates/node/src/config/feeds.rs" ||
+  # An engine that reads Alpaca's pair only as delivered secrets refuses the environment fields the stack writes: it declares
+  # no `key_id_env` field in its config.
+  grep -qs 'pub key_id_env' "$engine_dir"/crates/node/src/config/*.rs ||
     die "the engine checkout at $engine_dir reads no Alpaca key pair from the environment (key_pair.key_id_env): update it, or remove ALPACA_KEY_ID and ALPACA_SECRET_KEY from $vendor_keys_file"
   vendors+="alpaca,"
 elif vendor_key_set ALPACA_KEY_ID; then
