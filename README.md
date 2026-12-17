@@ -247,7 +247,6 @@ values in the bundle:
 | `NEXT_PUBLIC_ENGINE_RPC_URL` | An RPC address to offer a wallet that does not know the chain, such as a local Anvil chain. In a `live-dev` build, the faucet also uses it. Optional |
 | `NEXT_PUBLIC_ENGINE_DEV_ORIGINS` | In a `live-dev` build, the comma-separated servers whose simulated attestation the build accepts |
 | `NEXT_PUBLIC_ENGINE_DEV_LAUNCH_DIGESTS` | In a `live-dev` build, comma-separated 48-byte values that stand in for the launch digest a simulated attestation cannot measure, so that a local stack can run the vault's release check |
-| `NEXT_PUBLIC_ENGINE_ALPHA_CLASSICAL` | `true` only in a build for the alpha deployment, whose servers attest no post-quantum key and sign with ECDSA alone. Every other build requires both signatures and refuses such a server. The default is `false` |
 | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | A WalletConnect project id of 32 lowercase hexadecimal characters. Without it, the build does not offer WalletConnect |
 
 ## Verifying it

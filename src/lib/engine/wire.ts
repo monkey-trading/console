@@ -6,7 +6,7 @@ import type { MarketQuote, SignedWithdrawal, StreamMessage } from "./types";
 
 export const CHALLENGE_HEADER = "X-Engine-Challenge";
 export const SIGNATURE_HEADER = "X-Engine-Signature";
-/** The enclave's ML-DSA-65 signature over the same digest, which an identity with an ML-DSA key requires. */
+/** The enclave's ML-DSA-65 signature over the same digest, which every answer needs beside its ECDSA signature. */
 export const PQ_SIGNATURE_HEADER = "X-Engine-Signature-PQ";
 export const TIME_HEADER = "X-Engine-Time";
 export const SEQ_HEADER = "X-Engine-Seq";

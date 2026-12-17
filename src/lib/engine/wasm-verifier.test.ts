@@ -1,6 +1,6 @@
 /**
  * Tests for the console's wrapper of the engine's browser verifier: every known-answer vector reaches the verdict engine-wire gives it,
- * and whether an answer must carry both signatures follows from the identity the build accepts, never from the answer.
+ * and every identity is held to both signatures, whatever the answer carries.
  */
 
 import { describe, expect, it } from "vitest";
@@ -8,13 +8,15 @@ import { describe, expect, it } from "vitest";
 import { mockAttestation } from "./test-kit";
 import { loadGlue, readWasm, VECTORS, vectorResponse } from "./test-vectors";
 import type { EnclaveIdentity, ResponseInput, Verdict, Verifier } from "./verifier";
-import { CLASSICAL_REFUSED, createWasmVerifier, type VerifierModule } from "./wasm-verifier";
+import { createWasmVerifier } from "./wasm-verifier";
 
 const glue = await loadGlue();
 await glue.default({ module_or_path: await readWasm() });
-const hybrid = createWasmVerifier(glue, { allowMock: true, alphaClassical: false });
-const alpha = createWasmVerifier(glue, { allowMock: true, alphaClassical: true });
+const hybrid = createWasmVerifier(glue, { allowMock: true });
 const ATTESTED: EnclaveIdentity = { address: VECTORS.signer, pqPublicKey: VECTORS.pq_public_key };
+/** The verifier's refusals, as it words them. */
+const KEY_UNREADABLE = "the ML-DSA public key is not 1952 bytes of standard base64";
+const V1_REFUSED = "the attestation is a v1 bundle, which binds no ML-DSA key, and no verifier takes one";
 
 /** `name`'s response as the console received it, checked under `signer`; `pqSignature` stands in for the header when given. */
 function input(name: string, signer: EnclaveIdentity = ATTESTED, pqSignature?: string | null): ResponseInput {
@@ -49,34 +51,19 @@ describe("the engine's known answers", () => {
 });
 
 describe("the hybrid rule", () => {
-  it("refuses an answer without its ML-DSA signature from an identity that names a key, in every build", () => {
-    for (const verifier of [hybrid, alpha]) expect(verifier.verifyResponse(input("markets", ATTESTED, null))).toEqual({ ok: false, reason: "no ML-DSA signature, which the attested identity requires" });
+  it("refuses an answer without its ML-DSA signature", () => {
+    expect(hybrid.verifyResponse(input("markets", ATTESTED, null))).toEqual({ ok: false, reason: "no ML-DSA signature, which the attested identity requires" });
   });
 
-  it("refuses an identity with no ML-DSA key outside the alpha's build, whatever the answer carries", () => {
-    const classical = { address: VECTORS.signer, pqPublicKey: null };
-    expect(hybrid.verifyResponse(input("markets", classical))).toEqual({ ok: false, reason: CLASSICAL_REFUSED });
-    const frames = hybrid.openFrames({ signer: classical, chainId: 31337, vault: VECTORS.connections[0]?.vault ?? "", challenge: "ab".repeat(32), pathAndQuery: "/v1/stream", heartbeatMs: 5_000 });
-    expect(frames.verify(JSON.stringify(VECTORS.connections[0]?.frames[0]), 0)).toEqual({ ok: false, reason: CLASSICAL_REFUSED });
+  it("refuses every answer and frame under an identity whose ML-DSA key does not parse", () => {
+    const unreadable = { address: VECTORS.signer, pqPublicKey: "AAAA" };
+    expect(hybrid.verifyResponse(input("markets", unreadable))).toEqual({ ok: false, reason: KEY_UNREADABLE });
+    const frames = hybrid.openFrames({ signer: unreadable, chainId: 31337, vault: VECTORS.connections[0]?.vault ?? "", challenge: "ab".repeat(32), pathAndQuery: "/v1/stream", heartbeatMs: 5_000 });
+    expect(frames.verify(JSON.stringify(VECTORS.connections[0]?.frames[0]), 0)).toEqual({ ok: false, reason: KEY_UNREADABLE });
   });
 
-  it("checks the alpha's identity by ECDSA alone in the alpha's build", () => {
-    expect(alpha.verifyResponse(input("markets", { address: VECTORS.signer, pqPublicKey: null }, null)).ok).toBe(true);
-  });
-
-  it("reads a development server's attestation with its key, and one without a key only in the alpha's build", () => {
+  it("reads a development server's attestation with its key, and refuses one whose v1 bundle names none", () => {
     expect(hybrid.verifyMockAttestation?.(mockAttestation(VECTORS.signer))).toEqual({ ok: true, enclave: { ...ATTESTED, release: null, config: null } });
-    expect(hybrid.verifyMockAttestation?.(mockAttestation(VECTORS.signer, null))).toEqual({ ok: false, reason: CLASSICAL_REFUSED });
-    expect(alpha.verifyMockAttestation?.(mockAttestation(VECTORS.signer, null))).toEqual({ ok: true, enclave: { address: VECTORS.signer, pqPublicKey: null, release: null, config: null } });
-  });
-
-  it("asks the engine's check of a hardware quote for the alpha's v1 bundle only in the alpha's build", () => {
-    const asked: (boolean | null | undefined)[] = [];
-    // Stands in for the module's one export these calls reach; the real check runs in trust-release.test.ts.
-    const stub = { verifyAttestation: (...args: Parameters<VerifierModule["verifyAttestation"]>) => (asked.push(args[5]), { enclaveAddress: VECTORS.signer, pqPublicKey: undefined }) } as unknown as VerifierModule;
-    const quote = { attestation: "{}", manifests: [], collateral: "{}", nowMs: 0 };
-    expect(createWasmVerifier(stub, { allowMock: false, alphaClassical: false }).verifyAttestation(quote)).toEqual({ ok: false, reason: CLASSICAL_REFUSED });
-    expect(createWasmVerifier(stub, { allowMock: false, alphaClassical: true }).verifyAttestation(quote)).toEqual({ ok: true, enclave: { address: VECTORS.signer, pqPublicKey: null, release: null, config: null } });
-    expect(asked).toEqual([false, true]);
+    expect(hybrid.verifyMockAttestation?.(mockAttestation(VECTORS.signer, null))).toEqual({ ok: false, reason: V1_REFUSED });
   });
 });

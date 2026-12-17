@@ -10,14 +10,13 @@ export type Verdict<T> = ({ ok: true } & T) | { ok: false; reason: string };
 /**
  * The identity whose signatures the console requires on a node's answers and frames: the enclave's
  * address and its ML-DSA-65 key. Both signatures are required because the verified attestation names
- * the key, never because an answer carries one; the key is null only for the alpha deployment's
- * identity, which only a build for that deployment accepts, and whose answers carry ECDSA alone.
+ * the key, never because an answer carries one.
  */
 export interface EnclaveIdentity {
   /** `0x` and 40 lowercase hex digits. */
   address: string;
-  /** The ML-DSA-65 public key in standard base64; null only for the alpha deployment's identity. */
-  pqPublicKey: string | null;
+  /** The ML-DSA-65 public key in standard base64. */
+  pqPublicKey: string;
 }
 
 /** What a verified attestation says about the enclave. */
@@ -77,8 +76,7 @@ export interface FrameConnection {
 
 /**
  * Checks one connection's frames in the order received, each at its arrival on the page's monotonic
- * clock: ECDSA on every frame and, for a hybrid identity, an ML-DSA chain point after it within its
- * deadline. Once a frame, a point or the deadline fails, so does every later call.
+ * clock: ECDSA on every frame and an ML-DSA chain point after it within its deadline. Once a frame, a point or the deadline fails, so does every later call.
  */
 export interface FrameChecker {
   /** `text` is the frame as received; the verdict carries its message as JSON text. */

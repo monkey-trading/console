@@ -17,7 +17,7 @@ const RECHECK_COOLDOWN_MS = 30_000;
 /** The messages the verifier gives when a certificate or list is outside its dates, which a wrong device clock also causes. */
 const DATE_FAILURE = /validity period|not yet valid|is expired/;
 export { CONNECT_TO_CHECK, NOT_NAMED, NOT_THE_SIGNER } from "./trust-errors";
-import { CONNECT_TO_CHECK, NOT_NAMED, NOT_THE_SIGNER, vaultUnchecked } from "./trust-errors";
+import { attestationRefusal, CONNECT_TO_CHECK, NOT_NAMED, NOT_THE_SIGNER, vaultUnchecked } from "./trust-errors";
 
 /**
  * Holds the verified enclave identity: its address and the ML-DSA key the attestation names. The
@@ -258,7 +258,7 @@ export class NodeTrust {
         // Only the dev-only entry point reads a mock quote, and a build that refuses one never has it.
         if (!this.deps.acceptsMock || !verifier.verifyMockAttestation) return this.setStatus({ kind: "unverified", reason: MOCK_REFUSED });
         const mock = verifier.verifyMockAttestation(text);
-        if (!mock.ok) return this.setStatus({ kind: "unverified", reason: mock.reason });
+        if (!mock.ok) return this.setStatus({ kind: "unverified", reason: attestationRefusal(mock.reason) });
         const identity = { address: mock.enclave.address.toLowerCase(), pqPublicKey: mock.enclave.pqPublicKey };
         const byVault = await this.mockRefusal(configHash, identity.address);
         if ("refused" in byVault) return this.setStatus({ kind: "unverified", reason: byVault.refused }, byVault.vaultLifts === true);
@@ -279,7 +279,7 @@ export class NodeTrust {
       const verdict = verifier.verifyAttestation({ attestation: text, manifests, collateral, nowMs: this.deps.nowMs() });
       if (!verdict.ok) {
         const hint = DATE_FAILURE.test(verdict.reason) ? ". If your device clock is incorrect, correct it and reload the page." : "";
-        return this.setStatus({ kind: "unverified", reason: verdict.reason + hint });
+        return this.setStatus({ kind: "unverified", reason: attestationRefusal(verdict.reason) + hint });
       }
       const address = verdict.enclave.address.toLowerCase();
       const { release, config, pqPublicKey } = verdict.enclave;

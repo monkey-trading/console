@@ -8,14 +8,6 @@ export class ExpectedSigner {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * The alpha deployment's signer, whose releases attest v1 bundles: its responses verify with
-     * ECDSA alone. Only a page configured for the alpha takes this path; nothing an attestation or
-     * a response carries selects it, and every other deployment's page builds `new ExpectedSigner`.
-     * Error cases:
-     * - as `new`, but for the key
-     */
-    static classicalOnly(signer: string, chain_id: bigint, vault: string, challenge: string): ExpectedSigner;
-    /**
      * `signer` and `pqPublicKey` are the verified attestation's `enclaveAddress` and `pqPublicKey`,
      * `chainId` and `vault` the deployment's, and `challenge` the 64 hex digits the request or
      * connection sent. A response then verifies only with both of its signatures.
@@ -59,8 +51,7 @@ export class FrameVerifier {
      * A verifier for the connection that `GET` of `pathAndQuery`, exactly as sent, opened with
      * `expected`'s challenge, from a server whose heartbeat interval is `heartbeatIntervalMs`, or
      * 5,000, the longest a server runs, when it is not given. Frames verify under `expected`'s identity:
-     * ECDSA on every frame and ML-DSA at its chain points, which only the alpha's
-     * `ExpectedSigner.classicalOnly` does without.
+     * ECDSA on every frame and ML-DSA at its chain points.
      */
     constructor(expected: ExpectedSigner, path_and_query: string, heartbeat_interval_ms?: number | null);
     /**
@@ -78,8 +69,8 @@ export class FrameVerifier {
      */
     readonly confirmedOffset: string | undefined;
     /**
-     * The last frame an ML-DSA chain point has confirmed, with every frame before it, or for the
-     * alpha's identity the last verified; `undefined` before one.
+     * The last frame an ML-DSA chain point has confirmed, with every frame before it; `undefined`
+     * before one.
      */
     readonly confirmed: bigint | undefined;
     /**
@@ -110,15 +101,13 @@ export class VerifiedAttestation {
      */
     readonly mock: boolean;
     /**
-     * `0x` and 64 hex digits: the PQ key id, keccak-256 of that key, which the bundle binds; absent
-     * for a v1 bundle.
+     * `0x` and 64 hex digits: the PQ key id, keccak-256 of that key, which the bundle binds.
      */
-    readonly pqKeyId: string | undefined;
+    readonly pqKeyId: string;
     /**
-     * The enclave's ML-DSA-65 public key in base64, which `ExpectedSigner` takes; absent for a v1
-     * bundle, of a release from before the hybrid identity.
+     * The enclave's ML-DSA-65 public key in base64, which `ExpectedSigner` takes.
      */
-    readonly pqPublicKey: string | undefined;
+    readonly pqPublicKey: string;
     /**
      * The release manifest that admitted the quote; absent for a mock.
      */
@@ -161,13 +150,12 @@ export class VerifiedResponse {
  * Verifies the attestation `/v1/attestation` served against the release manifests' TOML texts, with
  * the collateral `/v1/attestation/collateral` served, checking every date at `nowMs`, and pinning
  * the chain to the vendor roots plus `extraRootPem` when given (a test or private chain only). A
- * v1 bundle, which binds no ML-DSA key, verifies only with `alphaClassical` true, which a page
- * passes for the alpha deployment alone. A mock quote never verifies.
+ * v1 bundle, which binds no ML-DSA key, never verifies, nor does a mock quote.
  * Error cases:
  * - `nowMs` is not a finite number, or an input does not parse
  * - see `engine_verify::verify_attestation`
  */
-export function verifyAttestation(attestation: string, manifests: string[], collateral: string, now_ms: number, extra_root_pem?: string | null, alpha_classical?: boolean | null): VerifiedAttestation;
+export function verifyAttestation(attestation: string, manifests: string[], collateral: string, now_ms: number, extra_root_pem?: string | null): VerifiedAttestation;
 
 /**
  * Reads a mock attestation, for a development node only: the result says `mock`, and no release,
@@ -184,7 +172,7 @@ export function verifyMockAttestation(attestation: string): VerifiedAttestation;
  * body exactly as sent; the status; the values of `X-Engine-Signature`, `X-Engine-Signature-PQ`,
  * `X-Engine-Time`, `X-Engine-Seq`, and `X-Engine-Challenge` (`null` or `undefined` when absent); and
  * the body as received. A response without a signature is never relied on, nor one without its
- * ML-DSA signature unless `expected` is classical-only.
+ * ML-DSA signature.
  * Error cases:
  * - see `engine_wire::verify_received`
  */
@@ -210,7 +198,6 @@ export interface InitOutput {
     readonly __wbg_get_verifiedresponse_timeMs: (a: number) => number;
     readonly __wbg_verifiedattestation_free: (a: number, b: number) => void;
     readonly __wbg_verifiedresponse_free: (a: number, b: number) => void;
-    readonly expectedsigner_classicalOnly: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly expectedsigner_new: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number, h: number, i: number) => [number, number, number];
     readonly frameverifier_check: (a: number, b: number) => [number, number];
     readonly frameverifier_confirmPoint: (a: number, b: number, c: number, d: number) => [number, number];
@@ -219,7 +206,7 @@ export interface InitOutput {
     readonly frameverifier_new: (a: number, b: number, c: number, d: number) => number;
     readonly frameverifier_unconfirmedFrom: (a: number) => [number, bigint];
     readonly frameverifier_verifyFrame: (a: number, b: number, c: number, d: number) => [number, number, number, number];
-    readonly verifyAttestation: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number];
+    readonly verifyAttestation: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number];
     readonly verifyMockAttestation: (a: number, b: number) => [number, number, number];
     readonly verifyResponse: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;

@@ -16,6 +16,7 @@ import { manifestText, releaseName } from "./release-check";
 import { acceptAll, FakeNode, FakeScheduler, MOCK_PQ_KEY, OPERATOR_CLAIM, UNCHECKED } from "./test-kit";
 import { loadGlue, readWasm } from "./test-vectors";
 import { CONNECT_TO_CHECK, NodeTrust, NOT_NAMED, NOT_THE_SIGNER, NotSentError } from "./trust";
+import { NO_PQ_KEY } from "./trust-errors";
 import type { Verifier } from "./verifier";
 
 const ENCLAVE = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf";
@@ -38,7 +39,7 @@ function realVerifier(seen: (readonly string[])[]): Verifier {
       seen.push(input.manifests);
       try {
         const attested = glue.verifyAttestation(input.attestation, [...input.manifests], input.collateral, input.nowMs, fixture.root);
-        return { ok: true, enclave: { address: attested.enclaveAddress, pqPublicKey: attested.pqPublicKey ?? null, release: attested.releaseName ?? null, config: attested.configName ?? null } };
+        return { ok: true, enclave: { address: attested.enclaveAddress, pqPublicKey: attested.pqPublicKey, release: attested.releaseName ?? null, config: attested.configName ?? null } };
       } catch (error) {
         return { ok: false, reason: String(error) };
       }
@@ -221,6 +222,12 @@ describe("what a hostile node, candidate or RPC gets", () => {
     const { status, signer } = await judge({ vault: { ...NAMED, signer: "0x00000000000000000000000000000000000000ff" } });
     expect(status).toEqual({ kind: "unverified", reason: NOT_THE_SIGNER });
     await expect(signer()).rejects.toThrow(NOT_THE_SIGNER);
+  });
+
+  it("refuses, in plain words, a test-signed report whose v1 bundle binds no ML-DSA key, whatever the vault names", async () => {
+    const { status, signer } = await judge({ attestation: fixture.classical, vault: NAMED });
+    expect(status).toEqual({ kind: "unverified", reason: NO_PQ_KEY });
+    await expect(signer()).rejects.toThrow(NO_PQ_KEY);
   });
 
   it("refuses code this build does not pin, whatever the vault names: a chain read cannot vouch for a measurement", async () => {
