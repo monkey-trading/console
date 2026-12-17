@@ -91,9 +91,18 @@ export interface CloseFrame {
   reason: string;
 }
 
-export type FrameMessage = StreamMessage | Heartbeat | MarketQuote | QuoteError | WithdrawalEntry | CheckpointEntry | StatusFrame | NoticeFrame | CloseFrame;
+/**
+ * An entry of the PQ-covered log that the console steps past, at its offset: a signer's ML-DSA-65 seal over the commands (`pq`), the
+ * enclave's journal MAC (`mac`), or a signer's ML-DSA-65 key before its first seal in a segment (`signer`).
+ */
+export interface JournalEntry {
+  type: "pq" | "mac" | "signer";
+  offset: string;
+}
 
-/** Reads a verified frame's message: a log entry, a heartbeat, a quote, the server's status or the operator's notice, or its close; null for any other shape. */
+export type FrameMessage = StreamMessage | Heartbeat | MarketQuote | QuoteError | WithdrawalEntry | CheckpointEntry | JournalEntry | StatusFrame | NoticeFrame | CloseFrame;
+
+/** Reads a verified frame's message: a log entry, a heartbeat, a quote, the server's status or the operator's notice, or its close; null for any other shape. A journal entry keeps only its offset. */
 export function parseFrameMessage(msg: string): FrameMessage | null {
   let value: unknown;
   try {
@@ -118,6 +127,10 @@ export function parseFrameMessage(msg: string): FrameMessage | null {
   if (type === "close") {
     const { reason } = value as { reason?: unknown };
     return typeof reason === "string" ? { type, reason } : null;
+  }
+  if (type === "pq" || type === "mac" || type === "signer") {
+    const { offset } = value as { offset?: unknown };
+    return typeof offset === "string" ? { type, offset } : null;
   }
   // The enclave signed these, so past their tag their shape is the engine's.
   if (type === "command" || type === "quote" || type === "withdrawal" || type === "checkpoint" || type === "status") return value as FrameMessage;
