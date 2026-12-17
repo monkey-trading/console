@@ -202,8 +202,8 @@ every market that is left unpriced.
 A file named `production-genesis.toml` also takes the launch deployment's values from the engine's
 `ops/runbooks/production-deployment.toml`. `LAUNCH_VALUES=1` takes them with any genesis, and
 `LAUNCH_VALUES=0` keeps the development values. With the launch values, the MONKEY period budget,
-the vault's exit period, its claim window and its deposit staleness limit are as they will be at
-launch.
+the vault's exit period, its claim window, its deposit staleness limit and how far a checkpoint's
+time may lie from its block's time are as they will be at launch.
 
 The stack shortens the following values so that the stack can be watched, and the summary names
 each one:
@@ -301,7 +301,9 @@ the internet, which a local stack cannot move. After `handover`, the chain is a 
 engines, with these consequences:
 
 - Trading, quotes, session keys, positions, balances, deposits, staking, delegation, staking
-  periods, distributions and their claims, checkpoints and exit proofs all work.
+  periods, distributions and their claims, checkpoints and exit proofs all work. Checkpoints land
+  because, in the options with a second engine, the vault accepts a checkpoint whose time lies up to
+  30 days from its block's time. The launch vault accepts 15 minutes.
 - Withdrawals do not pay until real time has caught up, a week later. The vault accepts a
   withdrawal authorisation for 24 hours of the chain's clock from the time the engine signed it,
   which the engine states on its own clock. Every authorisation has therefore expired by the time it

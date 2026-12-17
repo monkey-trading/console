@@ -194,6 +194,11 @@ monkey_period_budget=190258000000000000000000
 vault_exit_period=2592000
 vault_claim_window=2592000
 vault_stale_after=2592000
+# How far a checkpoint's stamp, the engine's time, may lie from its block's time (the vault's `stampTolerance_`): fifteen
+# minutes, as the launch deployment has it, or its file's value with the launch values. The options with a second engine
+# move the chain's clock days ahead of the engines' (a handover's seven-day notice, the rotation set's eight days, rotation's
+# chain started nine days back), so they take the contract's 30-day maximum, or the vault would refuse their checkpoints.
+launch_stamp_tolerance=900
 # The two-engine option's registry, in development values within the bounds given at its deployment: an
 # election epoch of a minute, a one-minute finality margin, a 1 MONKEY self-bond (a
 # larger one would take a share of every distribution), and the seven-day notice the contract fixes.
@@ -707,6 +712,7 @@ if launch == "1":
     d = tomllib.loads(Path(deployment).read_text())
     Path(work, "launch-values").write_text(" ".join(str(v) for v in (
         d["minter"]["period_budget"], d["vault"]["exit_period"], d["vault"]["claim_window"], d["vault"]["stale_after"],
+        d["vault"]["stamp_tolerance"],
         d["timelock"]["min_delay"], d["staking"]["epoch"], d["staking"]["cooldown"], d["init_staking"]["liquidity_floor"],
         d["start"])) + "\n")
 heartbeat = re.fullmatch(r"(\d+)(ms|s)", cfg["api"]["heartbeat_interval"])
@@ -726,9 +732,11 @@ PY
 read -r vault usdc minter heartbeat_ms venue_markets binary_underlyings <"$work/config-values"
 genesis_summary="$(<"$work/genesis-summary")"
 if [[ "$launch" == 1 ]]; then
-  read -r monkey_period_budget vault_exit_period vault_claim_window vault_stale_after launch_timelock_delay launch_epoch \
-    launch_cooldown launch_floor launch_start <"$work/launch-values"
+  read -r monkey_period_budget vault_exit_period vault_claim_window vault_stale_after launch_stamp_tolerance \
+    launch_timelock_delay launch_epoch launch_cooldown launch_floor launch_start <"$work/launch-values"
 fi
+vault_stamp_tolerance=$launch_stamp_tolerance
+if [[ "$second_engine" == 1 ]]; then vault_stamp_tolerance=2592000; fi
 
 if [[ "$second_engine" == 1 ]]; then
   step "Write the engines' configs"
@@ -811,7 +819,7 @@ mock_pq_id="$(deploy_pq_key "$pq_deployer_key" "$(mock_enclave_pq_key)" 2>>"$ste
 popd >/dev/null
 deployed_vault="$(create --private-key "$deployer_key" src/Vault.sol:Vault \
   --constructor-args "$deployed_usdc" "$enclave" "$mock_pq_id" "$pq_verifier" "$governance" "$governance" \
-  "$vault_exit_period" "$vault_claim_window" "$vault_stale_after")"
+  "$vault_exit_period" "$vault_claim_window" "$vault_stale_after" "$vault_stamp_tolerance")"
 # The minter deploys the MONKEY token, which only it mints, and mints it against the vault's checkpoints
 # once the timelock names the vault. It takes the emission schedule's start, in seconds, which the node holds the
 # operator's signed `init-emissions` to: a whole minute ten minutes ahead, past the rest of the start-up, since the
@@ -1575,6 +1583,11 @@ if [[ "$launch" == 1 ]]; then
                    liquidity floor ($staking_floor_usdc USDC, not $launch_floor), the timelock's delay (1 second, not
                    $((launch_timelock_delay / 86400)) days), and the start of emissions (about ten minutes after the contracts deploy) and of staking (the next minute). The house starts with no
                    capital, as at launch: \`dev-local-stack-ctl.sh fund-house\` or clients' losses fill it."
+fi
+if [[ "$vault_stamp_tolerance" != "$launch_stamp_tolerance" ]]; then
+  staking_values="$staking_values
+                   The vault takes a checkpoint whose time lies up to $((vault_stamp_tolerance / 86400)) days from its block's, not
+                   $((launch_stamp_tolerance / 60)) minutes as at launch, because this option moves the chain's clock ahead of the engines'."
 fi
 withdrawals_line="The engine approves a withdrawal; the next checkpoint (every 1000 commands, within
                    seconds) is posted to the vault, and the console then claims it on the vault."
