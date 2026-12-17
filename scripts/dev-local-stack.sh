@@ -14,13 +14,20 @@
 # SECOND_ENGINE=1 adds what delegation, an election, a handover and distributions need, and
 # `scripts/dev-local-stack-ctl.sh` drives it (see docs/local-stack.md): the first engine runs under sealed
 # keys with operator rotation on, a second engine is registered as a candidate and starts once an
-# election has put its release in the vault's hands, and two wallets hold MONKEY to stake.
+# election has put its release in the vault's hands, and two wallets hold MONKEY to stake. Each candidate registers its
+# admin key as a pair, an address and an ML-DSA-65 key that both sign the registration and whose blob the vault
+# verifier's key store holds; the stack writes the other candidates' ML-DSA-65 keys into its work directory, and each
+# engine's config names its candidate's pair. The timelock installs the first engine's enclave as the vault's signer pair,
+# its address and the PQ key id of the ML-DSA-65 key its attestation names, once that key's blob is stored. The first
+# engine hands its keys to the second only for the standby key an admission names, which the stack signs with the second
+# candidate's admin key pair once the second engine's first take has sealed and logged that key.
 # A rotating node posts its log heads on chain, so the nodes' configs name a deployed LogHeads
 # contract and a log-head relayer (Anvil account 10).
 #
 # GOVERNANCE=1, with SECOND_ENGINE=1, sets up parameter votes as the engine's V56 has them: the operator
-# schedule and the vote contract, a third candidate, a standby key for each candidate that the vault's
-# signer vouches for (a close adopts no member without one), and the first engine's candidate, the second
+# schedule and the vote contract, a third candidate, a standby key pair for each candidate, with its ML-DSA-65 blob in the
+# key store, that both halves of the vault's signer vouch for (a close adopts no member without one), and the first
+# engine's candidate, the second
 # engine's (Anvil account 4) and the third (Anvil account 6) staking 40, 25 and 34 thousand MONKEY, the
 # second delegating 1 thousand of its 25 to the third. The chain's clock moves past the registry's
 # one-day epoch and the set's seven-day notice, so the three are the rotation set in effect, and the
@@ -69,8 +76,9 @@
 # console's node_modules (`npm ci`); and the internet, for the node's Roughtime servers and venues.
 #
 # Environment:
-#   ENGINE_DIR       the engine checkout (default: `engine` beside the console's main checkout); GOVERNANCE=1 and
-#                    ROTATION=1 need one with monkey-trading/engine#850's turn length and `short-turns` feature
+#   ENGINE_DIR       the engine checkout (default: `engine` beside the console's main checkout); SECOND_ENGINE=1 needs
+#                    one whose registry takes admin key pairs and whose schedule takes hybrid standby key pairs
+#                    (monkey-trading/engine#1602), and ROTATION=1 one with monkey-trading/engine#850's `short-turns` feature
 #   CARGO_CMD        a prefix for every Cargo command, such as a build-slot wrapper (default: none)
 #   ANVIL_PORT, API_PORT, CONSOLE_PORT, METRICS_PORT, ACCESS_SOURCE_PORT
 #                    override 8545, 8080, 3000, 9464 and 18846; each must be free
@@ -190,6 +198,9 @@ if [[ "$parameter_votes" == 1 ]]; then registry_epoch_secs=86400; fi
 # proposal and an hour for a fast-path one, on the chain's clock.
 vote_normal_window=86400
 vote_fast_window=3600
+# The vote contract takes no window longer than the unstake cooldown, since a vote is weighed by the stake its set adopted
+# and a member could otherwise unstake and still vote with it: with GOVERNANCE=1 the cooldown is the normal window.
+if [[ "$parameter_votes" == 1 ]]; then staking_cooldown_secs=$vote_normal_window; fi
 candidate_bond_monkey=1
 # Each staking wallet's MONKEY, minted by the minter in place of emission claims; the token's cap,
 # which follows the period budget, bounds the total. The election's thresholds are shares of the
@@ -404,22 +415,25 @@ if [[ "$trusted" == 1 ]]; then
 fi
 
 # Built first, so a slow build cannot leave the chain's head stale by the time the node starts.
-step "Build the node and the local access source"
+step "Build the node, the local access source and the mock enclave's ML-DSA-65 signer"
 build_features=()
 # Five-minute turns: a development-only feature, which a production build refuses.
 if [[ "$rotation" == 1 ]]; then build_features=(--features short-turns); fi
-cargo_run build --locked -p engine-node --bin engine --example access_source ${build_features[@]+"${build_features[@]}"} \
-  --manifest-path "$engine_dir/Cargo.toml"
+cargo_run build --locked -p engine-node --bin engine --example access_source --example mock_pq_sign \
+  ${build_features[@]+"${build_features[@]}"} --manifest-path "$engine_dir/Cargo.toml"
 # Wherever Cargo put it: `CARGO_TARGET_DIR` or `build.target-dir` may move the target directory.
 target="$(cargo_run metadata --format-version 1 --no-deps --manifest-path "$engine_dir/Cargo.toml" | jq -r .target_directory)"
 engine="$target/debug/engine"
 access_source="$target/debug/examples/access_source"
+# Signs a digest's ML-DSA-65 half under the published mock enclave's seed, as the vault's first signer vouches.
+mock_pq_sign="$target/debug/examples/mock_pq_sign"
 step_log="$work/forge-build.log"
 (cd "$engine_dir/contracts" && nice -n 10 forge build) >"$step_log" 2>&1 || die "the contracts did not build"
 
 # Anvil's default test mnemonic: account 0 deploys and signs the synthetic access source's
-# screenings, 1 is the dev wallet, 2 funds the house, 6 deploys the ML-DSA-65 verifier stack and the mock enclave's key (and,
-# with GOVERNANCE=1, is the third candidate), 8 deploys the registry lens (and, with SECOND_ENGINE=1,
+# screenings, 1 is the dev wallet, 2 funds the house, 6 deploys the ML-DSA-65 verifier stack and the mock enclave's key
+# (with SECOND_ENGINE=1, also the blobs of the candidates' admin keys, the stand-in standby keys and the first engine's
+# key, and with GOVERNANCE=1 it is the third candidate), 8 deploys the registry lens (and, with SECOND_ENGINE=1,
 # LogHeads), 9 relays checkpoints and, with SECOND_ENGINE=1, account 10 relays log heads. With ROTATION=1, 11
 # and 12 relay the second engine's checkpoints and log heads, 13 and 14 the third's, and 15, 16 and 17 are
 # the three engines' liveness callers.
@@ -429,6 +443,8 @@ address() { cast wallet address --private-key "$1"; }
 lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 # `$2` bytes of the byte `$1`, as 0x-prefixed hex.
 hex_bytes() { printf '0x%s' "$(printf "%0$(($2 * 2))d" 0 | sed "s/00/$1/g")"; }
+# The standard base64 `$1`, as 0x-prefixed hex: how the engine's key files and attestation give an ML-DSA-65 public key.
+base64_hex() { python3 -c 'import base64, sys; print("0x" + base64.b64decode(sys.argv[1]).hex())' "$1"; }
 deployer_key="$(key 0)"
 house_key="$(key 2)"
 deployer="$(address "$deployer_key")"
@@ -442,7 +458,8 @@ else
   dev_wallet="$(address "$dev_wallet_key")"
 fi
 # The two-engine option's actors. The first engine's operator key is the dev config's published
-# test key (32 bytes of 0x42), and the key the election names is another (0x63...), both public.
+# test key (32 bytes of 0x42), and the key the election names is another (0x63...), both public. Each candidate's admin
+# key is a pair with an ML-DSA-65 key: the first engine's is the dev config's, and the others' the stack writes below.
 # Account 3 is the second staking wallet, 4 the second engine's candidate, and 7 sends the calls
 # anyone may send (closing an election epoch, folding a release change into the vault).
 if [[ "$second_engine" == 1 ]]; then
@@ -466,7 +483,14 @@ if [[ "$second_engine" == 1 ]]; then
 fi
 # The node's published mock enclave key (tee.use_published_mock_key): 32 bytes of 0x43. The vault
 # checks checkpoints and withdrawal authorizations against it.
-enclave="$(address 0x4343434343434343434343434343434343434343434343434343434343434343)"
+enclave_key="$(hex_bytes 43 32)"
+enclave="$(address "$enclave_key")"
+# The operator's admin key pair, which signs every admin command with both halves and, with SECOND_ENGINE=1, the first
+# engine's candidacy: the published local test key 0x4242...42, and the ML-DSA-65 key the config names, whose published
+# file opens under its published passphrase (config/test-keys.toml).
+printf '%s\n' "4242424242424242424242424242424242424242424242424242424242424242" >"$work/operator.key"
+operator_pq_file="$engine_dir/config/dev-operator-pq.json"
+printf '%s\n' "published dev passphrase" >"$work/operator-pq.pass"
 
 # The deployer's third transaction deploys the MONKEY minter, at the address config/anvil.toml names
 # (`custody.evm.minter`), and its fourth the operator registry, whose first creation is the staking
@@ -621,20 +645,31 @@ if [[ "$second_engine" == 1 ]]; then
   step_log="$work/engines.log"
   # The registry names each engine's release by its config's hash, so the configs are final here.
   admin_of() { printf '0x04%s' "$(cast wallet public-key --private-key "$1" | sed 's/^0x//')"; }
+  # The ML-DSA-65 halves of the second candidate's admin key and, with GOVERNANCE=1, the third's: new keys in the work
+  # directory, under a passphrase beside them, which each candidacy registers and each engine's config names.
+  printf '%s\n' "local stack test passphrase" >"$work/admin-pq.pass"
+  new_pq_key() { "$engine" admin --pq-passphrase-file "$work/admin-pq.pass" pq-keygen "$1" >>"$step_log" 2>&1; }
+  second_admin_pq_file="$work/second-admin-pq.json"
+  new_pq_key "$second_admin_pq_file" || die "could not write the second candidate's ML-DSA-65 key"
+  if [[ "$parameter_votes" == 1 ]]; then
+    third_admin_pq_file="$work/third-admin-pq.json"
+    new_pq_key "$third_admin_pq_file" || die "could not write the third candidate's ML-DSA-65 key"
+  fi
   # The engines as stack_engines.py takes them (see its usage).
   spec="$(jq -n --argjson h1 "$handover_port" --argjson api2 "$second_api_port" --argjson metrics2 "$second_metrics_port" \
     --argjson h2 "$second_handover_port" --arg admin2 "$(admin_of "$second_admin_key")" \
-    '{first: {handover: $h1}, others: [{name: "second", api: $api2, metrics: $metrics2, handover: $h2, admin: $admin2}]}')"
+    --arg pq2 "$(jq -er .public_key "$second_admin_pq_file")" \
+    '{first: {handover: $h1}, others: [{name: "second", api: $api2, metrics: $metrics2, handover: $h2, admin: $admin2, admin_pq: $pq2}]}')"
   if [[ "$rotation" == 1 ]]; then
     # The third candidate's engine, and every member posting through relayers of its own and running a
     # liveness caller from its own account.
     account() { address "$(key "$1")"; }
     spec="$(jq --argjson api3 "$third_api_port" --argjson metrics3 "$third_metrics_port" --argjson h3 "$third_handover_port" \
-      --arg admin3 "$(admin_of "$third_candidate_key")" \
+      --arg admin3 "$(admin_of "$third_candidate_key")" --arg pq3 "$(jq -er .public_key "$third_admin_pq_file")" \
       --arg c1 "$(account 9)" --arg l1 "$(account 10)" --arg v1 "$(account 15)" \
       --arg c2 "$(account 11)" --arg l2 "$(account 12)" --arg v2 "$(account 16)" \
       --arg c3 "$(account 13)" --arg l3 "$(account 14)" --arg v3 "$(account 17)" \
-      '.others += [{name: "third", api: $api3, metrics: $metrics3, handover: $h3, admin: $admin3}]
+      '.others += [{name: "third", api: $api3, metrics: $metrics3, handover: $h3, admin: $admin3, admin_pq: $pq3}]
         | .first += {checkpoints: $c1, heads: $l1, caller: $v1}
         | .others[0] += {checkpoints: $c2, heads: $l2, caller: $v2}
         | .others[1] += {checkpoints: $c3, heads: $l3, caller: $v3}' <<<"$spec")"
@@ -712,7 +747,7 @@ step "Deploy the operator registry, which deploys the MONKEY staking contract, a
 # operator key, which stays the dev config's (with SECOND_ENGINE=1, rotation goes on below). The election parameters are development values, as
 # in the engine's election scenario, within the bounds given after them.
 # Its admin key's PQ key id is the dev operator's published ML-DSA-65 key's, which the constructor requires.
-operator_pq_id="$(jq -er .key_id "$engine_dir/config/dev-operator-pq.json")"
+operator_pq_id="$(jq -er .key_id "$operator_pq_file")"
 initial_operator="($deployer,$operator_pq_id,$(hex_bytes d0 48),$(hex_bytes c0 32))"
 mon=000000000000000000
 # `OperatorRegistry.Parameters`: epoch, finality margin, eligibility and quorum shares, most candidates,
@@ -796,29 +831,39 @@ if [[ "$second_engine" == 1 ]]; then
   }
   # Mints `$2` MONKEY base units to `$1` as the minter, the token's only minter, in place of a proven emission claim.
   mint_monkey() { send_as "$minter" "$monkey" 'mint(address,uint256)' "$1" "$2"; }
-  # Registers `$1` as a candidate with admin key `$2` (which authorizes it), the release `$3` and `$4`
-  # (launch measurement and config hash), and the API hostname `$5` and handover endpoint `$6`;
-  # the timelock approves the release. The enclave address starts as the admin address, which the
-  # candidate replaces once its enclave exists.
+  # Registers `$1` as a candidate with the admin key pair of the key `$2` and the ML-DSA-65 key file `$3`, which opens
+  # under the passphrase file `$4`, the release `$5` and `$6` (launch measurement and config hash), and the API hostname
+  # `$7` and handover endpoint `$8`; the timelock approves the release. Both halves of the pair authorize the candidate
+  # (`engine admin sign-registration`), and the registry checks the ML-DSA-65 half through the vault's verifier, which
+  # reads the key's blob from its key store, so the blob is stored first. The enclave address starts as the admin
+  # address, which the candidate replaces once its enclave exists.
   register_candidate() {
-    local candidate="$1" admin_key="$2" admin bond authorization signature
+    local candidate="$1" admin_key="$2" admin bond nonce signed pq_key signature pq_signature
     admin="$(address "$admin_key")"
     bond="${candidate_bond_monkey}$mon"
     mint_monkey "$candidate" "$bond"
     send_as "$candidate" "$monkey" 'approve(address,uint256)' "$staking" "$bond"
     send_as "$candidate" "$staking" 'stake(uint256)' "$bond"
-    authorization="$(cast call "$registry" 'registrationDigest(address,address)(bytes32)' "$candidate" "$admin" --rpc-url "$rpc")"
-    signature="$(cast wallet sign --no-hash --private-key "$admin_key" "$authorization")"
-    send_as "$candidate" "$registry" 'register((address,address,uint256,bytes,bytes32,string,string),bytes)' \
-      "($admin,$admin,$bond,$3,$4,\"$5\",\"$6\")" "$signature"
-    govern "$registry" "$(cast calldata 'setReleaseApproval(address,bytes,bytes32,bool)' "$candidate" "$3" "$4" true)"
+    nonce="$(cast call "$registry" 'authorizationNonce(address)(uint256)' "$admin" --rpc-url "$rpc" | awk 'NR == 1 {print $1}')"
+    printf '%s\n' "${admin_key#0x}" >"$work/registration.key"
+    signed="$("$engine" admin --config "$work/node.toml" --key-file "$work/registration.key" --pq-key-file "$3" \
+      --pq-passphrase-file "$4" sign-registration --candidate "$candidate" --nonce "$nonce" 2>>"$step_log")" ||
+      die "could not sign the registration of candidate $candidate (see $step_log)"
+    pq_key="$(sed -n 's/^adminPqKey: //p' <<<"$signed")"
+    signature="$(sed -n 's/^signature: //p' <<<"$signed")"
+    pq_signature="$(sed -n 's/^pqSignature: //p' <<<"$signed")"
+    deploy_pq_key "$pq_deployer_key" "$pq_key" >>"$step_log" 2>&1 ||
+      die "the ML-DSA-65 key blob of candidate $candidate's admin key did not deploy (see $step_log)"
+    send_as "$candidate" "$registry" 'register((address,bytes,address,uint256,bytes,bytes32,string,string),bytes,bytes)' \
+      "($admin,$pq_key,$admin,$bond,$5,$6,\"$7\",\"$8\")" "$signature" "$pq_signature"
+    govern "$registry" "$(cast calldata 'setReleaseApproval(address,bytes,bytes32,bool)' "$candidate" "$5" "$6" true)"
   }
   govern "$registry" "$(cast calldata 'setCustody(address,address)' "$vault" 0x0000000000000000000000000000000000000000)"
   govern "$vault" "$(cast calldata 'setRegistry(address)' "$registry")"
-  register_candidate "$operator" "$operator_key" "$first_digest" "$first_config_hash" \
-    "$console_api_host" "127.0.0.1:$handover_port"
-  register_candidate "$second_candidate" "$second_admin_key" "$second_digest" "$second_config_hash" \
-    "$console_second_api_host" "127.0.0.1:$second_handover_port"
+  register_candidate "$operator" "$operator_key" "$operator_pq_file" "$work/operator-pq.pass" "$first_digest" \
+    "$first_config_hash" "$console_api_host" "127.0.0.1:$handover_port"
+  register_candidate "$second_candidate" "$second_admin_key" "$second_admin_pq_file" "$work/admin-pq.pass" \
+    "$second_digest" "$second_config_hash" "$console_second_api_host" "127.0.0.1:$second_handover_port"
   mint_monkey "$dev_wallet" "${wallet_monkey}$mon"
   mint_monkey "$dev_wallet2" "${wallet_monkey}$mon"
   if [[ -n "${DEV_WALLET2:-}" ]]; then
@@ -867,20 +912,38 @@ if [[ "$second_engine" == 1 ]]; then
       arb_sys="$(create --private-key "$vote_deployer_key" test/mocks/ChainArbSys.sol:ChainArbSys)"
       cast rpc anvil_setCode 0x0000000000000000000000000000000000000064 "$(cast code "$arb_sys" --rpc-url "$rpc")" --rpc-url "$rpc" >>"$step_log" 2>&1
     fi
-    register_candidate "$third_candidate" "$third_candidate_key" "${third_release[@]}"
+    register_candidate "$third_candidate" "$third_candidate_key" "$third_admin_pq_file" "$work/admin-pq.pass" \
+      "${third_release[@]}"
     govern "$registry" "$(cast calldata 'setCustody(address,address)' "$vault" "$schedule")"
-    # A close adopts only candidates holding a standby key the vault's signer vouched for. The published mock key signs each
-    # vouch while the vault still names it, before the first engine's sealed key takes its place. Each is the address of a
-    # stand-in key, 32 bytes of `$4`, which nothing ever uses: no promotion runs without ROTATION=1, and with it each engine
-    # registers a standby key of its own once it runs, which the stack sends before it reports the stack up.
+    # A close adopts only candidates holding a standby key pair the vault's signer vouched for. The published mock
+    # enclave's pair signs each vouch while the vault still names it, before the first engine's sealed key takes its place:
+    # its ECDSA key over the vouch digest, and its ML-DSA-65 key over `engine.hybrid.v1 ‖ digest` (`mock_pq_sign`). Each
+    # standby key is a stand-in pair that nothing ever uses, the address of 32 bytes of `$4` and a new ML-DSA-65 key: no
+    # promotion runs without ROTATION=1, and with it each engine registers a standby key of its own once it runs, which the
+    # stack sends before it reports the stack up. The vouch names the code hashes of the key's blob as the vault verifier's
+    # key store records them, so the blob is stored first.
+    standby_check="$(cast call "$schedule" 'standbyCheck()(address)' --rpc-url "$rpc")"
     register_standby() {
-      local candidate="$1" release standby expiry digest vouch
+      local candidate="$1" release standby pq_file pq_key pq_id blob code_hash0 code_hash1 expiry vouched digest vouch pq_vouch
       release="$(cast keccak "${2}${3#0x}")"
       standby="$(address "$(hex_bytes "$4" 32)")"
+      pq_file="$work/standby-$4-pq.json"
+      new_pq_key "$pq_file" || die "could not write a stand-in standby key's ML-DSA-65 key"
+      pq_key="$(base64_hex "$(jq -er .public_key "$pq_file")")"
+      pq_id="$(deploy_pq_key "$pq_deployer_key" "$pq_key" 2>>"$step_log")" ||
+        die "the ML-DSA-65 key blob of candidate $candidate's stand-in standby key did not deploy (see $step_log)"
+      blob="$(cast call "$pq_key_store" 'blobs(bytes32)(address,address,bytes32,bytes32)' "$pq_id" --rpc-url "$rpc")" ||
+        die "the key store did not answer for the stand-in standby key's blob"
+      code_hash0="$(sed -n 3p <<<"$blob")"
+      code_hash1="$(sed -n 4p <<<"$blob")"
       expiry=$(($(cast block latest --field timestamp --rpc-url "$rpc") + 3600))
-      digest="$(cast call "$schedule" 'vouchDigest(address,address,bytes32,uint64,uint64)(bytes32)' "$candidate" "$standby" "$release" 1 "$expiry" --rpc-url "$rpc")"
-      vouch="$(cast wallet sign --no-hash --private-key "$(hex_bytes 43 32)" "$digest")"
-      send_as "$candidate" "$schedule" 'registerStandby(address,uint64,uint64,bytes)' "$standby" 1 "$expiry" "$vouch"
+      vouched="($candidate,$standby,$pq_id,$code_hash0,$code_hash1,$release,1,$expiry)"
+      digest="$(cast call "$standby_check" 'vouchDigest((address,address,bytes32,bytes32,bytes32,bytes32,uint64,uint64))(bytes32)' \
+        "$vouched" --rpc-url "$rpc")"
+      vouch="$(cast wallet sign --no-hash --private-key "$enclave_key" "$digest")"
+      pq_vouch="$("$mock_pq_sign" "$digest" 2>>"$step_log")" || die "the mock enclave's ML-DSA-65 key did not sign a vouch"
+      send_as "$candidate" "$schedule" 'registerStandby(address,bytes,bytes32[2],uint64,uint64,bytes,bytes)' \
+        "$standby" "$pq_key" "[$code_hash0,$code_hash1]" 1 "$expiry" "$vouch" "$pq_vouch"
     }
     register_standby "$operator" "$first_digest" "$first_config_hash" 61
     register_standby "$second_candidate" "$second_digest" "$second_config_hash" 62
@@ -1126,11 +1189,19 @@ if [[ "$second_engine" == 1 ]]; then
     [[ -n "$(curl -sk --max-time 2 "$api/v1/attestation" 2>/dev/null | jq -r '.enclave_address // empty' 2>/dev/null)" ]]
   }
   poll 120 attestation_up || die "the node did not serve its attestation on $api/v1/attestation"
-  enclave="$(curl -sk --max-time 5 "$api/v1/attestation" | jq -r '.enclave_address')"
+  attestation="$(curl -sk --max-time 5 "$api/v1/attestation")"
+  enclave="$(jq -r '.enclave_address' <<<"$attestation")"
+  enclave_pq="$(jq -er '.pq_public_key' <<<"$attestation")" || die "the first engine's attestation names no ML-DSA-65 key"
   step "Register the first engine's enclave $enclave as its signer"
   step_log="$work/signer.log"
+  # The vault installs a signer as a pair, the enclave's address and its ML-DSA-65 key's PQ key id, and checks each
+  # checkpoint's ML-DSA-65 half through its verifier, which reads the key's blob from its key store: the blob goes first.
+  enclave_pq_id="$(deploy_pq_key "$pq_deployer_key" "$(base64_hex "$enclave_pq")" 2>>"$step_log")" ||
+    die "the first engine's ML-DSA-65 key blob did not deploy (see $step_log)"
   send_as "$operator" "$registry" 'setEnclave(address)' "$enclave"
-  govern "$vault" "$(cast calldata 'setSigner(address)' "$enclave")"
+  govern "$vault" "$(cast calldata 'setSigner(address,bytes32)' "$enclave" "$enclave_pq_id")"
+  signer_pq="$(cast call "$vault" 'checkpointSignerPq()(bytes32)' --rpc-url "$rpc")"
+  [[ "$(lower "$signer_pq")" == "$(lower "$enclave_pq_id")" ]] || die "the vault's PQ key id is $signer_pq, not the first engine's $enclave_pq_id"
   step_log="$work/node.log"
 fi
 poll 120 node_up || die "the node did not report healthy on $api/v1/health"
@@ -1156,10 +1227,6 @@ poll "$genesis_wait" genesis_applied || die "genesis did not apply within $((gen
 # cap before it sequences this (a budget the cap was not derived from is refused). The operator
 # key is the published local test key 0x4242...42 (config/test-keys.toml).
 tls_pin="$(curl -sk --max-time 5 "$api/v1/attestation" | jq -r '.tls_public_key_sha256')"
-printf '%s\n' "4242424242424242424242424242424242424242424242424242424242424242" >"$work/operator.key"
-# The config names the operator's ML-DSA-65 key, which signs every admin command beside the ECDSA key: the dev key's
-# published file, under its published passphrase (config/test-keys.toml).
-printf '%s\n' "published dev passphrase" >"$work/operator-pq.pass"
 # The minter fixed the emission start at its deployment, and the node holds init-emissions to it, so each of a
 # bounded few retries sends that same start, and a start-up slow enough to pass it stops here, saying so.
 (($(date +%s) < emissions_start_secs - 30)) ||
@@ -1167,7 +1234,7 @@ printf '%s\n' "published dev passphrase" >"$work/operator-pq.pass"
 emissions_applied=""
 for _attempt in 1 2 3; do
   if "$engine" admin --config "$work/node.toml" --node "$api" --pin "$tls_pin" --key-file "$work/operator.key" \
-    --pq-key-file "$engine_dir/config/dev-operator-pq.json" --pq-passphrase-file "$work/operator-pq.pass" \
+    --pq-key-file "$operator_pq_file" --pq-passphrase-file "$work/operator-pq.pass" \
     init-emissions --start "$emissions_start" --period-budget "$monkey_period_budget" >>"$step_log" 2>&1; then
     emissions_applied=yes
     break
@@ -1184,7 +1251,7 @@ staking_applied=""
 for _attempt in 1 2 3; do
   staking_start="$(python3 -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime((int(time.time()) // 60 + 1) * 60)))')"
   if "$engine" admin --config "$work/node.toml" --node "$api" --pin "$tls_pin" --key-file "$work/operator.key" \
-    --pq-key-file "$engine_dir/config/dev-operator-pq.json" --pq-passphrase-file "$work/operator-pq.pass" \
+    --pq-key-file "$operator_pq_file" --pq-passphrase-file "$work/operator-pq.pass" \
     init-staking --start "$staking_start" --liquidity-floor "$staking_floor_usdc" \
     --epoch-ms $((staking_epoch_secs * 1000)) --cooldown-ms $((staking_cooldown_secs * 1000)) >>"$step_log" 2>&1; then
     staking_applied=yes
@@ -1380,7 +1447,7 @@ Metrics            $metrics_url, http://127.0.0.1:$second_metrics_port/metrics a
 fi
 if [[ "$second_engine" == 1 ]]; then
   rotation_state="rotation on"
-  signer_line="$enclave (the first engine's sealed key, installed through the timelock)"
+  signer_line="$enclave with ML-DSA-65 key $enclave_pq_id (the first engine's sealed keys, installed through the timelock)"
   if [[ -n "$dev_wallet2_key" ]]; then
     wallet2_line="$dev_wallet2 (Anvil account 3)
   Private key      $dev_wallet2_key
@@ -1495,12 +1562,42 @@ EOF
 # makes the vault name the second engine's release at a finalized block, where a node reads it, and
 # says so by creating a file; the second engine starts then. The first engine exits once the second
 # holds its keys and its log. The stack reads no chain state here: Anvil can deadlock under polling.
+second_admitted=""
+start_second() {
+  (cd "$work/second" && exec "$engine" run --config "$work/second.toml" --mock-launch-digest "$second_digest") \
+    >>"$work/second.log" 2>&1 &
+  second_pid=$!
+}
+# The second engine's first take seals its standby key pair and logs it, and the first engine refuses that take until an
+# admission names the pair. The key that answers for the second engine's release, the operator the registry names once the
+# election takes effect, is the second candidate's admin key pair: both its halves sign the admission, which goes into the
+# second engine's sealing directory, and the second engine starts again.
+admit_second() {
+  local taken key pq_key_id release
+  grep -q 'no admission names it' "$work/second.log" || return 1
+  taken="$(grep 'this enclave signs its handover requests with its standby key' "$work/second.log" | tail -n 1)"
+  key="$(grep -o ' key=0x[0-9a-fA-F]*' <<<"$taken" | cut -d= -f2)"
+  pq_key_id="$(grep -o 'pq_key_id=0x[0-9a-fA-F]*' <<<"$taken" | cut -d= -f2)"
+  # The release is logged as bare hex.
+  release="0x$(grep -o 'release=\(0x\)\{0,1\}[0-9a-fA-F]*' <<<"$taken" | cut -d= -f2 | sed 's/^0x//')"
+  [[ "$release" =~ ^0x[0-9a-fA-F]{64}$ ]] || return 1
+  [[ -n "$key" && -n "$pq_key_id" ]] || return 1
+  printf '%s\n' "${second_admin_key#0x}" >"$work/second-admin.key"
+  "$engine" admin --config "$work/second.toml" --key-file "$work/second-admin.key" --pq-key-file "$second_admin_pq_file" \
+    --pq-passphrase-file "$work/admin-pq.pass" sign-admission --release "$release" --key "$key" --pq-key-id "$pq_key_id" \
+    --out "$work/second/keys/handover-admission.json" >>"$work/second.log" 2>&1 || return 1
+  step "The second candidate's admin key pair admitted the second engine's standby key $key: starting it again"
+}
 second_engine_tick() {
   if [[ -z "$second_pid" && -f "$work/start-second-engine" ]]; then
     step "The vault names the second engine's release: starting it on $console_second_api$second_cert_hint"
-    (cd "$work/second" && exec "$engine" run --config "$work/second.toml" --mock-launch-digest "$second_digest") \
-      >"$work/second.log" 2>&1 &
-    second_pid=$!
+    start_second
+  fi
+  if [[ -n "$second_pid" && -n "$node_pid" && -z "$second_admitted" ]] && ! alive "$second_pid"; then
+    wait "$second_pid" || true
+    second_admitted=yes
+    admit_second || { step_log="$work/second.log" && die "the second engine exited"; }
+    start_second
   fi
   if [[ -n "$second_pid" && -n "$node_pid" ]] && ! alive "$node_pid"; then
     wait "$node_pid" || die "the first engine exited with an error while handing over"
@@ -1568,8 +1665,8 @@ while :; do
     rotation_tick
   else
     if [[ -n "$node_pid" ]] && ! alive "$node_pid" && [[ -z "$second_pid" ]]; then step_log="$work/node.log" && die "the node exited"; fi
-    if [[ -n "$second_pid" ]]; then alive "$second_pid" || { step_log="$work/second.log" && die "the second engine exited"; }; fi
     if [[ "$second_engine" == 1 ]]; then second_engine_tick; fi
+    if [[ -n "$second_pid" ]]; then alive "$second_pid" || { step_log="$work/second.log" && die "the second engine exited"; }; fi
   fi
   if [[ "$second_engine" == 1 ]]; then anvil_probe; fi
   alive "$console_pid" || { step_log="$work/console.log" && die "the console exited"; }

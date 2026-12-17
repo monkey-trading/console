@@ -74,7 +74,7 @@ stamp() { date -u -r "$1" '+%Y-%m-%d %H:%M:%S UTC'; }
 monkey_units() { awk -v n="$1" 'BEGIN {printf "%.2f", n / 1e18}'; }
 health() { [[ "$(curl -sk --max-time 2 "$1/v1/health" 2>/dev/null)" == ok ]] && echo serving || echo "not serving"; }
 # The election the registry is holding, as `effectiveAt` (0 when none): the same field the console reads.
-pending_effective_at() { call "$registry" 'pendingElection()(uint64,address,address,bytes32,uint64)' | sed -n 5p | first_of; }
+pending_effective_at() { call "$registry" 'pendingElection()(uint64,address,address,bytes32,bytes32,uint64,bool)' | sed -n 6p | first_of; }
 who() {
   case "$(lower "$1")" in
     "$(lower "$first_candidate")") echo "first engine ($1)" ;;
@@ -98,7 +98,7 @@ status() {
   now="$(chain_time)"
   wall="$(date -u +%s)"
   rotation="$(call "$registry" 'rotationEnabled()(bool)')"
-  named="$(call "$registry" 'namedOperator()((address,address,bytes32,uint64))' | tr -d '()' | cut -d, -f1 | tr -d ' ')"
+  named="$(call "$registry" 'namedOperator()((address,address,bytes32,bytes32,uint64))' | tr -d '()' | cut -d, -f1 | tr -d ' ')"
   total="$(call "$staking" 'totalStaked()(uint256)' | first_of)"
   votes_first="$(call "$staking" 'votes(address)(uint256)' "$first_candidate" | first_of)"
   votes_second="$(call "$staking" 'votes(address)(uint256)' "$second_candidate" | first_of)"
@@ -145,7 +145,7 @@ elect() {
     return
   fi
   local elected
-  elected="$(call "$registry" 'pendingElection()(uint64,address,address,bytes32,uint64)' | sed -n 2p | awk '{print $1}')"
+  elected="$(call "$registry" 'pendingElection()(uint64,address,address,bytes32,bytes32,uint64,bool)' | sed -n 2p | awk '{print $1}')"
   echo "Elected $(who "$elected"), effective $(stamp "$effective"). Run \`handover\` to pass the notice."
 }
 
@@ -250,7 +250,7 @@ member_of() {
   return 1
 }
 # The candidate the registry names as the operator in effect.
-named_operator() { call "$registry" 'namedOperator()((address,address,bytes32,uint64))' | tr -d '()' | cut -d, -f1 | tr -d ' '; }
+named_operator() { call "$registry" 'namedOperator()((address,address,bytes32,bytes32,uint64))' | tr -d '()' | cut -d, -f1 | tr -d ' '; }
 signer_epoch() { call "$vault" 'signerEpoch()(uint64)' | first_of; }
 # Whether member `$1`'s engine serves its API, follows the operator in effect (its metrics answer), or is stopped.
 engine_state() {

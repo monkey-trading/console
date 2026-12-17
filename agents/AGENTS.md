@@ -215,11 +215,16 @@ Run from the repo root, with Node.js from `.nvmrc` and npm, and Python 3 for the
   (needs what the stack needs; it builds the node, so run it through the build slot with `CARGO_CMD`)
 - Two-engine local stack: `SECOND_ENGINE=1 ./scripts/dev-local-stack.sh`, then, from another terminal,
   `./scripts/dev-local-stack-ctl.sh status | elect | handover | fund-house [USDC]` (`docs/local-stack.md`'s walkthrough: stake and
-  delegate from the Staking page, `elect`, `handover`, then `fund-house` and claim; the stack writes its addresses to
+  delegate from the Staking page, `elect`, `handover`, then `fund-house` and claim; each candidate registers its admin key as a pair
+  with an ML-DSA-65 key, signed by `engine admin sign-registration`, the second's written by `engine admin pq-keygen`, and the timelock
+  installs the first engine's enclave as the vault's signer pair; at `handover` the second engine's first take, refused for want of an
+  admission, logs its standby key pair, which the stack admits with `engine admin sign-admission` under the second candidate's admin key pair
+  before starting it again; the stack writes its addresses to
   `STACK_INFO_FILE`, by default `monkey-local-stack.json` in the temporary directory, which the control script reads; rotation needs the engine's `[log_heads]`, so the stack also deploys `LogHeads`
   and funds a log-head relayer, Anvil account 10, apart from the checkpoint relayer)
 - Parameter votes on the local stack: `GOVERNANCE=1 SECOND_ENGINE=1 ./scripts/dev-local-stack.sh` (the operator schedule and
-  the vote contract, three candidates, each with a standby key the vault's signer vouches for, adopted as the rotation set with the chain's clock moved past the registry's day and the
+  the vote contract, three candidates, each with a standby key pair whose ML-DSA-65 blob the key store holds and that the vault's signer vouches for with both halves (the
+  ML-DSA-65 half from the engine's `mock_pq_sign` example), adopted as the rotation set with the chain's clock moved past the registry's day and the
   set's seven days, a fast-path restriction lasting `RESTRICTION_TTL`, default 3m), then
   `./scripts/dev-local-stack-ctl.sh propose operator|second|third normal|fast '<admin command JSON>'` and `vote MEMBER ID`;
   importing Anvil account 4, the second candidate, votes on the Governance tab
