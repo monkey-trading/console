@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AttestationStatus } from "./attestation";
 import type { EngineClient } from "./client";
 import { B, named, rig, TrialClient, VERIFIED } from "./operator-follow-kit";
-import { settle } from "./test-kit";
+import { pairOf, settle } from "./test-kit";
 
 const NOT_ANSWERING: AttestationStatus = { kind: "unverified", reason: "The server did not respond.", notReady: true };
 
@@ -26,7 +26,7 @@ describe("a change of server while the wallet's reads fail", () => {
     kit.reads.vault = async () => { throw new Error("the provider did not respond"); };
     await kit.follower.check();
     expect(kit.follower.getSnapshot()).toMatchObject({ kind: "waiting", target: B, stage: "unread", reason: "the provider did not respond" });
-    kit.reads.vault = async () => ({ release: "0x", signer: "0x" });
+    kit.reads.vault = async () => ({ release: "0x", signer: pairOf("0x") });
     kit.successor.verdict = VERIFIED;
     await kit.follower.check();
     await settle();

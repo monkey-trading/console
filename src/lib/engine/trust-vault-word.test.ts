@@ -9,7 +9,7 @@ import { dev } from "./live-setup";
 import type { PinnedRelease } from "./manifests";
 import type { VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
-import { MOCK_PQ_KEY, mockAttestation } from "./test-kit";
+import { MOCK_PQ_KEY, MOCK_PQ_KEY_ID, mockAttestation, pairOf } from "./test-kit";
 import { NodeTrust, NOT_NAMED, NOT_THE_SIGNER } from "./trust";
 import type { Verifier } from "./verifier";
 
@@ -35,8 +35,8 @@ interface Node {
 
 /** A hardware node trusted under OLD, whose vault, collateral and quote each test then changes. */
 async function trustedHardware() {
-  const node: Node = { answers: true, vault: { release: releaseName(DIGEST, CONFIG), signer: OLD }, collateral: "{}", held: Promise.resolve(), asked: () => {}, verifies: true };
-  const verifier: Verifier = { ...dev, verifyAttestation: () => (node.verifies ? { ok: true, enclave: { address: OLD, pqPublicKey: MOCK_PQ_KEY, release: "test-release-v1", config: "attested" } } : { ok: false, reason: "the quote does not verify" }) };
+  const node: Node = { answers: true, vault: { release: releaseName(DIGEST, CONFIG), signer: pairOf(OLD) }, collateral: "{}", held: Promise.resolve(), asked: () => {}, verifies: true };
+  const verifier: Verifier = { ...dev, verifyAttestation: () => (node.verifies ? { ok: true, enclave: { address: OLD, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: "test-release-v1", config: "attested" } } : { ok: false, reason: "the quote does not verify" }) };
   const trust = new NodeTrust({
     attestation: async () => { if (!node.answers) throw new Error("The server did not respond."); return HARDWARE; }, collateral: async () => { node.asked(); await node.held; return node.collateral; }, verifier: async () => verifier, releases: [RELEASE], devDigests: [], acceptsMock: false, nowMs: () => 0,
     vaultFacts: () => (node.vault === null ? null : Promise.resolve(node.vault)), onStatus: () => {}, onEnclaveChanged: () => {},
@@ -48,10 +48,10 @@ async function trustedHardware() {
 
 describe("the vault naming another signer than the enclave trusted last", () => {
   const failures: { failure: string; change: (node: Node) => void; reason: string | RegExp }[] = [
-    { failure: "the release check", change: (node) => { node.vault = { release: releaseName(UNPINNED, CONFIG), signer: NEW }; }, reason: NOT_NAMED },
-    { failure: "the collateral", change: (node) => { node.vault = { release: releaseName(DIGEST, CONFIG), signer: NEW }; node.collateral = null; }, reason: /certificates/ },
-    { failure: "the quote", change: (node) => { node.vault = { release: releaseName(DIGEST, CONFIG), signer: NEW }; node.verifies = false; }, reason: /does not verify/ },
-    { failure: "the signer check", change: (node) => { node.vault = { release: releaseName(DIGEST, CONFIG), signer: NEW }; }, reason: NOT_THE_SIGNER },
+    { failure: "the release check", change: (node) => { node.vault = { release: releaseName(UNPINNED, CONFIG), signer: pairOf(NEW) }; }, reason: NOT_NAMED },
+    { failure: "the collateral", change: (node) => { node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(NEW) }; node.collateral = null; }, reason: /certificates/ },
+    { failure: "the quote", change: (node) => { node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(NEW) }; node.verifies = false; }, reason: /does not verify/ },
+    { failure: "the signer check", change: (node) => { node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(NEW) }; }, reason: NOT_THE_SIGNER },
   ];
 
   it("puts that enclave aside before the check's own read can fail, whichever step then fails", async () => {
@@ -83,7 +83,7 @@ describe("the vault naming another signer than the enclave trusted last", () => 
     node.answers = false;
     await trust.verify();
     expect(trust.status).toEqual({ kind: "unverified", reason: "The server did not respond." });
-    await trust.heedVault(NEW);
+    await trust.heedVault(pairOf(NEW));
     expect(trust.refuses(OLD)).toBe(true);
   });
 
@@ -94,8 +94,8 @@ describe("the vault naming another signer than the enclave trusted last", () => 
     const asked = new Promise<void>((resolve) => { node.asked = resolve; });
     const checking = trust.verify(); // reads the vault, which still names OLD, then waits on the node's collateral
     await asked;
-    node.vault = { release: releaseName(DIGEST, CONFIG), signer: NEW };
-    const heeding = trust.heedVault(NEW);
+    node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(NEW) };
+    const heeding = trust.heedVault(pairOf(NEW));
     expect(trust.refuses(OLD)).toBe(true);
     release();
     await checking;
@@ -108,11 +108,11 @@ describe("the vault naming another signer than the enclave trusted last", () => 
   it("keeps that enclave aside when a word then names it at a later epoch, a floor rise or a late answer's, until a read of the vault names it", async () => {
     const { node, trust } = await trustedHardware();
     trust.heedOperator({ enclave: OLD, signer: { epoch: 4, address: OLD } });
-    node.vault = { release: releaseName(DIGEST, CONFIG), signer: NEW };
-    await trust.heedVault(NEW);
+    node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(NEW) };
+    await trust.heedVault(pairOf(NEW));
     trust.heedSigner({ epoch: 5, address: OLD });
     expect(trust.refuses(OLD)).toBe(true);
-    node.vault = { release: releaseName(DIGEST, CONFIG), signer: OLD };
+    node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(OLD) };
     await trust.verify();
     expect([trust.status.kind, trust.refuses(OLD)]).toEqual(["verified", false]);
   });
@@ -124,7 +124,7 @@ describe("the vault naming another signer than the enclave trusted last", () => 
     expect(trust.refuses(OLD)).toBe(false);
     const fresh = new NodeTrust({
       attestation: async () => HARDWARE, collateral: async () => "{}", verifier: async () => dev, releases: [RELEASE], devDigests: [], acceptsMock: false, nowMs: () => 0,
-      vaultFacts: () => Promise.resolve({ release: releaseName(UNPINNED, CONFIG), signer: NEW }), onStatus: () => {}, onEnclaveChanged: () => {},
+      vaultFacts: () => Promise.resolve({ release: releaseName(UNPINNED, CONFIG), signer: pairOf(NEW) }), onStatus: () => {}, onEnclaveChanged: () => {},
     });
     await fresh.verify();
     expect(fresh.status).toEqual({ kind: "unverified", reason: NOT_NAMED });
@@ -137,22 +137,22 @@ describe("a dev build's mock node under the vault's word", () => {
   const MOCK_CONFIG = `0x${"01".repeat(32)}` as const;
 
   it("puts the mock enclave aside when the vault names another, at its release check or at its signer check, as a hardware quote's", async () => {
-    const vault: { facts: VaultFacts } = { facts: { release: releaseName(DIGEST, MOCK_CONFIG), signer: OLD } };
+    const vault: { facts: VaultFacts } = { facts: { release: releaseName(DIGEST, MOCK_CONFIG), signer: pairOf(OLD) } };
     const trust = new NodeTrust({
       attestation: async () => mockAttestation(OLD), collateral: async () => null, verifier: async () => dev, releases: [], devDigests: [DIGEST], acceptsMock: true, nowMs: () => 0,
       vaultFacts: () => Promise.resolve(vault.facts), onStatus: () => {}, onEnclaveChanged: () => {},
     });
     await trust.verify();
     expect(trust.status.kind).toBe("mock");
-    vault.facts = { release: releaseName(UNPINNED, MOCK_CONFIG), signer: NEW };
+    vault.facts = { release: releaseName(UNPINNED, MOCK_CONFIG), signer: pairOf(NEW) };
     await trust.verify();
     expect(trust.status).toEqual({ kind: "unverified", reason: NOT_NAMED });
     expect(trust.refuses(OLD)).toBe(true);
     // The vault names the mock enclave again: its next check takes it back.
-    vault.facts = { release: releaseName(DIGEST, MOCK_CONFIG), signer: OLD };
+    vault.facts = { release: releaseName(DIGEST, MOCK_CONFIG), signer: pairOf(OLD) };
     await trust.verify();
     expect([trust.status.kind, trust.refuses(OLD)]).toEqual(["mock", false]);
-    vault.facts = { release: releaseName(DIGEST, MOCK_CONFIG), signer: NEW };
+    vault.facts = { release: releaseName(DIGEST, MOCK_CONFIG), signer: pairOf(NEW) };
     await trust.verify();
     expect(trust.status).toEqual({ kind: "unverified", reason: NOT_THE_SIGNER });
     expect(trust.refuses(OLD)).toBe(true);
@@ -161,11 +161,11 @@ describe("a dev build's mock node under the vault's word", () => {
   it("puts nothing aside for a mock node the vault does not judge, as a dev build with no stand-in digests runs", async () => {
     const trust = new NodeTrust({
       attestation: async () => mockAttestation(OLD), collateral: async () => null, verifier: async () => dev, releases: [], devDigests: [], acceptsMock: true, nowMs: () => 0,
-      vaultFacts: () => Promise.resolve({ release: releaseName(DIGEST, MOCK_CONFIG), signer: NEW }), onStatus: () => {}, onEnclaveChanged: () => {},
+      vaultFacts: () => Promise.resolve({ release: releaseName(DIGEST, MOCK_CONFIG), signer: pairOf(NEW) }), onStatus: () => {}, onEnclaveChanged: () => {},
     });
     await trust.verify();
     expect(trust.status.kind).toBe("mock");
-    await trust.heedVault(NEW);
+    await trust.heedVault(pairOf(NEW));
     expect([trust.status.kind, trust.refuses(OLD)]).toEqual(["mock", false]);
   });
 });

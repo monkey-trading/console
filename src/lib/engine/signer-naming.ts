@@ -7,6 +7,7 @@
  * operator follower puts to the client in use the highest signer other nodes' words named.
  */
 
+import { samePair, type SignerPair } from "./signer-pair";
 import { notReady } from "./trust-errors";
 import type { EnclaveIdentity } from "./verifier";
 
@@ -138,14 +139,14 @@ export class SignerNaming {
     return { reason, vaultLifts: !vaultJudged };
   }
 
-  /** The vault itself, read through the wallet, names `signer`: an enclave it does not name is put aside until a read of the vault names it, and the one it does is taken back. */
-  vaultSays(enclave: string, signer: string): void {
-    if (enclave === signer) {
-      this.superseded.delete(enclave);
-      this.vaultRefused.delete(enclave);
+  /** The vault itself, read through the wallet, names `signer`: an enclave whose pair it does not name is put aside until a read of the vault names it, and the one it does is taken back. */
+  vaultSays(enclave: SignerPair, signer: SignerPair): void {
+    if (samePair(enclave, signer)) {
+      this.superseded.delete(enclave.address);
+      this.vaultRefused.delete(enclave.address);
     } else {
-      this.superseded.set(enclave, SIGNER_SUPERSEDED);
-      this.vaultRefused.add(enclave);
+      this.superseded.set(enclave.address, SIGNER_SUPERSEDED);
+      this.vaultRefused.add(enclave.address);
     }
   }
 

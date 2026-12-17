@@ -4,14 +4,14 @@ import { describe, expect, it } from "vitest";
 
 import { STALE_AFTER_INTERVALS, UNCONFIRMED } from "./live-stream";
 import { connection, HEARTBEAT_MS, OTHER, send, setup, started } from "./live-stream-kit";
-import { settle } from "./test-kit";
+import { MOCK_PQ_KEY_ID, settle } from "./test-kit";
 import { VECTORS } from "./test-vectors";
 
 describe("a signed stream", () => {
   it("opens with signed=1 and a fresh challenge, delivers each verified command once, and goes live on the first frame", async () => {
     const t = await started();
     expect(t.sockets[0]?.url).toBe(`wss://node.test/v1/stream?signed=1&challenge=${connection.challenge}`);
-    expect(t.opened[0]).toMatchObject({ signer: { address: VECTORS.signer, pqPublicKey: VECTORS.pq_public_key }, heartbeatMs: HEARTBEAT_MS, pathAndQuery: `/v1/stream?signed=1&challenge=${connection.challenge}` });
+    expect(t.opened[0]).toMatchObject({ signer: { address: VECTORS.signer, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: VECTORS.pq_public_key }, heartbeatMs: HEARTBEAT_MS, pathAndQuery: `/v1/stream?signed=1&challenge=${connection.challenge}` });
     expect(t.feeds).toEqual([]);
     send(t.sockets[0], 0, 1, 2);
     expect(t.messages.map((m) => m.offset)).toEqual(["1205:0", "1206:0"]);

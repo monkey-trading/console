@@ -9,11 +9,12 @@ import type { DeploymentReads, NamedOperator, PendingElection, VaultFacts } from
 const VAULT = parseAbi([
   "function currentRelease() view returns (bytes32)",
   "function checkpointSigner() view returns (address)",
+  "function checkpointSignerPq() view returns (bytes32)",
 ]);
 const REGISTRY = parseAbi([
-  "struct Operator { address candidate; address adminKey; bytes32 release; uint64 since; }",
-  "struct Election { uint64 epoch; address candidate; address adminKey; bytes32 release; uint64 effectiveAt; bool promoted; }",
-  "struct Candidate { address adminKey; address enclave; uint256 bond; bytes32 release; uint64 registration; string apiHostname; string handoverEndpoint; }",
+  "struct Operator { address candidate; address adminKey; bytes32 adminPqKeyId; bytes32 release; uint64 since; }",
+  "struct Election { uint64 epoch; address candidate; address adminKey; bytes32 adminPqKeyId; bytes32 release; uint64 effectiveAt; bool promoted; }",
+  "struct Candidate { address adminKey; bytes32 adminPqKeyId; address enclave; uint256 bond; bytes32 release; uint64 registration; string apiHostname; string handoverEndpoint; }",
   "function rotationEnabled() view returns (bool)",
   "function namedOperator() view returns (Operator)",
   "function pendingElection() view returns (Election)",
@@ -51,7 +52,8 @@ export class ProviderDeployment implements DeploymentReads {
     return this.onChainThroughout(async () => {
       const release = decodeFunctionResult({ abi: VAULT, functionName: "currentRelease", data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName: "currentRelease" })) });
       const signer = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSigner", data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName: "checkpointSigner" })) });
-      return { release: release.toLowerCase(), signer: signer.toLowerCase() };
+      const signerPq = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSignerPq", data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName: "checkpointSignerPq" })) });
+      return { release: release.toLowerCase(), signer: { address: signer.toLowerCase(), pqKeyId: signerPq.toLowerCase() } };
     });
   }
 

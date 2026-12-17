@@ -5,7 +5,7 @@ import { EngineError, type ClientEvent, type EngineClient } from "./client";
 import { OperatorFollower } from "./operator-follow";
 import type { DeploymentReads, NamedOperator, VaultFacts } from "./registry";
 import { SignerNaming, type OperatorClaim, type SignerFloor } from "./signer-naming";
-import { FakeScheduler } from "./test-kit";
+import { FakeScheduler, pairOf } from "./test-kit";
 import { RefusedAnswer } from "./trust-errors";
 import type { StreamMessage } from "./types";
 
@@ -66,7 +66,7 @@ export function rig(options: { reads?: DeploymentReads | null; operator?: () => 
   let now = 1_000_000;
   let answer = options.operator ?? (async () => named());
   const operatorReads = { count: 0 };
-  const reads: DeploymentReads = { vault: async () => ({ release: "0x", signer: "0x" }), operator: () => { operatorReads.count += 1; return answer(); } };
+  const reads: DeploymentReads = { vault: async () => ({ release: "0x", signer: pairOf("0x") }), operator: () => { operatorReads.count += 1; return answer(); } };
   const held = { chain: options.reads === undefined ? (reads as DeploymentReads | null) : options.reads, busy: false };
   const opened: { origin: string; client: TrialClient }[] = [];
   const adopted: string[] = [];

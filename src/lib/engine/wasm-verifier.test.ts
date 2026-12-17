@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { mockAttestation } from "./test-kit";
+import { MOCK_PQ_KEY_ID, mockAttestation } from "./test-kit";
 import { loadGlue, readWasm, VECTORS, vectorResponse } from "./test-vectors";
 import type { EnclaveIdentity, ResponseInput, Verdict, Verifier } from "./verifier";
 import { createWasmVerifier } from "./wasm-verifier";
@@ -13,7 +13,7 @@ import { createWasmVerifier } from "./wasm-verifier";
 const glue = await loadGlue();
 await glue.default({ module_or_path: await readWasm() });
 const hybrid = createWasmVerifier(glue, { allowMock: true });
-const ATTESTED: EnclaveIdentity = { address: VECTORS.signer, pqPublicKey: VECTORS.pq_public_key };
+const ATTESTED: EnclaveIdentity = { address: VECTORS.signer, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: VECTORS.pq_public_key };
 /** The verifier's refusals, as it words them. */
 const KEY_UNREADABLE = "the ML-DSA public key is not 1952 bytes of standard base64";
 const V1_REFUSED = "the attestation is a v1 bundle, which binds no ML-DSA key, and no verifier takes one";
@@ -56,7 +56,7 @@ describe("the hybrid rule", () => {
   });
 
   it("refuses every answer and frame under an identity whose ML-DSA key does not parse", () => {
-    const unreadable = { address: VECTORS.signer, pqPublicKey: "AAAA" };
+    const unreadable = { ...ATTESTED, pqPublicKey: "AAAA" };
     expect(hybrid.verifyResponse(input("markets", unreadable))).toEqual({ ok: false, reason: KEY_UNREADABLE });
     const frames = hybrid.openFrames({ signer: unreadable, chainId: 31337, vault: VECTORS.connections[0]?.vault ?? "", challenge: "ab".repeat(32), pathAndQuery: "/v1/stream", heartbeatMs: 5_000 });
     expect(frames.verify(JSON.stringify(VECTORS.connections[0]?.frames[0]), 0)).toEqual({ ok: false, reason: KEY_UNREADABLE });

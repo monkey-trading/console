@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { RESUME_WINDOW_MS } from "./live-frames";
 import { UNCONFIRMED } from "./live-stream";
 import { connection, HEARTBEAT_MS, OTHER, sendOf, started } from "./live-stream-kit";
-import { acceptAll, MOCK_PQ_KEY, scriptedFrames, settle } from "./test-kit";
+import { acceptAll, MOCK_PQ_KEY, MOCK_PQ_KEY_ID, scriptedFrames, settle } from "./test-kit";
 import { vectorConnection } from "./test-vectors";
 import type { Verifier } from "./verifier";
 
@@ -86,7 +86,7 @@ describe("what only a confirmed message may change", () => {
     const FIRST = "0x0000000000000000000000000000000000000001"; // the scripted verifier's enclave
     for (const point of [frame(1, command(1207), true), '{"type":"point","n":1,"pq":"p"}']) {
       let attested = FIRST;
-      const t = await started({ verifier: { ...scripted, verifyMockAttestation: () => ({ ok: true, enclave: { address: attested, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) } });
+      const t = await started({ verifier: { ...scripted, verifyMockAttestation: () => ({ ok: true, enclave: { address: attested, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) } });
       t.sockets[0]?.receive(frame(0, command(1206)));
       t.trust.heedSigner({ epoch: 2, address: OTHER });
       t.sockets[0]?.receive(point);

@@ -11,6 +11,8 @@ export const KEY: Hex = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784
 /** The MONKEY minter the test chains name: it answers `emissionsClaimed`, and the vault `latestSeq`. */
 export const MINTER = "0x00000000000000000000000000000000000000ee";
 export const ACCOUNT = privateKeyToAccount(KEY).address.toLowerCase();
+/** A withdrawal authorization's ML-DSA-65 half as the node serves it: 3,309 bytes, the length of an ML-DSA-65 signature, in standard base64. */
+export const PQ_SIGNATURE = Buffer.alloc(3_309, 0x55).toString("base64");
 
 /** A browser storage in a map, with the map to look at; two stores given one share it as two tabs do. */
 export function memoryStorage(): KeyStorage & { held: Map<string, string> } {

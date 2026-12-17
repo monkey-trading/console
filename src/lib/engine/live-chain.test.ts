@@ -7,12 +7,12 @@ import { LiveEngineClient } from "./live";
 import { dev, markets, vectorSigning } from "./live-setup";
 import type { DeploymentReads, VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
-import { FakeNode, FakeScheduler, FakeSocket, settle } from "./test-kit";
+import { FakeNode, FakeScheduler, FakeSocket, pairOf, settle } from "./test-kit";
 import { VECTORS } from "./test-vectors";
 import { NOT_THE_SIGNER } from "./trust";
 
 const DIGEST = `0x${"5a".repeat(48)}` as const;
-const NAMED: VaultFacts = { release: releaseName(DIGEST, `0x${"01".repeat(32)}`), signer: VECTORS.signer };
+const NAMED: VaultFacts = { release: releaseName(DIGEST, `0x${"01".repeat(32)}`), signer: pairOf(VECTORS.signer) };
 
 function rig(devDigests: readonly string[], sockets: FakeSocket[] = []) {
   const node = new FakeNode(vectorSigning());
@@ -43,7 +43,7 @@ describe("readChainThrough", () => {
   it("judges again after a check already running, which may have passed its read of the vault before the wallet came", async () => {
     const { client, attestations } = rig([DIGEST]);
     const first = client.verify(); // no wallet yet: this check may read no vault
-    await client.readChainThrough(reading(async () => ({ ...NAMED, signer: "0xff" })));
+    await client.readChainThrough(reading(async () => ({ ...NAMED, signer: pairOf("0xff") })));
     await first;
     expect(attestations()).toBe(2); // a run of its own, not the one already running
     await expect(client.markets()).rejects.toThrow(NOT_THE_SIGNER);
@@ -86,7 +86,7 @@ describe("readChainThrough", () => {
   it("keeps a good answer for thirty seconds, so a node that keeps failing its check does not cost a read per retry", async () => {
     const { client, clock } = rig([DIGEST]);
     let reads = 0;
-    await client.readChainThrough(reading(async () => { reads += 1; return { ...NAMED, signer: "0xff" }; }));
+    await client.readChainThrough(reading(async () => { reads += 1; return { ...NAMED, signer: pairOf("0xff") }; }));
     await client.verify();
     await client.verify();
     expect(reads).toBe(1);
@@ -108,16 +108,18 @@ describe("readChainThrough", () => {
 });
 
 describe("heedVault", () => {
-  it("judges the node again when the vault's signer is not the enclave it trusts, and not otherwise", async () => {
-    const { client, attestations } = rig([DIGEST]);
-    const reads = reading(async () => NAMED);
-    await client.readChainThrough(reads);
-    const before = attestations();
-    await client.heedVault(NAMED, reads);
-    expect(attestations()).toBe(before);
-    await client.heedVault({ ...NAMED, signer: "0x00000000000000000000000000000000000000ff" }, reads);
-    expect(attestations()).toBe(before + 1);
-    await expect(client.markets()).rejects.toThrow(NOT_THE_SIGNER);
+  it("judges the node again when the vault's signer is not the enclave it trusts, on either half of the pair, and not otherwise", async () => {
+    for (const named of [pairOf("0x00000000000000000000000000000000000000ff"), pairOf(VECTORS.signer, `0x${"ab".repeat(32)}`)]) {
+      const { client, attestations } = rig([DIGEST]);
+      const reads = reading(async () => NAMED);
+      await client.readChainThrough(reads);
+      const before = attestations();
+      await client.heedVault(NAMED, reads);
+      expect(attestations()).toBe(before);
+      await client.heedVault({ ...NAMED, signer: named }, reads);
+      expect(attestations(), named.pqKeyId).toBe(before + 1);
+      await expect(client.markets()).rejects.toThrow(NOT_THE_SIGNER);
+    }
   });
 
   it("closes an open stream when the verdict ends, marks the feed stale, and does not reopen it under the old signer", async () => {
@@ -129,7 +131,7 @@ describe("heedVault", () => {
     await client.readChainThrough(reads);
     client.subscribe(() => {});
     await vi.waitFor(() => expect(sockets).toHaveLength(1));
-    await client.heedVault({ ...NAMED, signer: "0x00000000000000000000000000000000000000ff" }, reads);
+    await client.heedVault({ ...NAMED, signer: pairOf("0x00000000000000000000000000000000000000ff") }, reads);
     expect(sockets[0]?.closed).toBe(true);
     expect(feeds).toEqual(["stale"]);
     scheduler.advance(1_000);
@@ -140,7 +142,7 @@ describe("heedVault", () => {
   it("leaves a mock node with no stand-in digests alone", async () => {
     const { client, attestations } = rig([]);
     await client.verify();
-    await client.heedVault({ ...NAMED, signer: "0x00000000000000000000000000000000000000ff" }, reading(async () => NAMED));
+    await client.heedVault({ ...NAMED, signer: pairOf("0x00000000000000000000000000000000000000ff") }, reading(async () => NAMED));
     expect(attestations()).toBe(1);
   });
 
@@ -151,7 +153,7 @@ describe("heedVault", () => {
     const inUse = reading(async () => { reads += 1; return NAMED; });
     await client.readChainThrough(inUse);
     const before = attestations();
-    await client.heedVault({ release: `0x${"ee".repeat(32)}`, signer: "0x00000000000000000000000000000000000000ff" }, left);
+    await client.heedVault({ release: `0x${"ee".repeat(32)}`, signer: pairOf("0x00000000000000000000000000000000000000ff") }, left);
     expect(attestations()).toBe(before);
     // The held answer is the wallet's own, not the one that left: its release and signer still pass.
     await expect(client.verify()).resolves.toEqual({ kind: "mock" });
@@ -164,7 +166,7 @@ describe("heedVault", () => {
     await client.readChainThrough(reads);
     const before = attestations();
     const running = client.verify();
-    await client.heedVault({ ...NAMED, signer: "0x00000000000000000000000000000000000000ff" }, reads);
+    await client.heedVault({ ...NAMED, signer: pairOf("0x00000000000000000000000000000000000000ff") }, reads);
     await running;
     expect(attestations()).toBe(before + 2);
     await expect(client.markets()).rejects.toThrow(NOT_THE_SIGNER);

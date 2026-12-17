@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { dev } from "./live-setup";
-import { MOCK_PQ_KEY } from "./test-kit";
+import { MOCK_PQ_KEY, MOCK_PQ_KEY_ID, pairOf } from "./test-kit";
 import { liveStats } from "./live-stats";
 import { SignerNaming, SIGNER_AWAITING_VAULT, SIGNER_CONFLICT, SIGNER_SUPERSEDED, SIGNER_UNREAD, type OperatorClaim, type SignerFloor } from "./signer-naming";
 import type { OperatorRoute } from "./stats-types";
@@ -13,8 +13,8 @@ import type { Verifier } from "./verifier";
 const OLD = "0x00000000000000000000000000000000000000aa";
 const NEW = "0x00000000000000000000000000000000000000bb";
 /** An enclave identity at `address`, with the published mock enclave's ML-DSA key. */
-const identity = (address: string) => ({ address, pqPublicKey: MOCK_PQ_KEY });
-const ENCLAVE = (address: string) => ({ ok: true as const, enclave: { address, pqPublicKey: MOCK_PQ_KEY, release: "r", config: "attested" } });
+const identity = (address: string) => ({ address, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY });
+const ENCLAVE = (address: string) => ({ ok: true as const, enclave: { address, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: "r", config: "attested" } });
 const HARDWARE = JSON.stringify({ provider: "sev_snp", config_sha256: `0x${"c0".repeat(32)}` });
 
 describe("SignerNaming", () => {
@@ -83,10 +83,18 @@ describe("SignerNaming", () => {
   it("keeps a key a read of the vault put aside refused when a word names it at a later epoch, until a read of the vault names it", () => {
     const naming = new SignerNaming();
     naming.judge(OLD, { signer: { epoch: 4, address: OLD } });
-    naming.vaultSays(OLD, NEW);
+    naming.vaultSays(pairOf(OLD), pairOf(NEW));
     naming.judge(null, { signer: { epoch: 5, address: OLD } });
     expect([naming.highest, naming.refuses(OLD)]).toEqual([{ epoch: 5, address: OLD }, true]);
-    naming.vaultSays(OLD, OLD);
+    naming.vaultSays(pairOf(OLD), pairOf(OLD));
+    expect(naming.refuses(OLD)).toBe(false);
+  });
+
+  it("puts aside a key the vault names at its address with another ML-DSA key, and takes it back once the vault names its pair", () => {
+    const naming = new SignerNaming();
+    naming.vaultSays(pairOf(OLD), pairOf(OLD, `0x${"ab".repeat(32)}`));
+    expect(naming.refuses(OLD)).toBe(true);
+    naming.vaultSays(pairOf(OLD), pairOf(OLD));
     expect(naming.refuses(OLD)).toBe(false);
   });
 
@@ -160,8 +168,8 @@ describe("SignerNaming", () => {
     const said: { claim: OperatorClaim | Error } = { claim: {} };
     const refusals: { refusal: string; set: (naming: SignerNaming) => void; claim: OperatorClaim | Error; vaultJudged: boolean; vaultLifts: boolean | null; reason: string }[] = [
       { refusal: "another key named at the highest epoch", set: (naming) => naming.hold({ epoch: 4, address: OLD }), claim: {}, vaultJudged: false, vaultLifts: true, reason: SIGNER_AWAITING_VAULT },
-      { refusal: "put aside by a read of the vault", set: (naming) => naming.vaultSays(NEW, OLD), claim: {}, vaultJudged: false, vaultLifts: true, reason: SIGNER_SUPERSEDED },
-      { refusal: "put aside, with a read that named it at a check a newer read overtook", set: (naming) => naming.vaultSays(NEW, OLD), claim: {}, vaultJudged: true, vaultLifts: false, reason: SIGNER_SUPERSEDED },
+      { refusal: "put aside by a read of the vault", set: (naming) => naming.vaultSays(pairOf(NEW), pairOf(OLD)), claim: {}, vaultJudged: false, vaultLifts: true, reason: SIGNER_SUPERSEDED },
+      { refusal: "put aside, with a read that named it at a check a newer read overtook", set: (naming) => naming.vaultSays(pairOf(NEW), pairOf(OLD)), claim: {}, vaultJudged: true, vaultLifts: false, reason: SIGNER_SUPERSEDED },
       { refusal: "its own word names another key", set: () => undefined, claim: { signer: { epoch: 4, address: OLD } }, vaultJudged: false, vaultLifts: false, reason: SIGNER_SUPERSEDED },
       { refusal: "its word cannot be read", set: () => undefined, claim: new Error("Failed to fetch"), vaultJudged: false, vaultLifts: false, reason: SIGNER_UNREAD },
       { refusal: "none: nothing names another key", set: () => undefined, claim: {}, vaultJudged: false, vaultLifts: null, reason: SIGNER_SUPERSEDED },

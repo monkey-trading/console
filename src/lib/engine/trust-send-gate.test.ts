@@ -6,7 +6,7 @@ import { dev, markets, setup } from "./live-setup";
 import type { PinnedRelease } from "./manifests";
 import type { VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
-import { MOCK_PQ_KEY, mockAttestation, OPERATOR_CLAIM } from "./test-kit";
+import { MOCK_PQ_KEY, MOCK_PQ_KEY_ID, mockAttestation, OPERATOR_CLAIM, pairOf } from "./test-kit";
 import { CONNECT_TO_CHECK, NodeTrust, NOT_THE_SIGNER, NotSentError, UntrustedError } from "./trust";
 import type { Verifier } from "./verifier";
 
@@ -14,13 +14,13 @@ const ENCLAVE = "0x00000000000000000000000000000000000000aa";
 const CONFIG = `0x${"c0".repeat(32)}` as const;
 const DIGEST = `0x${"1d".repeat(48)}` as const;
 const RELEASE: PinnedRelease = { name: "test-release", launchDigest: DIGEST, policy: "0x30000", guestFeatures: "0x201", cpuModels: [{ productName: "Genoa", family: 0x19, model: 0xa0, stepping: 0x02, minimumTcb: { bootLoader: 3, tee: 0, snp: 8, microcode: 115 } }] };
-const NAMED: VaultFacts = { release: releaseName(DIGEST, CONFIG), signer: ENCLAVE };
+const NAMED: VaultFacts = { release: releaseName(DIGEST, CONFIG), signer: pairOf(ENCLAVE) };
 const HARDWARE = JSON.stringify({ provider: "sev_snp", config_sha256: CONFIG });
 const READ_FAILED = "Your wallet could not check the server against the vault. No answer.";
 const CLOCK = "Your device clock differs from the server's time by 60 seconds. Correct the clock and reload the page.";
 
 /** A hardware quote that verifies, so the vault's read alone decides the verdict; the mock path is the real verifier's. */
-const verifier: Verifier = { ...dev, verifyAttestation: () => ({ ok: true, enclave: { address: ENCLAVE, pqPublicKey: MOCK_PQ_KEY, release: RELEASE.name, config: "attested" } }) };
+const verifier: Verifier = { ...dev, verifyAttestation: () => ({ ok: true, enclave: { address: ENCLAVE, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: RELEASE.name, config: "attested" } }) };
 
 /** A `NodeTrust` over a node and a vault a test can change, judged once. */
 async function judged(start: { vault?: VaultFacts | Error | null; attestation?: () => Promise<string> } = {}) {
@@ -90,7 +90,7 @@ describe("the verdicts the last gate refuses", () => {
 
   it("refuses a verdict that ended with the wallet open: a new vault signer, or a re-check that gave up on the vault", async () => {
     const replaced = await judged();
-    replaced.held.vault = { ...NAMED, signer: "0x00000000000000000000000000000000000000ff" };
+    replaced.held.vault = { ...NAMED, signer: pairOf("0x00000000000000000000000000000000000000ff") };
     await replaced.trust.verifyAfresh();
     expect(replaced.trust.status.kind).toBe("unverified");
     await refuses(replaced.trust, NOT_THE_SIGNER);

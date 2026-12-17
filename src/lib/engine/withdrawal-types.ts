@@ -61,7 +61,10 @@ export interface SignedWithdrawal {
   nonce: number;
   chain_id: number;
   vault: Address;
+  /** The signer's ECDSA signature over the vault's EIP-712 digest of the withdrawal. */
   signature: string;
+  /** Its ML-DSA-65 signature over `engine.hybrid.v1` and the same digest, in standard base64, which the vault's `withdraw` takes beside `signature`; absent from an authorization signed before the vault took the pair. */
+  pq_signature?: string;
   approved_seq?: number;
   authorization?: WithdrawalAuthorization;
 }

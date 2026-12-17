@@ -31,7 +31,7 @@ function judge<T extends object>(check: () => T): Verdict<T> {
  */
 export function createWasmVerifier(wasm: VerifierModule, settings: VerifierSettings): Verifier {
   const enclave = (attested: Glue.VerifiedAttestation) => ({
-    enclave: { address: attested.enclaveAddress, pqPublicKey: attested.pqPublicKey, release: attested.releaseName ?? null, config: attested.configName ?? null },
+    enclave: { address: attested.enclaveAddress, pqKeyId: attested.pqKeyId, pqPublicKey: attested.pqPublicKey, release: attested.releaseName ?? null, config: attested.configName ?? null },
   });
   /** The signer `identity` must have signed as: its address and ML-DSA key. */
   const expected = (identity: EnclaveIdentity, chainId: number, vault: string, challenge: string) =>

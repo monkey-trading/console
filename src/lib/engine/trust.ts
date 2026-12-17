@@ -7,6 +7,7 @@ import type { TrustDeps } from "./trust-deps";
 import { readVault } from "./trust-vault";
 import { SignerNaming, type SignerFloor, type SignerRefusal, type SignerWord } from "./signer-naming";
 import { digestNamed, isConfigHash, manifestText } from "./release-check";
+import { samePair, type SignerPair } from "./signer-pair";
 import type { EnclaveIdentity } from "./verifier";
 
 export { NotSentError, SignatureError, UntrustedError } from "./trust-errors";
@@ -31,8 +32,8 @@ export class NodeTrust {
   private current: AttestationStatus = { kind: "checking" };
   /** The last status that trusted the node, which a clock disagreement hides and its resolution restores. */
   private verifiedStatus: AttestationStatus | null = null;
-  /** The last address that was trusted, which a re-verification compares the next one with. */
-  private lastSigner: string | null = null;
+  /** The last signer pair that was trusted, which a re-verification compares the next one with. */
+  private lastSigner: SignerPair | null = null;
   /** Whether the vault judges the enclave trusted last: a dev build's mock node with no stand-in digests it does not. */
   private lastJudged = false;
   /** How many reads of the vault's word have been taken: a check's own read stands only while no newer one came. */
@@ -148,7 +149,7 @@ export class NodeTrust {
 
   /** Why `answer` is refused, or null; a refusal that puts the trusted enclave aside ends its verdict. */
   private judged(answer: SignerWord): string | null {
-    const refusal = this.naming.judge(this.signerIdentity?.address ?? this.lastSigner, answer);
+    const refusal = this.naming.judge(this.signerIdentity?.address ?? this.lastSigner?.address ?? null, answer);
     if (refusal?.supersede === true && this.signerIdentity !== null) {
       this.signerIdentity = null;
       this.setStatus({ kind: "unverified", reason: refusal.reason });
@@ -161,17 +162,17 @@ export class NodeTrust {
     return this.current.kind !== "mock" || this.deps.devDigests.length > 0;
   }
 
-  /** The vault, read through the wallet elsewhere, names `signer`: the enclave trusted last is put aside at once if it is not that key, whatever the verdict now, and a verdict the read outdates is reached again. */
-  async heedVault(signer: string): Promise<void> {
+  /** The vault, read through the wallet elsewhere, names `signer`: the enclave trusted last is put aside at once if it is not that pair, whatever the verdict now, and a verdict the read outdates is reached again. */
+  async heedVault(signer: SignerPair): Promise<void> {
     this.vaultNames(signer);
     if (this.outdatedBy(signer)) await this.verifyAfresh();
   }
 
   /** Whether the vault's `signer` calls for a new verdict: it is not the enclave trusted now, or the verdict was reached with no read of the vault, a refusal one would have lifted included. */
-  private outdatedBy(signer: string): boolean {
+  private outdatedBy(signer: SignerPair): boolean {
     if (!this.judgedByVault) return false;
     // A check running now may have read the vault before these facts.
-    return this.verifying !== null || this.current.kind === "attested" || this.vaultLifts || (this.signerIdentity !== null && this.signerIdentity.address !== signer);
+    return this.verifying !== null || this.current.kind === "attested" || this.vaultLifts || (this.signerIdentity !== null && !samePair(this.signerIdentity, signer));
   }
 
   /** The vault's read has answered after the check gave up on it: a verdict that went without it may now have it. */
@@ -206,19 +207,19 @@ export class NodeTrust {
   }
 
   private trust(identity: EnclaveIdentity, judged: boolean): void {
-    const changed = this.lastSigner !== null && this.lastSigner !== identity.address;
+    const changed = this.lastSigner !== null && !samePair(this.lastSigner, identity);
     this.signerIdentity = identity;
-    this.lastSigner = identity.address;
+    this.lastSigner = { address: identity.address, pqKeyId: identity.pqKeyId };
     this.lastJudged = judged;
     if (changed) this.deps.onEnclaveChanged();
   }
 
   /**
-   * The vault names `signer`: the enclave trusted last, if the vault judges it, is put aside when it is not that key, before any check
+   * The vault names `signer`: the enclave trusted last, if the vault judges it, is put aside when it is not that pair, before any check
    * that follows can fail, so an answer still in flight under it is refused. Returns the count of the vault's word this read is.
    */
-  private vaultNames(signer: string): number {
-    if (this.lastSigner !== null && this.lastJudged && this.lastSigner !== signer) this.naming.vaultSays(this.lastSigner, signer);
+  private vaultNames(signer: SignerPair): number {
+    if (this.lastSigner !== null && this.lastJudged && !samePair(this.lastSigner, signer)) this.naming.vaultSays(this.lastSigner, signer);
     return ++this.vaultHeard;
   }
 
@@ -233,7 +234,7 @@ export class NodeTrust {
    * the same two checks a hardware quote does once a wallet can read the vault; a mock quote proves
    * no enclave, so this exercises the path and vouches for nothing.
    */
-  private async mockRefusal(configHash: unknown, address: string): Promise<{ refused: string; vaultLifts?: true } | { judged: boolean }> {
+  private async mockRefusal(configHash: unknown, identity: SignerPair): Promise<{ refused: string; vaultLifts?: true } | { judged: boolean }> {
     if (this.deps.devDigests.length === 0) return { judged: false };
     const vault = await readVault(this.deps.vaultFacts());
     if (vault.kind === "none") return { judged: false };
@@ -241,8 +242,8 @@ export class NodeTrust {
     this.vaultNames(vault.facts.signer);
     const digests = this.deps.devDigests.map((digest) => ({ launchDigest: digest as Hex })); // deploy.ts checked each is 0x hex
     if (!isConfigHash(configHash) || digestNamed(digests, vault.facts.release, configHash) === null) return { refused: NOT_NAMED };
-    this.naming.vaultSays(address, vault.facts.signer);
-    return address === vault.facts.signer ? { judged: true } : { refused: NOT_THE_SIGNER };
+    this.naming.vaultSays(identity, vault.facts.signer);
+    return samePair(identity, vault.facts.signer) ? { judged: true } : { refused: NOT_THE_SIGNER };
   }
 
   private async run(): Promise<void> {
@@ -259,8 +260,8 @@ export class NodeTrust {
         if (!this.deps.acceptsMock || !verifier.verifyMockAttestation) return this.setStatus({ kind: "unverified", reason: MOCK_REFUSED });
         const mock = verifier.verifyMockAttestation(text);
         if (!mock.ok) return this.setStatus({ kind: "unverified", reason: attestationRefusal(mock.reason) });
-        const identity = { address: mock.enclave.address.toLowerCase(), pqPublicKey: mock.enclave.pqPublicKey };
-        const byVault = await this.mockRefusal(configHash, identity.address);
+        const identity = { address: mock.enclave.address.toLowerCase(), pqKeyId: mock.enclave.pqKeyId.toLowerCase(), pqPublicKey: mock.enclave.pqPublicKey };
+        const byVault = await this.mockRefusal(configHash, identity);
         if ("refused" in byVault) return this.setStatus({ kind: "unverified", reason: byVault.refused }, byVault.vaultLifts === true);
         const superseded = await this.naming.refusal(identity, byVault.judged);
         if (superseded !== null) return this.refused({ ...superseded, vaultLifts: superseded.vaultLifts && this.deps.devDigests.length > 0 }, earlier); // with no stand-in digests no read of the vault judges it
@@ -281,16 +282,16 @@ export class NodeTrust {
         const hint = DATE_FAILURE.test(verdict.reason) ? ". If your device clock is incorrect, correct it and reload the page." : "";
         return this.setStatus({ kind: "unverified", reason: attestationRefusal(verdict.reason) + hint });
       }
-      const address = verdict.enclave.address.toLowerCase();
-      const { release, config, pqPublicKey } = verdict.enclave;
+      const { release, config, address, pqKeyId, pqPublicKey } = verdict.enclave;
+      const identity = { address: address.toLowerCase(), pqKeyId: pqKeyId.toLowerCase(), pqPublicKey };
       // A newer read of the vault, taken while this check waited on the node, decides over this one's.
-      if (vault.kind === "read" && heard === this.vaultHeard) this.naming.vaultSays(address, vault.facts.signer);
-      if (vault.kind === "read" && address !== vault.facts.signer) return this.setStatus({ kind: "unverified", reason: NOT_THE_SIGNER });
-      const superseded = await this.naming.refusal({ address, pqPublicKey }, vault.kind === "read");
+      if (vault.kind === "read" && heard === this.vaultHeard) this.naming.vaultSays(identity, vault.facts.signer);
+      if (vault.kind === "read" && !samePair(identity, vault.facts.signer)) return this.setStatus({ kind: "unverified", reason: NOT_THE_SIGNER });
+      const superseded = await this.naming.refusal(identity, vault.kind === "read");
       if (superseded !== null) return this.refused(superseded, earlier);
-      this.trust({ address, pqPublicKey }, true);
-      if (vault.kind === "read") this.setStatus({ kind: "verified", release: release ?? "", config: config ?? "", address });
-      else this.setStatus({ kind: "attested", release: release ?? "", address, why: vault.kind === "none" ? CONNECT_TO_CHECK : vaultUnchecked(vault.reason) });
+      this.trust(identity, true);
+      if (vault.kind === "read") this.setStatus({ kind: "verified", release: release ?? "", config: config ?? "", address: identity.address });
+      else this.setStatus({ kind: "attested", release: release ?? "", address: identity.address, why: vault.kind === "none" ? CONNECT_TO_CHECK : vaultUnchecked(vault.reason) });
     } catch (error) {
       this.setStatus({ kind: "unverified", reason: error instanceof Error ? error.message : "The server's verification data could not be read.", ...(notReady(error) ? { notReady: true as const } : {}) });
     }

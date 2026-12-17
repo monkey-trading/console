@@ -11,7 +11,7 @@ import type { PinnedRelease } from "./manifests";
 import type { VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
 import { SIGNER_AWAITING_VAULT, SIGNER_CONFLICT, SIGNER_SUPERSEDED, SIGNER_UNREAD, type OperatorClaim } from "./signer-naming";
-import { MOCK_PQ_KEY, mockAttestation, settle } from "./test-kit";
+import { MOCK_PQ_KEY, MOCK_PQ_KEY_ID, mockAttestation, pairOf, settle } from "./test-kit";
 import { NodeTrust } from "./trust";
 import type { Verifier } from "./verifier";
 
@@ -33,7 +33,7 @@ const PROVIDERS = ["hardware", "mock"] as const;
 function silentTrust(provider: (typeof PROVIDERS)[number], devDigests: readonly string[] = provider === "mock" ? [DIGEST] : []) {
   const held: { address: string; claim: OperatorClaim | Error; checks: number } = { address: KA, claim: {}, checks: 0 };
   const vault: { facts: VaultFacts | Error | null } = { facts: null };
-  const verifier: Verifier = { ...dev, verifyAttestation: () => ({ ok: true, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: RELEASE.name, config: "attested" } }) };
+  const verifier: Verifier = { ...dev, verifyAttestation: () => ({ ok: true, enclave: { address: held.address, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: RELEASE.name, config: "attested" } }) };
   const trust = new NodeTrust({
     attestation: async () => { held.checks += 1; return provider === "mock" ? mockAttestation(held.address) : HARDWARE; }, collateral: async () => (provider === "mock" ? null : "{}"),
     verifier: async () => verifier, releases: [RELEASE], devDigests, acceptsMock: true, nowMs: () => 0,
@@ -78,7 +78,7 @@ describe("a node that states no signer under another node's later word (monkey-t
     for (const provider of PROVIDERS) {
       const { trust, held, vault, release } = await silentNode(provider);
       held.address = KC;
-      vault.facts = { release, signer: KC };
+      vault.facts = { release, signer: pairOf(KC) };
       await expect(trust.recheck(KA), provider).resolves.toBe(true);
       expect(trust.status.kind, provider).toBe(provider === "mock" ? "mock" : "verified");
     }
@@ -88,7 +88,7 @@ describe("a node that states no signer under another node's later word (monkey-t
     for (const provider of PROVIDERS) {
       const { trust, held, vault, release } = await silentNode(provider);
       held.address = KC;
-      vault.facts = { release, signer: KC };
+      vault.facts = { release, signer: pairOf(KC) };
       await trust.verify();
       expect(trust.refuses(KC), provider).toBe(false);
       // The wallet goes, and a failed answer has the node checked again.
@@ -96,7 +96,7 @@ describe("a node that states no signer under another node's later word (monkey-t
       await trust.verify();
       expect(trust.status, provider).toEqual({ kind: "unverified", reason: SIGNER_AWAITING_VAULT });
       expect(trust.refuses(KC), provider).toBe(true);
-      vault.facts = { release, signer: KC };
+      vault.facts = { release, signer: pairOf(KC) };
       await trust.verify();
       expect([trust.status.kind, trust.refuses(KC)], provider).toEqual([provider === "mock" ? "mock" : "verified", false]);
     }
@@ -109,7 +109,7 @@ describe("a node moved to under a signer the visit heard before (monkey-trading/
       // The follower moved to this node once the wallet's read of the vault named its enclave KB.
       const { trust, held, vault, release } = silentTrust(provider);
       held.address = KB;
-      vault.facts = { release, signer: KB };
+      vault.facts = { release, signer: pairOf(KB) };
       await trust.verify();
       // Its own word named KB once, before it stopped stating a signer.
       trust.heedOperator({ signer: { epoch: 7, address: KB } });
@@ -130,12 +130,12 @@ describe("a node refused for want of a read of the vault (monkey-trading/console
   async function refusedUnread(provider: (typeof PROVIDERS)[number], cause: "a later word" | "an earlier read") {
     const node = silentTrust(provider);
     node.held.address = KB;
-    node.vault.facts = { release: node.release, signer: KB };
+    node.vault.facts = { release: node.release, signer: pairOf(KB) };
     await node.trust.verify();
     if (cause === "a later word") node.trust.holdSigner({ epoch: 8, address: KA });
     else {
-      node.vault.facts = { release: node.release, signer: KA };
-      await node.trust.heedVault(KA);
+      node.vault.facts = { release: node.release, signer: pairOf(KA) };
+      await node.trust.heedVault(pairOf(KA));
     }
     node.vault.facts = LATE;
     await node.trust.verify();
@@ -147,9 +147,9 @@ describe("a node refused for want of a read of the vault (monkey-trading/console
     const cases = PROVIDERS.flatMap((provider) => (["a later word", "an earlier read"] as const).flatMap((cause) => (["late", "the follower's"] as const).map((read) => ({ provider, cause, read }))));
     for (const { provider, cause, read } of cases) {
       const { trust, vault, release } = await refusedUnread(provider, cause);
-      vault.facts = { release, signer: KB };
+      vault.facts = { release, signer: pairOf(KB) };
       if (read === "late") trust.vaultAnsweredLate();
-      else await trust.heedVault(KB);
+      else await trust.heedVault(pairOf(KB));
       await settle();
       expect([trust.status.kind, trust.refuses(KB)], `${provider}, ${cause}, ${read}`).toEqual([provider === "mock" ? "mock" : "verified", false]);
     }
@@ -170,9 +170,9 @@ describe("a node refused for want of a read of the vault (monkey-trading/console
       await trust.verify();
       expect(trust.status, refusal).toEqual({ kind: "unverified", reason });
       const checks = held.checks;
-      vault.facts = { release, signer: KB };
+      vault.facts = { release, signer: pairOf(KB) };
       trust.vaultAnsweredLate();
-      await trust.heedVault(KB);
+      await trust.heedVault(pairOf(KB));
       await settle();
       expect([held.checks, trust.status], refusal).toEqual([checks, { kind: "unverified", reason }]);
     }
@@ -184,14 +184,14 @@ describe("a node moved to while two keys were named at the highest epoch (monkey
     for (const provider of PROVIDERS) {
       const { trust, held, vault, release } = silentTrust(provider);
       held.address = KB;
-      vault.facts = { release, signer: KB };
+      vault.facts = { release, signer: pairOf(KB) };
       await trust.verify();
       trust.holdSigner({ epoch: 8, address: null });
       expect([trust.status.kind, trust.refuses(KB), trust.signerNamed], provider).toEqual([provider === "mock" ? "mock" : "verified", false, { epoch: 8, address: null }]);
       vault.facts = null;
       await trust.verify();
       expect(trust.status, provider).toEqual({ kind: "unverified", reason: SIGNER_AWAITING_VAULT });
-      vault.facts = { release, signer: KB };
+      vault.facts = { release, signer: pairOf(KB) };
       await trust.verify();
       expect(trust.status.kind, provider).toBe(provider === "mock" ? "mock" : "verified");
     }
@@ -202,7 +202,7 @@ describe("a node moved to while two keys were named at the highest epoch (monkey
       // Trusted under KC through the wallet's read of the vault, held to the first key, then told the second.
       const { trust, held, vault, release } = silentTrust("hardware");
       held.address = KC;
-      vault.facts = { release, signer: KC };
+      vault.facts = { release, signer: pairOf(KC) };
       await trust.verify();
       trust.holdSigner({ epoch: 8, address: first });
       trust.heedSigner({ epoch: 8, address: second });

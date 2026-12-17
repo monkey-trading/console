@@ -6,6 +6,7 @@ import { concat, hexToBytes, keccak256, numberToBytes, sha256, toBytes, type Hex
 import { sign } from "viem/accounts";
 
 import type { Scheduler, Socket } from "./live-stream";
+import type { SignerPair } from "./signer-pair";
 import type { FrameChecker, Verifier } from "./verifier";
 import { CHALLENGE_HEADER, PQ_SIGNATURE_HEADER, SEQ_HEADER, SIGNATURE_HEADER, TIME_HEADER } from "./wire";
 import vectors from "./wire-vectors.json";
@@ -43,6 +44,12 @@ export const MOCK_ENCLAVE_KEY: Hex = `0x${"43".repeat(32)}`;
 export const MOCK_PQ_SEED = vectors.pq_seed as Hex; // the vectors hold it as 0x hex
 /** The published mock enclave's ML-DSA-65 public key, in standard base64. */
 export const MOCK_PQ_KEY: string = vectors.pq_public_key;
+/** The PQ key id of the ML-DSA-65 key `base64`: keccak-256 of its bytes, as an attestation binds it and the vault names it. */
+export const pqKeyIdOf = (base64: string): string => keccak256(Buffer.from(base64, "base64"));
+/** The published mock enclave's PQ key id. */
+export const MOCK_PQ_KEY_ID: string = pqKeyIdOf(MOCK_PQ_KEY);
+/** The signer pair of `address` and the PQ key id `pqKeyId`, the published mock enclave's by default, as a read of the vault gives it. */
+export const pairOf = (address: string, pqKeyId: string = MOCK_PQ_KEY_ID): SignerPair => ({ address, pqKeyId });
 export const OTHER_PQ_SEED = vectors.other_pq_seed as Hex; // the vectors hold it as 0x hex
 
 /** The ML-DSA-65 private key `seed` derives, through the test's own Node: PKCS #8 holding the 32-byte seed (OID 2.16.840.1.101.3.4.3.18). */
@@ -277,7 +284,7 @@ export function scriptedFrames(budgetMs = 7_000): FrameChecker {
 /** A verifier that accepts every answer, for tests of what the client does with an answer once it verifies. */
 export const acceptAll: Verifier = {
   verifyAttestation: () => ({ ok: false, reason: "unused" }),
-  verifyMockAttestation: () => ({ ok: true, enclave: { address: "0x0000000000000000000000000000000000000001", pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }),
+  verifyMockAttestation: () => ({ ok: true, enclave: { address: "0x0000000000000000000000000000000000000001", pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }),
   verifyResponse: (input) => ({ ok: true, response: { timeMs: Number(input.time) } }),
   openFrames: acceptingFrames,
 };

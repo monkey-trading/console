@@ -5,17 +5,17 @@
  * header values and bodies exactly as received.
  */
 
+import type { SignerPair } from "./signer-pair";
+
 export type Verdict<T> = ({ ok: true } & T) | { ok: false; reason: string };
 
 /**
  * The identity whose signatures the console requires on a node's answers and frames: the enclave's
- * address and its ML-DSA-65 key. Both signatures are required because the verified attestation names
+ * signer pair and its ML-DSA-65 key. Both signatures are required because the verified attestation names
  * the key, never because an answer carries one.
  */
-export interface EnclaveIdentity {
-  /** `0x` and 40 lowercase hex digits. */
-  address: string;
-  /** The ML-DSA-65 public key in standard base64. */
+export interface EnclaveIdentity extends SignerPair {
+  /** The ML-DSA-65 public key in standard base64, whose id is `pqKeyId`. */
   pqPublicKey: string;
 }
 

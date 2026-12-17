@@ -13,7 +13,7 @@ import { LiveEngineClient } from "./live";
 import type { PinnedRelease } from "./manifests";
 import type { VaultFacts } from "./registry";
 import { manifestText, releaseName } from "./release-check";
-import { acceptAll, FakeNode, FakeScheduler, MOCK_PQ_KEY, OPERATOR_CLAIM, UNCHECKED } from "./test-kit";
+import { acceptAll, FakeNode, FakeScheduler, MOCK_PQ_KEY, MOCK_PQ_KEY_ID, OPERATOR_CLAIM, pairOf, UNCHECKED } from "./test-kit";
 import { loadGlue, readWasm } from "./test-vectors";
 import { CONNECT_TO_CHECK, NodeTrust, NOT_NAMED, NOT_THE_SIGNER, NotSentError } from "./trust";
 import { NO_PQ_KEY } from "./trust-errors";
@@ -39,7 +39,7 @@ function realVerifier(seen: (readonly string[])[]): Verifier {
       seen.push(input.manifests);
       try {
         const attested = glue.verifyAttestation(input.attestation, [...input.manifests], input.collateral, input.nowMs, fixture.root);
-        return { ok: true, enclave: { address: attested.enclaveAddress, pqPublicKey: attested.pqPublicKey, release: attested.releaseName ?? null, config: attested.configName ?? null } };
+        return { ok: true, enclave: { address: attested.enclaveAddress, pqKeyId: attested.pqKeyId, pqPublicKey: attested.pqPublicKey, release: attested.releaseName ?? null, config: attested.configName ?? null } };
       } catch (error) {
         return { ok: false, reason: String(error) };
       }
@@ -70,7 +70,7 @@ async function judge({ attestation = fixture.attestation, releases = [RELEASE, O
   return { status: trust.status, seen, signer: trust.signer.bind(trust) };
 }
 
-const NAMED: VaultFacts = { release: releaseName(DIGEST, CONFIG), signer: ENCLAVE };
+const NAMED: VaultFacts = { release: releaseName(DIGEST, CONFIG), signer: pairOf(ENCLAVE) };
 
 /** The node's answer to the first check's read of its word on the vault's signer, a signed 404 as from a node that predates the route; null for any other read. */
 const predatesRoute = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> | null =>
@@ -81,7 +81,7 @@ describe("a quote the vault names", () => {
     const { status, seen, signer } = await judge({ vault: NAMED });
     expect(status).toEqual({ kind: "verified", release: "test-release-v1", config: "attested", address: ENCLAVE });
     expect(seen).toEqual([[manifestText(RELEASE, CONFIG)]]);
-    await expect(signer()).resolves.toEqual({ address: ENCLAVE, pqPublicKey: MOCK_PQ_KEY });
+    await expect(signer()).resolves.toEqual({ address: ENCLAVE, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY });
   });
 });
 
@@ -90,7 +90,7 @@ describe("with the vault not read", () => {
     const { status, seen, signer } = await judge();
     expect(status).toEqual({ kind: "attested", release: "test-release-v1", address: ENCLAVE, why: CONNECT_TO_CHECK });
     expect(seen).toEqual([[manifestText(RELEASE, CONFIG), manifestText(OLDER, CONFIG)]]);
-    await expect(signer()).resolves.toEqual({ address: ENCLAVE, pqPublicKey: MOCK_PQ_KEY });
+    await expect(signer()).resolves.toEqual({ address: ENCLAVE, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY });
   });
 
   it("says why when the wallet could not read the vault, and never counts that as the vault's word", async () => {
@@ -198,7 +198,7 @@ describe("a signed request to a node the vault has not judged", () => {
 
 describe("what a hostile node, candidate or RPC gets", () => {
   it("refuses a release the vault does not name, before the node's other answers matter", async () => {
-    const { status, seen } = await judge({ vault: { release: `0x${"ee".repeat(32)}`, signer: ENCLAVE } });
+    const { status, seen } = await judge({ vault: { release: `0x${"ee".repeat(32)}`, signer: pairOf(ENCLAVE) } });
     expect(status).toEqual({ kind: "unverified", reason: NOT_NAMED });
     expect(seen).toEqual([]);
   });
@@ -214,14 +214,16 @@ describe("what a hostile node, candidate or RPC gets", () => {
   });
 
   it("refuses a config the vault does not name, though its code is pinned", async () => {
-    const { status } = await judge({ vault: { release: releaseName(DIGEST, OTHER_CONFIG), signer: ENCLAVE } });
+    const { status } = await judge({ vault: { release: releaseName(DIGEST, OTHER_CONFIG), signer: pairOf(ENCLAVE) } });
     expect(status).toEqual({ kind: "unverified", reason: NOT_NAMED });
   });
 
-  it("refuses an enclave the vault does not name as its signer: a second enclave on the same release, say", async () => {
-    const { status, signer } = await judge({ vault: { ...NAMED, signer: "0x00000000000000000000000000000000000000ff" } });
-    expect(status).toEqual({ kind: "unverified", reason: NOT_THE_SIGNER });
-    await expect(signer()).rejects.toThrow(NOT_THE_SIGNER);
+  it("refuses an enclave the vault does not name as its signer, on either half of the pair: a second enclave on the same release, say", async () => {
+    for (const named of [pairOf("0x00000000000000000000000000000000000000ff"), pairOf(ENCLAVE, `0x${"ab".repeat(32)}`)]) {
+      const { status, signer } = await judge({ vault: { ...NAMED, signer: named } });
+      expect(status, named.pqKeyId).toEqual({ kind: "unverified", reason: NOT_THE_SIGNER });
+      await expect(signer()).rejects.toThrow(NOT_THE_SIGNER);
+    }
   });
 
   it("refuses, in plain words, a test-signed report whose v1 bundle binds no ML-DSA key, whatever the vault names", async () => {
@@ -265,7 +267,7 @@ describe("what a hostile node, candidate or RPC gets", () => {
   it("refuses a served config hash the quote does not bind, though it hashes to the vault's release", async () => {
     const parsed = JSON.parse(fixture.attestation) as Record<string, string>;
     const hostile = JSON.stringify({ ...parsed, config_sha256: OTHER_CONFIG });
-    const { status } = await judge({ attestation: hostile, vault: { release: releaseName(DIGEST, OTHER_CONFIG), signer: ENCLAVE } });
+    const { status } = await judge({ attestation: hostile, vault: { release: releaseName(DIGEST, OTHER_CONFIG), signer: pairOf(ENCLAVE) } });
     expect(status).toMatchObject({ kind: "unverified", reason: expect.stringContaining("config hash differs") });
   });
 
