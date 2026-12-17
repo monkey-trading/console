@@ -32,6 +32,7 @@ The script builds the trading server, then starts:
 - an Anvil chain, chain id 31337, on port 8545, with a mock USDC token, the vault and the MONKEY minter, which mints MONKEY against the vault's checkpoints; the vault names the trading server's signing keys as a pair, its address and its ML-DSA-65 key, and checks the ML-DSA-65 signatures through a verifier deployed beside it;
 - the operator registry, which deploys the MONKEY staking contract as the launch deployment does,
   with operator rotation off;
+- the sub-account factory, which derives the address of each sub-account that a wallet opens;
 - 5,000,000 mock USDC of house capital in the vault, and 100,000 mock USDC in a development wallet;
 - a synthetic screening source on port 18846, which clears every account;
 - a trading server on the chain's custody, with its API at `https://127.0.0.1:8080` and its metrics
@@ -41,9 +42,17 @@ The script builds the trading server, then starts:
   and the stack's MONKEY minter, MONKEY token and staking contract.
 
 The trading server prices BTC-USD and ETH-USD from the live crypto venues. The other markets of the
-development genesis have no price, because their sources are market-data vendors that need keys. The
-server initialises MONKEY emissions and staking, and posts a checkpoint to the vault every 1,000
-instructions, so that withdrawals and MONKEY claims can be paid on the chain.
+development genesis take their prices from market-data vendors, as
+[Market-data vendor keys](#market-data-vendor-keys) describes. The server initialises MONKEY
+emissions and staking, and posts a checkpoint to the vault every 1,000 instructions, so that
+withdrawals and MONKEY claims can be paid on the chain.
+
+The trading server lists binary bets once the operator has set each underlying's volatility level.
+The stack therefore runs the engine's volatility worker, `engine admin sync-binary-vol --watch`,
+which reads Deribit's public 30-day volatility index and signs each level as the operator. The Bets
+page then lists each underlying's daily and weekly questions. The worker runs whenever the genesis
+names binary underlyings, as the development and launch geneses do, and only in the one-engine
+stack, because the other options hand the operator's office to other keys.
 
 The stack is up when the script prints `==> The local stack is up. Ctrl-C stops everything it
 started.` followed by a summary. The summary gives the console's address, the settings that add the
@@ -87,6 +96,7 @@ the options below start.
    wallet to authorise this browser to place orders, and offers a first deposit.
 3. Trade. Later deposits are made on the Funding page. The trading server credits a deposit a few
    seconds after the chain mines it.
+4. Place a bet on the Bets page, or open a sub-account on the Accounts page and move cash to it.
 
 MONKEY is distributed every ten minutes among the traders who realised a loss in that period. Once
 a losing trade has closed and its period has ended, you can claim the MONKEY on the MONKEY page and
@@ -148,7 +158,35 @@ because their sources are market-data vendors that need keys, and the summary li
 unpriced.
 
 The stack refuses a genesis that lists `[genesis.staking]`, because it initialises staking itself.
-A genesis with no crypto market starts, but none of its markets has a price.
+A genesis with no crypto market starts, but only the markets that a vendor quotes have a price.
+
+## Market-data vendor keys
+
+The foreign exchange, index, commodity and share markets take their prices from market-data
+vendors, which need keys. The stack reads the keys from `~/.config/monkeytrading/vendor-keys.env`,
+or from the file that `VENDOR_KEYS_FILE` names. Each line sets one key as `NAME=value`:
+
+- `MASSIVE_API_KEY` opens Massive's foreign exchange, futures and stock feeds;
+- `TRADERMADE_API_KEY` opens TraderMade's foreign exchange feed.
+
+For each vendor whose key the file sets, the trading server opens the connections that the engine's
+production node template gives it, for the markets of the genesis that it quotes. A vendor whose key
+is missing opens no connection. The stack passes the keys only into the environment of the trading
+server's process. The stack's own shell, the console and every file the stack writes hold none of
+them, and the stack never prints one.
+
+A market is priced once as many of its sources quote it as its price rules require:
+
+| Genesis | Priced from the crypto venues | Priced with both vendor keys | Unpriced even with both keys |
+| --- | --- | --- | --- |
+| Development (`config/dev.toml`) | BTC-USD, ETH-USD | EUR-USD | US500, DE40, XAU-USD, WTI, AAPL |
+| Launch (`config/production-genesis.toml`) | BTC-USD, ETH-USD, SOL-USD | Foreign exchange, index and commodity markets | The 20 share markets |
+
+The development genesis's index and commodity markets list futures contracts that the vendors'
+template does not quote, so they stay unpriced. A share market needs Massive and Alpaca's
+consolidated feed. The trading server takes Alpaca's keys only as secrets delivered into its
+enclave, which the stack does not deliver, so the share markets stay unpriced. The summary names
+every market that is left unpriced.
 
 ### Launch deployment values
 
