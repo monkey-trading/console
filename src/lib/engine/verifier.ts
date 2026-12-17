@@ -76,8 +76,7 @@ export interface FrameConnection {
 
 /**
  * Checks one connection's frames in the order received, each at its arrival on the page's monotonic
- * clock: ECDSA on every frame and, for a hybrid identity, an ML-DSA chain point after it within its
- * deadline. Once a frame, a point or the deadline fails, so does every later call.
+ * clock: ECDSA on every frame and an ML-DSA chain point after it within its deadline. Once a frame, a point or the deadline fails, so does every later call.
  */
 export interface FrameChecker {
   /** `text` is the frame as received; the verdict carries its message as JSON text. */

@@ -101,7 +101,7 @@ export interface SignedReply {
   status: number;
   body: string;
   signature: string;
-  /** The ML-DSA signature, which a node of the alpha's release omits. */
+  /** The ML-DSA signature; null stands for a node that omits it, which the verifier refuses. */
   pqSignature?: string | null;
   timeMs: number;
   seq: number;

@@ -65,6 +65,13 @@ export class SignatureError extends UntrustedError {
 export const NOT_NAMED = "The server is not running the software release that the vault expects, or this version of the app does not yet recognise that release and needs to be updated.";
 /** What the console says when the quote's enclave is not the one the vault pays out on. */
 export const NOT_THE_SIGNER = "The server's signing key does not match the signing key that the vault uses.";
+/** What the console says of a server whose attestation binds no post-quantum signing key, as a release from before the hybrid identity serves. */
+export const NO_PQ_KEY = "The server's verification data does not include a post-quantum signing key, which this version of the app requires. The server cannot be verified.";
+/** How the verifier's refusal of such an attestation, a v1 bundle, opens. */
+const V1_BUNDLE = "the attestation is a v1 bundle";
+
+/** The verifier's refusal of an attestation as the console says it: its refusal of a v1 bundle in plain words, any other as it is. */
+export const attestationRefusal = (reason: string): string => (reason.startsWith(V1_BUNDLE) ? NO_PQ_KEY : reason);
 /** Why a quote that verified is not trusted to sign for: no wallet has read the vault. */
 export const CONNECT_TO_CHECK = "Connect a wallet to complete verification. Your wallet will check the server against the on-chain vault that holds deposits, and you can trade and move funds once that check succeeds.";
 
