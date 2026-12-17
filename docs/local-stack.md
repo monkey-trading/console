@@ -169,34 +169,6 @@ unpriced.
 The stack refuses a genesis that lists `[genesis.staking]`, because it initialises staking itself.
 A genesis with no crypto market starts, but only the markets that a vendor quotes have a price.
 
-## Market-data vendor keys
-
-The foreign exchange, index, commodity and share markets take their prices from market-data
-vendors, which need keys. The stack reads the keys from `~/.config/monkeytrading/vendor-keys.env`,
-or from the file that `VENDOR_KEYS_FILE` names. Each line sets one key as `NAME=value`:
-
-- `MASSIVE_API_KEY` opens Massive's foreign exchange, futures and stock feeds;
-- `TRADERMADE_API_KEY` opens TraderMade's foreign exchange feed.
-
-For each vendor whose key the file sets, the trading server opens the connections that the engine's
-production node template gives it, for the markets of the genesis that it quotes. A vendor whose key
-is missing opens no connection. The stack passes the keys only into the environment of the trading
-server's process. The stack's own shell, the console and every file the stack writes hold none of
-them, and the stack never prints one.
-
-A market is priced once as many of its sources quote it as its price rules require:
-
-| Genesis | Priced from the crypto venues | Priced with both vendor keys | Unpriced even with both keys |
-| --- | --- | --- | --- |
-| Development (`config/dev.toml`) | BTC-USD, ETH-USD | EUR-USD | US500, DE40, XAU-USD, WTI, AAPL |
-| Launch (`config/production-genesis.toml`) | BTC-USD, ETH-USD, SOL-USD | Foreign exchange, index and commodity markets | The 20 share markets |
-
-The development genesis's index and commodity markets list futures contracts that the vendors'
-template does not quote, so they stay unpriced. A share market needs Massive and Alpaca's
-consolidated feed. The trading server takes Alpaca's keys only as secrets delivered into its
-enclave, which the stack does not deliver, so the share markets stay unpriced. The summary names
-every market that is left unpriced.
-
 ### Launch deployment values
 
 A file named `production-genesis.toml` also takes the launch deployment's values from the engine's
@@ -218,6 +190,54 @@ each one:
 unless you name another amount.
 `./scripts/check-local-stack-genesis.sh` starts the stack on the launch genesis and checks that the
 trading server lists the 34 markets with their launch exposure limits.
+
+## Market-data vendor keys
+
+The foreign exchange, index, commodity and share markets take their prices from market-data
+vendors, which need keys. The stack reads the keys from `~/.config/monkeytrading/vendor-keys.env`,
+or from the file that `VENDOR_KEYS_FILE` names. Each line sets one key as `NAME=value`:
+
+- `MASSIVE_API_KEY` opens Massive's foreign exchange, futures and stock feeds;
+- `TRADERMADE_API_KEY` opens TraderMade's foreign exchange feed;
+- `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY` together open Alpaca's consolidated stock feed. When the
+  file sets only one of the two, the stack refuses to start and names the missing one.
+
+Alpaca's consolidated feed needs a paid market data plan. The free plan's IEX feed is not the feed
+that the trading server reads.
+
+For each vendor whose key the file sets, the trading server opens the connections that the engine's
+production node template gives it, for the markets of the genesis that it quotes. A vendor whose key
+is missing opens no connection. The stack passes the keys only into the environment of the trading
+server's process. The stack's own shell, the console and every file the stack writes hold none of
+them, and the stack never prints one.
+
+A market is priced once as many of its sources quote it as its price rules require:
+
+| Genesis | Priced from the crypto venues | Priced with all three vendors' keys | Unpriced even with all three |
+| --- | --- | --- | --- |
+| Development (`config/dev.toml`) | BTC-USD, ETH-USD | EUR-USD, AAPL | US500, DE40, XAU-USD, WTI |
+| Launch (`config/production-genesis.toml`) | BTC-USD, ETH-USD, SOL-USD | The foreign exchange, index, commodity and share markets | None |
+
+The development genesis's index and commodity markets list futures contracts that the vendors'
+template does not quote, so they stay unpriced. The summary names every market that is left
+unpriced.
+
+### Fewer sources with MIN_SOURCES=1
+
+Each vendor's feed has its own cost, so a local stack can price a market from fewer sources than
+the genesis requires:
+
+```shell
+MIN_SOURCES=1 ./scripts/dev-local-stack.sh
+```
+
+The setting lowers the least number of sources to one for each market that the stack's feeds quote
+from fewer sources than the genesis requires. It changes only the stack's copy of the genesis, and
+the engine's genesis file stays as it is. With the launch genesis, Alpaca's key pair alone then
+prices the 20 share markets. Massive's key alone prices the foreign exchange, index and commodity
+markets, and TraderMade's key alone prices the foreign exchange markets. The crypto markets keep
+both venues, which need no key. The summary says that the setting is on, and names each market that
+is priced from a single source.
 
 ## Delegation, an election and a handover
 
