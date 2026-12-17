@@ -111,9 +111,15 @@
 #                    SECOND_ENGINE=1 or LAUNCH_VALUES=1, default `monkey-local-stack.json` in the temporary
 #                    directory, which `dev-local-stack-ctl.sh` reads)
 #   KEEP_WORK=1      keep the private work directory (configs and logs) on exit
+#   VENDOR_KEYS_FILE a file of `NAME=value` lines setting MASSIVE_API_KEY or TRADERMADE_API_KEY, whose vendors' feeds the
+#                    node then opens for every market of the genesis they quote (default
+#                    ~/.config/monkeytrading/vendor-keys.env; a vendor whose key is missing opens no connection)
 set -euo pipefail
 # The config scripts import a module beside them; leave no bytecode in the checkout.
 export PYTHONDONTWRITEBYTECODE=1
+# The vendors' keys belong to the engine processes alone, which take them from VENDOR_KEYS_FILE: none reaches the stack's own
+# shell, the console or anything else it starts, whatever the calling shell exported.
+unset MASSIVE_API_KEY TRADERMADE_API_KEY
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 anvil_port="${ANVIL_PORT:-8545}"
@@ -224,6 +230,7 @@ anvil_pid=""
 access_pid=""
 node_pid=""
 console_pid=""
+vol_pid=""
 info_written=""
 second_pid=""
 third_pid=""
@@ -291,6 +298,7 @@ cleanup() {
   echo "==> Stopping the local stack" >&2
   # Quietly: bash reports each child a signal stops.
   if [[ -n "$console_pid" ]]; then stop_group "$console_pid" 2>/dev/null; fi
+  if [[ -n "$vol_pid" ]]; then stop_pid "$vol_pid" 5 2>/dev/null; fi
   if [[ -n "$driver_pid" ]]; then stop_pid "$driver_pid" 5 2>/dev/null; fi
   if [[ -n "$proxy_pid" ]]; then stop_pid "$proxy_pid" 5 2>/dev/null; fi
   # The node drains on TERM; give it time to finish its log.
@@ -346,6 +354,32 @@ fi
 [[ -d "$engine_dir/contracts/dependencies" ]] ||
   die "the vault's dependencies are not installed: run \`forge soldeer install\` in $engine_dir/contracts, then run this again"
 [[ -x "$root/node_modules/.bin/next" ]] || die "the console's dependencies are not installed: run \`npm ci\` in $root"
+# Exports into the current shell each vendor key the keys file gives a value, from the last `NAME=value` line for the name,
+# optionally exported or quoted; a name whose last value is empty is left unset. Only the two names are taken, and the file
+# is never run as a script. Only the subshells below call it, so the stack's own shell holds no key.
+vendor_keys_file="${VENDOR_KEYS_FILE:-$HOME/.config/monkeytrading/vendor-keys.env}"
+read_vendor_keys() {
+  local line name value
+  [[ -f "$vendor_keys_file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(MASSIVE_API_KEY|TRADERMADE_API_KEY)=(.*)$ ]] || continue
+    name="${BASH_REMATCH[2]}"
+    value="${BASH_REMATCH[3]}"
+    if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
+    if [[ -n "$value" ]]; then export "$name=$value"; else unset "$name"; fi
+  done <"$vendor_keys_file"
+}
+# Whether the keys file gives vendor key `$1` a value, decided in a subshell that prints nothing.
+vendor_key_set() { (read_vendor_keys && [[ -n "${!1:-}" ]]); }
+vendors=""
+if vendor_key_set MASSIVE_API_KEY; then vendors+="massive,"; fi
+if vendor_key_set TRADERMADE_API_KEY; then vendors+="tradermade,"; fi
+# Runs the engine command `$@` with the vendor keys in its own environment, from inside the subshell the caller starts it in,
+# so they reach that process alone.
+with_vendor_keys() {
+  read_vendor_keys
+  exec "$@"
+}
 [[ "$console_build" == dev || "$console_build" == production ]] || die "CONSOLE_BUILD must be dev or production: $console_build"
 [[ "$second_engine" == 0 || "$second_engine" == 1 ]] || die "SECOND_ENGINE must be 0 or 1: $second_engine"
 [[ "$rotation" == 0 || "$rotation" == 1 ]] || die "ROTATION must be 0 or 1: $rotation"
@@ -497,6 +531,14 @@ printf '%s\n' "published dev passphrase" >"$work/operator-pq.pass"
 # contract it owns, so the node's config can name all three before they exist; the deploy step checks them.
 registry="$(cast compute-address "$deployer" --nonce 3 | awk '{print $NF}')"
 staking="$(cast compute-address "$registry" --nonce 1 | awk '{print $NF}')"
+# The sub-account factory is the deployer's fifth transaction, right after the registry, and creates the clones'
+# implementation as its own first contract. The node's config names the factory with the init-code hash the engine derives
+# each sub-account's address from (`SubAccountFactory.cloneInitCodeHash`: the EIP-1167 clone of the implementation) and the
+# runtime code hashes the engine's contracts compile to, which every start of the node checks against the chain.
+sub_account_factory="$(cast compute-address "$deployer" --nonce 4 | awk '{print $NF}')"
+sub_account_implementation="$(cast compute-address "$sub_account_factory" --nonce 1 | awk '{print $NF}')"
+sub_account_init_code_hash="$(cast keccak "0x3d602d80600a3d3981f3363d3d373d3d3d363d73${sub_account_implementation#0x}5af43d82803e903d91602b57fd5bf3")"
+sub_account_code="$engine_dir/contracts/test/fixtures/sub_account_code.json"
 # The registry lens the node reads GET /v1/operators through: account 8's first transaction.
 lens_key="$(key 8)"
 lens="$(cast compute-address "$(address "$lens_key")" --nonce 0 | awk '{print $NF}')"
@@ -534,7 +576,9 @@ step_log="$work/config.log"
 # providers must have distinct URLs, and Anvil ignores the query that sets them apart.
 STACK_SCRIPTS="$root/scripts" python3 - "$engine_dir/config" "$work" "$rpc" "$api_port" "$metrics_port" "$console_port" "$access_port" \
   "$relayer" "$deployer" "$registry" "$staking" "$lens" "$schedule" "$vote" "$restriction_ttl" "$logheads" "$heads_relayer" \
-  "$genesis_file" "$launch" "${deployment:-}" >"$work/config-values" 2>"$step_log" <<'PY' || die "could not write the node config"
+  "$genesis_file" "$launch" "${deployment:-}" "$sub_account_factory" "$sub_account_init_code_hash" "$sub_account_code" \
+  "$vendors" "$engine_dir/ops/runbooks/production-node.toml" "$engine_dir/config/production-genesis.toml" \
+  >"$work/config-values" 2>"$step_log" <<'PY' || die "could not write the node config"
 import json
 import os
 import re
@@ -546,7 +590,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ["STACK_SCRIPTS"])
 from stack_toml import dumps  # noqa: E402
 
-config, work, rpc, api, metrics, console, access, relayer, source, registry, staking, lens, schedule, vote, ttl, logheads, heads_relayer, genesis_file, launch, deployment = sys.argv[1:]
+config, work, rpc, api, metrics, console, access, relayer, source, registry, staking, lens, schedule, vote, ttl, logheads, heads_relayer, genesis_file, launch, deployment, factory, init_code_hash, sub_account_code, vendors, template, launch_genesis = sys.argv[1:]
 cfg = tomllib.loads(Path(config, "dev.toml").read_text())
 anvil = tomllib.loads(Path(config, "anvil.toml").read_text())
 
@@ -592,16 +636,46 @@ cfg["genesis"]["house_capital"] = "0"
 # against USD; markets with no venue here stay unpriced (the others' vendors need keys the stack lacks).
 cfg["feeds"]["mock_mids"] = []
 crypto = [(m["id"], m["symbol"]) for m in genesis["markets"] if m.get("asset_class") == "crypto"]
-if crypto:
+# Each vendor whose key the stack found opens the connections the engine's production node template gives it, for the
+# markets of this genesis they quote, matched by symbol, and each futures contract the market lists; the node reads the key
+# from its environment (`api_key_env`), which the stack sets for the engine processes alone.
+vendor_connections = []
+launch_symbols = {m["id"]: m["symbol"] for m in tomllib.loads(Path(launch_genesis).read_text())["genesis"]["markets"]}
+by_symbol = {m["symbol"]: m for m in genesis["markets"]}
+key_env = {"massive": "MASSIVE_API_KEY", "tradermade": "TRADERMADE_API_KEY"}
+for conn in tomllib.loads(Path(template).read_text())["feeds"]["venues"]["connections"]:
+    if conn["venue"] not in vendors.split(","):
+        continue
+    symbols = []
+    for quoted in conn["symbols"]:
+        market = by_symbol.get(launch_symbols.get(quoted["market"]))
+        listed = {c["contract"] for c in market.get("contracts", [])} if market else set()
+        if market and ("contract" not in quoted or quoted["contract"] in listed):
+            symbols.append({**quoted, "market": market["id"]})
+    if symbols:
+        added = {k: v for k, v in conn.items() if k != "api_key_secret"}
+        vendor_connections.append({**added, "api_key_env": key_env[conn["venue"]], "symbols": symbols})
+if crypto or vendor_connections:
     cfg["feeds"]["provider"] = "venues"
     for conn in cfg["feeds"]["venues"]["connections"]:
         slash = conn["venue"] == "kraken"
         conn["symbols"] = [{"market": i, "symbol": sym.replace("-", "/") if slash else sym} for i, sym in crypto]
+    cfg["feeds"]["venues"]["connections"] = [c for c in cfg["feeds"]["venues"]["connections"] if c["symbols"]] + vendor_connections
 else:
     # No venue quotes a market here: the mock feed with no mids quotes nothing, and the engine refuses a venue with no symbols.
     cfg["feeds"]["provider"] = "mock"
     del cfg["feeds"]["venues"]
 cfg["checkpoints"] = {"rpc_url": rpc, "relayer": relayer, "retry_interval": "500ms", "rpc_timeout": "5s"}
+# The sub-account factory the stack deploys, with the code hashes the engine's contracts compile to.
+code = json.loads(Path(sub_account_code).read_text())
+cfg["custody"]["sub_accounts"] = {"factory": factory, "init_code_hash": init_code_hash,
+                                  "factory_code_hash": code["factory_code_hash"],
+                                  "implementation_code_hash": code["implementation_code_hash"]}
+# A genesis that names binary underlyings lists their bets once the operator sets each one's volatility level, which the
+# volatility worker signs from the source the engine's publisher config names: Deribit's public 30-day volatility index.
+binaries = len(genesis.get("params", {}).get("binaries", {}).get("underlyings", []))
+if binaries:
+    cfg["binary_vol"] = tomllib.loads(Path(config, "benchmark-publishers.toml").read_text())["binary_vol"]
 # A rotating node's handovers check the log against the head posted on chain: the poster sends the
 # newest released head every few seconds through its own relayer.
 if logheads:
@@ -629,11 +703,18 @@ if launch == "1":
 heartbeat = re.fullmatch(r"(\d+)(ms|s)", cfg["api"]["heartbeat_interval"])
 assert heartbeat, "api.heartbeat_interval is not whole seconds or milliseconds"
 ms = int(heartbeat[1]) * (1 if heartbeat[2] == "ms" else 1000)
-venues = sorted({s["market"] for c in cfg["feeds"].get("venues", {}).get("connections", []) for s in c["symbols"]})
+# The markets the stack's feeds can price: those quoted by as many distinct sources as their price rules need. The others,
+# such as a share market that only Massive quotes here, stay unpriced however long the stack runs.
+sources = {}
+for conn in cfg["feeds"].get("venues", {}).get("connections", []):
+    for quoted in conn["symbols"]:
+        sources.setdefault(quoted["market"], set()).add(conn["venue"])
+min_sources = {m["id"]: m["price_rules"]["min_sources"] for m in genesis["markets"]}
+venues = sorted(m for m, names in sources.items() if len(names) >= min_sources[m])
 assert evm.get("minter"), "the engine's config names no custody.evm.minter: update the engine checkout"
-print(cfg["custody"]["vault"].lower(), evm["usdc"].lower(), evm["minter"].lower(), ms, json.dumps(venues, separators=(",", ":")))
+print(cfg["custody"]["vault"].lower(), evm["usdc"].lower(), evm["minter"].lower(), ms, json.dumps(venues, separators=(",", ":")), binaries)
 PY
-read -r vault usdc minter heartbeat_ms venue_markets <"$work/config-values"
+read -r vault usdc minter heartbeat_ms venue_markets binary_underlyings <"$work/config-values"
 genesis_summary="$(<"$work/genesis-summary")"
 if [[ "$launch" == 1 ]]; then
   read -r monkey_period_budget vault_exit_period vault_claim_window vault_stale_after launch_timelock_delay launch_epoch \
@@ -769,6 +850,15 @@ deployed_staking="$(cast call "$registry" 'staking()(address)' --rpc-url "$rpc")
 [[ "$(lower "$deployed_staking")" == "$(lower "$staking")" ]] || die "the registry deployed staking at $deployed_staking, not at $staking"
 registry="$deployed_registry"
 staking="$deployed_staking"
+deployed_factory="$(create --private-key "$deployer_key" src/SubAccountFactory.sol:SubAccountFactory)"
+[[ "$(lower "$deployed_factory")" == "$(lower "$sub_account_factory")" ]] ||
+  die "the sub-account factory deployed at $deployed_factory, not at $sub_account_factory as the node config names"
+[[ "$(cast call "$sub_account_factory" 'cloneInitCodeHash()(bytes32)' --rpc-url "$rpc")" == "$sub_account_init_code_hash" ]] ||
+  die "the sub-account factory's clone init-code hash is not the one the node config names"
+for pinned in factory:"$sub_account_factory" implementation:"$sub_account_implementation"; do
+  [[ "$(cast keccak "$(cast code "${pinned#*:}" --rpc-url "$rpc")")" == "$(jq -er ".${pinned%%:*}_code_hash" "$sub_account_code")" ]] ||
+    die "the sub-account ${pinned%%:*}'s code is not what $sub_account_code pins: rebuild the engine's contracts"
+done
 deployed_lens="$(create --private-key "$lens_key" src/RegistryLens.sol:RegistryLens --constructor-args "$registry")"
 [[ "$(lower "$deployed_lens")" == "$(lower "$lens")" ]] || die "the registry lens deployed at $deployed_lens, not at $lens"
 if [[ -n "$logheads" ]]; then
@@ -813,6 +903,12 @@ vault_finalized() {
   code="$(cast code "$vault" --block finalized --rpc-url "$rpc" 2>/dev/null)" && [[ -n "$code" && "$code" != 0x ]]
 }
 poll 30 vault_finalized || die "the vault's deployment did not reach a finalized block"
+# Every start of the node reads the sub-account factory's code at a final block.
+factory_finalized() {
+  local code
+  code="$(cast code "$sub_account_factory" --block finalized --rpc-url "$rpc" 2>/dev/null)" && [[ -n "$code" && "$code" != 0x ]]
+}
+poll 30 factory_finalized || die "the sub-account factory's deployment did not reach a finalized block"
 
 if [[ "$second_engine" == 1 ]]; then
   step "Register the engines as candidates, turn rotation on and fund the staking wallets"
@@ -1055,7 +1151,7 @@ if [[ "$rotation" == 1 ]]; then
   }
   # Starts member `$1`'s engine as a member, which follows the operator in effect until its turn.
   start_member() {
-    (cd "${member_dirs[$1]}" && exec "$engine" run --config "${member_configs[$1]}" --mock-launch-digest "${member_digests[$1]}") \
+    (cd "${member_dirs[$1]}" && with_vendor_keys "$engine" run --config "${member_configs[$1]}" --mock-launch-digest "${member_digests[$1]}") \
       >>"${member_logs[$1]}" 2>&1 &
     set_member_pid "$1" "$!"
   }
@@ -1163,7 +1259,7 @@ node_args=(run --config "$work/node.toml")
 # The first engine seals new keys for its release, as an operator's first deployment does; the vault
 # serves them nothing until its timelock installs the enclave the engine attests.
 if [[ "$second_engine" == 1 ]]; then node_args+=(--new-key --mock-launch-digest "$first_digest"); fi
-(cd "$work" && exec "$engine" "${node_args[@]}") >"$step_log" 2>&1 &
+(cd "$work" && with_vendor_keys "$engine" "${node_args[@]}") >"$step_log" 2>&1 &
 node_pid=$!
 # The first engine sequences nothing, genesis included, until another member of the turn's set has answered its start
 # check under the standby key the schedule lists for it: the second and third engines start with it, as members, and
@@ -1261,6 +1357,22 @@ for _attempt in 1 2 3; do
 done
 [[ -n "$staking_applied" ]] || die "the node did not sequence init-staking (see $step_log)"
 
+# The engine lists each binary underlying's daily and weekly bets once the operator sets its volatility level, which the
+# volatility worker keeps set, signing as the operator. Only the one-engine stack keeps the dev operator key in effect: the
+# two-engine options hand the operator's office to other keys, so they run no worker and list no bets.
+if ((binary_underlyings > 0)) && [[ "$second_engine" == 0 ]]; then
+  step "Run the volatility worker, which sets each binary underlying's level from Deribit's public volatility index"
+  "$engine" admin --config "$work/node.toml" --node "$api" --pin "$tls_pin" --key-file "$work/operator.key" \
+    --pq-key-file "$engine_dir/config/dev-operator-pq.json" --pq-passphrase-file "$work/operator-pq.pass" \
+    sync-binary-vol --watch </dev/null >"$work/binary-vol.log" 2>&1 &
+  vol_pid=$!
+  bets_listed() {
+    alive "$vol_pid" || { step_log="$work/binary-vol.log" && die "the volatility worker exited"; }
+    curl -sk --max-time 5 "$api/v1/binaries" 2>/dev/null | jq -e '[.. | objects | select(has("strike"))] | length > 0' >/dev/null 2>&1
+  }
+  poll 120 bets_listed || echo "    No bet is listed yet: the volatility worker has set no level (see $work/binary-vol.log)." >&2
+fi
+
 # With ROTATION=1 the set was adopted before the engines started, on the chain's past.
 if [[ "$parameter_votes" == 1 && "$rotation" == 0 ]]; then adopt_rotation_set; fi
 
@@ -1298,10 +1410,24 @@ venues_priced() {
       >/dev/null 2>&1
 }
 if [[ "$venue_markets" != "[]" ]] && ! poll 60 venues_priced; then
-  echo "    The venue feeds have not priced every crypto market yet; each gets a mark once two venues quote it." >&2
+  echo "    Not every market the stack's feeds can price has a price yet; each gets one once enough of its feeds quote it." >&2
 fi
 markets="$(curl -sk --max-time 5 "$api/v1/markets")"
 priced="$(jq -r '[.[] | select(.mark != null) | "\(.symbol) \(.mark)"] | join(", ")' <<<"$markets")"
+case "$vendors" in
+  massive,tradermade,) vendor_line="Massive and TraderMade, whose keys $vendor_keys_file sets" ;;
+  massive,) vendor_line="Massive, whose key $vendor_keys_file sets (no TRADERMADE_API_KEY)" ;;
+  tradermade,) vendor_line="TraderMade, whose key $vendor_keys_file sets (no MASSIVE_API_KEY)" ;;
+  *) vendor_line="none: $vendor_keys_file sets no MASSIVE_API_KEY or TRADERMADE_API_KEY" ;;
+esac
+if [[ -n "$vol_pid" ]]; then
+  bets_line="The volatility worker sets each underlying's level from Deribit's public volatility index, so the Bets
+                   page lists the daily and weekly questions (its log: $work/binary-vol.log)."
+elif ((binary_underlyings > 0)); then
+  bets_line="None: the two-engine options run no volatility worker, so no question is listed."
+else
+  bets_line="None: the genesis names no binary underlying."
+fi
 waiting="$(jq -r --argjson venue "$venue_markets" \
   '[.[] | select(.mark == null and (.id as $id | $venue | index($id))) | .symbol] | join(", ")' <<<"$markets")"
 unfed="$(jq -r --argjson venue "$venue_markets" \
@@ -1320,6 +1446,7 @@ export NEXT_PUBLIC_ENGINE_REGISTRY="$registry"
 export NEXT_PUBLIC_ENGINE_MONKEY="$monkey"
 export NEXT_PUBLIC_ENGINE_HEARTBEAT_MS="$heartbeat_ms"
 export NEXT_PUBLIC_ENGINE_RPC_URL="$rpc"
+export NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY="$sub_account_factory"
 if [[ "$second_engine" == 1 ]]; then
   # The console may follow an election to the second engine: its CSP names the origin, and as a
   # dev origin it may present the mock attestation the mock TEE gives.
@@ -1538,9 +1665,14 @@ Staking values     $staking_values
 Enclave signer     $signer_line
 
 Priced markets     ${priced:-none yet}
-Awaiting quotes    ${waiting:-none} (live crypto venues)
-Unpriced markets   ${unfed:-none} (no market-data vendor keys: a node's feed is live venues or the mock, never both, and
-                   its vendor sources accept their own domains only, so no local stand-in can quote them)
+Awaiting quotes    ${waiting:-none} (each is priced once as many of its feeds quote it as its price rules need)
+Vendor feeds       $vendor_line
+Unpriced markets   ${unfed:-none} (too few of the stack's feeds quote them: a vendor opens no connection without its key, the
+                   trading server takes Alpaca's keys only as delivered secrets, which the stack does not deliver, and its
+                   vendor sources accept their own domains only, so no local stand-in can quote them)
+Bets               $bets_line
+Sub-accounts       The factory $sub_account_factory derives each sub-account's address; the Accounts page
+                   opens sub-accounts and moves cash between them.
 
 Setup              Connecting a wallet opens the console's setup popup: the Anvil faucet, the
                    eligibility declaration, then authorizing the browser.
@@ -1564,7 +1696,7 @@ EOF
 # holds its keys and its log. The stack reads no chain state here: Anvil can deadlock under polling.
 second_admitted=""
 start_second() {
-  (cd "$work/second" && exec "$engine" run --config "$work/second.toml" --mock-launch-digest "$second_digest") \
+  (cd "$work/second" && with_vendor_keys "$engine" run --config "$work/second.toml" --mock-launch-digest "$second_digest") \
     >>"$work/second.log" 2>&1 &
   second_pid=$!
 }
@@ -1660,6 +1792,7 @@ anvil_probe() {
 while :; do
   alive "$anvil_pid" || { step_log="$work/anvil.log" && die "Anvil exited"; }
   alive "$access_pid" || { step_log="$work/access-source.log" && die "the access source exited"; }
+  if [[ -n "$vol_pid" ]]; then alive "$vol_pid" || { step_log="$work/binary-vol.log" && die "the volatility worker exited"; }; fi
   if [[ -n "$proxy_pid" ]]; then alive "$proxy_pid" || { step_log="$work/proxy.log" && die "the TLS proxy exited"; }; fi
   if [[ "$rotation" == 1 ]]; then
     rotation_tick
