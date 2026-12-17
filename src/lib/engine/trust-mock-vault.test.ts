@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { dev } from "./live-setup";
 import type { VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
-import { mockAttestation } from "./test-kit";
+import { mockAttestation, pairOf } from "./test-kit";
 import { NodeTrust, NOT_NAMED, NOT_THE_SIGNER } from "./trust";
 import { NO_PQ_KEY } from "./trust-errors";
 
@@ -31,7 +31,7 @@ async function judge(devDigests: readonly string[], vault: VaultFacts | Error | 
 
 describe("a dev build's mock node", () => {
   it("is not read against the vault with no stand-in digests, as the ordinary local stack runs", async () => {
-    expect(await judge([], { release: "0x", signer: "0x" })).toEqual({ status: { kind: "mock" }, reads: 0, judged: false });
+    expect(await judge([], { release: "0x", signer: pairOf("0x") })).toEqual({ status: { kind: "mock" }, reads: 0, judged: false });
   });
 
   it("is refused, in plain words, when its v1 bundle binds no ML-DSA key", async () => {
@@ -43,12 +43,13 @@ describe("a dev build's mock node", () => {
   });
 
   it("passes when its config hashes to the vault's release under a stand-in digest, from the vault's signer", async () => {
-    expect(await judge([DIGEST], { release: releaseName(DIGEST, CONFIG), signer: ENCLAVE })).toMatchObject({ status: { kind: "mock" }, reads: 1 });
+    expect(await judge([DIGEST], { release: releaseName(DIGEST, CONFIG), signer: pairOf(ENCLAVE) })).toMatchObject({ status: { kind: "mock" }, reads: 1 });
   });
 
-  it("refuses a release the vault does not name, an enclave it does not name, and a failed read", async () => {
-    expect((await judge([DIGEST], { release: `0x${"ee".repeat(32)}`, signer: ENCLAVE })).status).toEqual({ kind: "unverified", reason: NOT_NAMED });
-    expect((await judge([DIGEST], { release: releaseName(DIGEST, CONFIG), signer: "0xff" })).status).toEqual({ kind: "unverified", reason: NOT_THE_SIGNER });
+  it("refuses a release the vault does not name, an enclave whose address or ML-DSA key it does not name, and a failed read", async () => {
+    expect((await judge([DIGEST], { release: `0x${"ee".repeat(32)}`, signer: pairOf(ENCLAVE) })).status).toEqual({ kind: "unverified", reason: NOT_NAMED });
+    expect((await judge([DIGEST], { release: releaseName(DIGEST, CONFIG), signer: pairOf("0xff") })).status).toEqual({ kind: "unverified", reason: NOT_THE_SIGNER });
+    expect((await judge([DIGEST], { release: releaseName(DIGEST, CONFIG), signer: pairOf(ENCLAVE, `0x${"ab".repeat(32)}`) })).status).toEqual({ kind: "unverified", reason: NOT_THE_SIGNER });
     expect((await judge([DIGEST], new Error("no answer"))).status).toEqual({ kind: "unverified", reason: "Your wallet could not check the server against the vault. No answer." });
   });
 });

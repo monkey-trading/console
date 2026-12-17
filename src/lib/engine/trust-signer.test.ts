@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { dev } from "./live-setup";
-import { MOCK_PQ_KEY } from "./test-kit";
+import { MOCK_PQ_KEY, MOCK_PQ_KEY_ID, pairOf } from "./test-kit";
 import { liveStats } from "./live-stats";
 import { SignerNaming, SIGNER_AWAITING_VAULT, SIGNER_CONFLICT, SIGNER_SUPERSEDED, SIGNER_UNREAD, type OperatorClaim, type SignerFloor } from "./signer-naming";
 import type { OperatorRoute } from "./stats-types";
@@ -13,8 +13,8 @@ import type { Verifier } from "./verifier";
 const OLD = "0x00000000000000000000000000000000000000aa";
 const NEW = "0x00000000000000000000000000000000000000bb";
 /** An enclave identity at `address`, with the published mock enclave's ML-DSA key. */
-const identity = (address: string) => ({ address, pqPublicKey: MOCK_PQ_KEY });
-const ENCLAVE = (address: string) => ({ ok: true as const, enclave: { address, pqPublicKey: MOCK_PQ_KEY, release: "r", config: "attested" } });
+const identity = (address: string) => ({ address, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY });
+const ENCLAVE = (address: string) => ({ ok: true as const, enclave: { address, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: "r", config: "attested" } });
 const HARDWARE = JSON.stringify({ provider: "sev_snp", config_sha256: `0x${"c0".repeat(32)}` });
 
 describe("SignerNaming", () => {
@@ -22,26 +22,26 @@ describe("SignerNaming", () => {
     const naming = new SignerNaming();
     expect(naming.judge(OLD, { enclave: OLD, signer: { epoch: 4, address: OLD } })).toBeNull();
     expect(naming.judge(OLD, { enclave: OLD, signer: { epoch: 5, address: OLD.toUpperCase().replace("0X", "0x") } })).toBeNull();
-    expect(naming.refuses(OLD)).toBe(false);
+    expect(naming.refuses(pairOf(OLD))).toBe(false);
   });
 
   it("refuses the outgoing key once the vault names another at a later epoch, and keeps refusing it", () => {
     const naming = new SignerNaming();
     expect(naming.judge(OLD, { signer: { epoch: 4, address: OLD } })).toBeNull();
     expect(naming.judge(OLD, { signer: { epoch: 5, address: NEW } })).toEqual({ reason: SIGNER_SUPERSEDED, supersede: true });
-    expect(naming.refuses(OLD)).toBe(true);
+    expect(naming.refuses(pairOf(OLD))).toBe(true);
   });
 
   it("refuses the key named at an earlier epoch when a later epoch names another, whichever of them signed", () => {
     const naming = new SignerNaming();
     naming.judge(OLD, { signer: { epoch: 4, address: OLD } });
     expect(naming.judge(NEW, { signer: { epoch: 5, address: NEW } })).toBeNull();
-    expect(naming.refuses(OLD)).toBe(true);
-    expect(naming.refuses(NEW)).toBe(false);
+    expect(naming.refuses(pairOf(OLD))).toBe(true);
+    expect(naming.refuses(pairOf(NEW))).toBe(false);
     const unsigned = new SignerNaming();
     unsigned.judge(null, { signer: { epoch: 4, address: OLD } });
     unsigned.judge(null, { signer: { epoch: 5, address: NEW } });
-    expect(unsigned.refuses(OLD)).toBe(true);
+    expect(unsigned.refuses(pairOf(OLD))).toBe(true);
   });
 
   it("refuses a node that lags behind a promotion: it names an earlier epoch's key, after a later epoch named another", () => {
@@ -63,16 +63,16 @@ describe("SignerNaming", () => {
     const naming = new SignerNaming();
     naming.judge(OLD, { signer: { epoch: 4, address: OLD } });
     naming.judge(OLD, { signer: { epoch: 5, address: NEW } });
-    expect(naming.refuses(OLD)).toBe(true);
+    expect(naming.refuses(pairOf(OLD))).toBe(true);
     naming.judge(NEW, { signer: { epoch: 6, address: OLD } });
-    expect(naming.refuses(OLD)).toBe(false);
+    expect(naming.refuses(pairOf(OLD))).toBe(false);
   });
 
   it("refuses an answer that names an enclave other than the one that signed it, without putting the signer aside", () => {
     const naming = new SignerNaming();
     const refusal = naming.judge(OLD, { enclave: NEW, signer: { epoch: 4, address: OLD } });
     expect(refusal).toMatchObject({ supersede: false });
-    expect(naming.refuses(OLD)).toBe(false);
+    expect(naming.refuses(pairOf(OLD))).toBe(false);
   });
 
   it("says nothing against an answer with no signer, as a node whose liveness rule does not run answers", () => {
@@ -83,11 +83,11 @@ describe("SignerNaming", () => {
   it("keeps a key a read of the vault put aside refused when a word names it at a later epoch, until a read of the vault names it", () => {
     const naming = new SignerNaming();
     naming.judge(OLD, { signer: { epoch: 4, address: OLD } });
-    naming.vaultSays(OLD, NEW);
+    naming.vaultSays(pairOf(OLD), pairOf(NEW));
     naming.judge(null, { signer: { epoch: 5, address: OLD } });
-    expect([naming.highest, naming.refuses(OLD)]).toEqual([{ epoch: 5, address: OLD }, true]);
-    naming.vaultSays(OLD, OLD);
-    expect(naming.refuses(OLD)).toBe(false);
+    expect([naming.highest, naming.refuses(pairOf(OLD))]).toEqual([{ epoch: 5, address: OLD }, true]);
+    naming.vaultSays(pairOf(OLD), pairOf(OLD));
+    expect(naming.refuses(pairOf(OLD))).toBe(false);
   });
 
   it("holds a word heard before the node was in use without putting any key aside, and only when it is the highest (monkey-trading/console#376)", () => {
@@ -95,13 +95,13 @@ describe("SignerNaming", () => {
     naming.judge(NEW, { signer: { epoch: 7, address: NEW } });
     naming.hold({ epoch: 8, address: OLD.toUpperCase().replace("0X", "0x") });
     naming.hold({ epoch: 6, address: NEW });
-    expect([naming.highest, naming.refuses(NEW), naming.refuses(OLD)]).toEqual([{ epoch: 8, address: OLD }, false, false]);
+    expect([naming.highest, naming.refuses(pairOf(NEW)), naming.refuses(pairOf(OLD))]).toEqual([{ epoch: 8, address: OLD }, false, false]);
   });
 
   it("tells each rise of the highest epoch once the judgement that raised it is settled, and nothing else (monkey-trading/console#377)", () => {
     const THIRD = "0x00000000000000000000000000000000000000cc";
     const told: { epoch: number | undefined; trustedRefused: boolean }[] = [];
-    const naming: SignerNaming = new SignerNaming(undefined, () => { told.push({ epoch: naming.highest?.epoch, trustedRefused: naming.refuses(THIRD) }); });
+    const naming: SignerNaming = new SignerNaming(undefined, () => { told.push({ epoch: naming.highest?.epoch, trustedRefused: naming.refuses(pairOf(THIRD)) }); });
     naming.judge(null, { signer: { epoch: 4, address: OLD } });
     naming.judge(null, { signer: { epoch: 4, address: OLD } });
     naming.judge(null, { signer: { epoch: 3, address: NEW } });
@@ -125,7 +125,7 @@ describe("SignerNaming", () => {
       const naming: SignerNaming = new SignerNaming(async () => ({}), () => told.push(naming.highest));
       naming.judge(null, { signer: { epoch: 4, address: OLD } });
       second(naming);
-      expect(naming.refuses(OLD), way).toBe(asideAtOnce);
+      expect(naming.refuses(pairOf(OLD)), way).toBe(asideAtOnce);
       naming.judge(null, { signer: { epoch: 3, address: OLD } });
       expect(told, way).toEqual([{ epoch: 4, address: OLD }, { epoch: 4, address: null }]);
       expect(naming.judge(OLD, { signer: { epoch: 4, address: OLD } }), way).toEqual({ reason: SIGNER_CONFLICT, supersede: true });
@@ -143,25 +143,25 @@ describe("SignerNaming", () => {
     const naming = new SignerNaming();
     naming.judge(OLD, { signer: { epoch: 4, address: OLD } });
     naming.judge(NEW, { signer: { epoch: 4, address: NEW } });
-    expect([naming.refuses(OLD), naming.refuses(NEW)]).toEqual([true, true]);
+    expect([naming.refuses(pairOf(OLD)), naming.refuses(pairOf(NEW))]).toEqual([true, true]);
     naming.judge(NEW, { signer: { epoch: 5, address: NEW } });
-    expect([naming.refuses(OLD), naming.refuses(NEW)]).toEqual([true, false]);
+    expect([naming.refuses(pairOf(OLD)), naming.refuses(pairOf(NEW))]).toEqual([true, false]);
     // A hold puts no key aside, and what it held is put aside by a later word's epoch as a word's key is.
     const held = new SignerNaming();
     held.judge(null, { signer: { epoch: 4, address: OLD } });
     held.hold({ epoch: 4, address: NEW });
     held.hold({ epoch: 5, address: THIRD });
-    expect([OLD, NEW, THIRD].map((key) => held.refuses(key))).toEqual([false, false, false]);
+    expect([OLD, NEW, THIRD].map((key) => held.refuses(pairOf(key)))).toEqual([false, false, false]);
     held.judge(null, { signer: { epoch: 6, address: NEW } });
-    expect([OLD, NEW, THIRD].map((key) => held.refuses(key))).toEqual([true, false, true]);
+    expect([OLD, NEW, THIRD].map((key) => held.refuses(pairOf(key)))).toEqual([true, false, true]);
   });
 
   it("marks a refusal no read of the vault was there to lift, and only that (monkey-trading/console#379)", async () => {
     const said: { claim: OperatorClaim | Error } = { claim: {} };
     const refusals: { refusal: string; set: (naming: SignerNaming) => void; claim: OperatorClaim | Error; vaultJudged: boolean; vaultLifts: boolean | null; reason: string }[] = [
       { refusal: "another key named at the highest epoch", set: (naming) => naming.hold({ epoch: 4, address: OLD }), claim: {}, vaultJudged: false, vaultLifts: true, reason: SIGNER_AWAITING_VAULT },
-      { refusal: "put aside by a read of the vault", set: (naming) => naming.vaultSays(NEW, OLD), claim: {}, vaultJudged: false, vaultLifts: true, reason: SIGNER_SUPERSEDED },
-      { refusal: "put aside, with a read that named it at a check a newer read overtook", set: (naming) => naming.vaultSays(NEW, OLD), claim: {}, vaultJudged: true, vaultLifts: false, reason: SIGNER_SUPERSEDED },
+      { refusal: "put aside by a read of the vault", set: (naming) => naming.vaultSays(pairOf(NEW), pairOf(OLD)), claim: {}, vaultJudged: false, vaultLifts: true, reason: SIGNER_SUPERSEDED },
+      { refusal: "put aside, with a read that named it at a check a newer read overtook", set: (naming) => naming.vaultSays(pairOf(NEW), pairOf(OLD)), claim: {}, vaultJudged: true, vaultLifts: false, reason: SIGNER_SUPERSEDED },
       { refusal: "its own word names another key", set: () => undefined, claim: { signer: { epoch: 4, address: OLD } }, vaultJudged: false, vaultLifts: false, reason: SIGNER_SUPERSEDED },
       { refusal: "its word cannot be read", set: () => undefined, claim: new Error("Failed to fetch"), vaultJudged: false, vaultLifts: false, reason: SIGNER_UNREAD },
       { refusal: "none: nothing names another key", set: () => undefined, claim: {}, vaultJudged: false, vaultLifts: null, reason: SIGNER_SUPERSEDED },
@@ -217,7 +217,7 @@ describe("a node the vault no longer names", () => {
     trust.heedOperator({ enclave: OLD, signer: { epoch: 4, address: OLD } });
     const checking = trust.verify(); // a check starts, so no enclave is trusted until it ends
     expect(() => trust.heedOperator({ enclave: OLD, signer: { epoch: 5, address: NEW } })).toThrow(SIGNER_SUPERSEDED);
-    expect(trust.refuses(OLD)).toBe(true);
+    expect(trust.refuses(pairOf(OLD))).toBe(true);
     await checking;
     expect(trust.status).toEqual({ kind: "unverified", reason: SIGNER_SUPERSEDED });
   });
@@ -238,7 +238,7 @@ describe("another node's word on the signer (monkey-trading/console#374)", () =>
       trust.heedSigner({ epoch: 5, address: NEW });
       expect(trust.status).toEqual({ kind: "unverified", reason: SIGNER_SUPERSEDED });
       expect(statuses.at(-1)).toBe("unverified");
-      expect(trust.refuses(OLD)).toBe(true);
+      expect(trust.refuses(pairOf(OLD))).toBe(true);
       expect(trust.signerNamed).toEqual({ epoch: 5, address: NEW });
       await expect(trust.signer()).rejects.toThrow(SIGNER_SUPERSEDED);
     }
@@ -251,7 +251,7 @@ describe("another node's word on the signer (monkey-trading/console#374)", () =>
     trust.heedSigner({ epoch: 3, address: NEW });
     trust.heedSigner({ epoch: 4, address: OLD.toUpperCase().replace("0X", "0x") });
     expect(trust.status.kind).toBe("attested");
-    expect(trust.refuses(OLD)).toBe(false);
+    expect(trust.refuses(pairOf(OLD))).toBe(false);
     expect(trust.signerNamed).toEqual({ epoch: 4, address: OLD });
   });
 });

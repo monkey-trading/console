@@ -104,7 +104,7 @@ export class SignedTransport {
     try {
       return await this.attempt("GET", path, null, signer);
     } catch (error) {
-      if (!(error instanceof SignatureError) || !(await this.deps.trust.recheck(signer.address))) throw error;
+      if (!(error instanceof SignatureError) || !(await this.deps.trust.recheck(signer))) throw error;
       // The enclave restarted and the new attestation verified: answer the same request again under it.
       return this.attempt("GET", path, null, await this.deps.trust.signer());
     }
@@ -150,7 +150,7 @@ export class SignedTransport {
     if (!checked.ok) throw new SignatureError(`The server's response failed verification: ${checked.reason}.`);
     const skewMs = checked.response.timeMs - this.deps.nowMs();
     // The vault named another signer while this request was in flight: an answer from the key it no longer names is discarded, valid as its signature is.
-    if (judged && this.deps.trust.refuses(signer.address)) throw superseded(this.deps.trust.whyRefused(signer.address), response.ok && Math.abs(skewMs) <= CLOCK_TOLERANCE_MS, bytes, signer.address);
+    if (judged && this.deps.trust.refuses(signer)) throw superseded(this.deps.trust.whyRefused(signer), response.ok && Math.abs(skewMs) <= CLOCK_TOLERANCE_MS, bytes, signer.address);
     if (Math.abs(skewMs) > CLOCK_TOLERANCE_MS) {
       this.deps.trust.clockWrong(skewMs);
       throw new UntrustedError(`Your device clock differs from the server's time by ${Math.round(Math.abs(skewMs) / 1000)} seconds, so the server's response was rejected. Correct the clock and reload the page.`);

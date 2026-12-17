@@ -14,7 +14,7 @@ const ABI = parseAbi([
   "function deposit(uint256 amount) returns (uint256)",
   "function mint(address to, uint256 amount)",
   "struct Withdrawal { address account; uint256 amount; uint64 nonce; uint64 approvedSeq; uint64 signerEpoch; uint64 issuedAt; uint64 expiresAt; }",
-  "function withdraw(Withdrawal withdrawal, uint64 checkpointSeq, bytes32[] siblings, bytes signature)",
+  "function withdraw(Withdrawal withdrawal, uint64 checkpointSeq, bytes32[] siblings, bytes signature, bytes pqSignature)",
 ]);
 
 /** A wallet over a fresh StubProvider, on the stub chain. */

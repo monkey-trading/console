@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AttestationStatus } from "./attestation";
 import { LiveEngineClient } from "./live";
 import { SIGNER_CONFLICT, SIGNER_SUPERSEDED, SIGNER_UNREAD } from "./signer-naming";
-import { acceptAll, FakeNode, FakeScheduler, FakeSocket, MOCK_PQ_KEY, OPERATOR_CLAIM, settle } from "./test-kit";
+import { acceptAll, FakeNode, FakeScheduler, FakeSocket, MOCK_PQ_KEY, MOCK_PQ_KEY_ID, OPERATOR_CLAIM, settle } from "./test-kit";
 import { UntrustedError } from "./trust";
 import { RefusedAnswer } from "./trust-errors";
 import { vectorResponse } from "./test-vectors";
@@ -159,7 +159,7 @@ describe("an answer in flight", () => {
 
   it("is discarded when the node now signs as the key a later epoch names, with no wallet to say so", async () => {
     const held = { address: ENCLAVE };
-    const attests: Verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
+    const attests: Verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true, enclave: { address: held.address, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
     const { live, node, operator, reply, gates } = client(attests);
     operator({ epoch: 5, address: ENCLAVE });
     reply("/v1/markets", []);
@@ -180,7 +180,7 @@ describe("an answer in flight", () => {
   it("is discarded when the node now signs as another key named at the same epoch, and once a later epoch names that key (monkey-trading/console#381)", async () => {
     for (const lands of ["at the same epoch", "at the later epoch"] as const) {
       const held = { address: ENCLAVE };
-      const attests: Verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
+      const attests: Verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true, enclave: { address: held.address, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
       const { live, node, operator, reply, gates } = client(attests);
       operator({ epoch: 5, address: ENCLAVE });
       reply("/v1/markets", []);

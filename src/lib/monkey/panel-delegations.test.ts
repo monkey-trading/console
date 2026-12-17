@@ -27,7 +27,7 @@ afterEach(() => vi.useRealTimers());
 describe("delegation changes", () => {
   it("delegate, move and take back amounts under a verdict that would refuse a signature, as they use nothing from the node", async () => {
     const { node, store, panel, stop } = await setup();
-    store.patch({ attestation: { kind: "attested", release: "r", address: DEMO_ADDRESS, why: "Your wallet did not answer." } });
+    store.patch({ attestation: { kind: "attested", release: "r", address: DEMO_ADDRESS, pqKeyId: "0xp1", why: "Your wallet did not answer." } });
     const [first, second] = node.client.state.operators.candidates;
     if (first === undefined || second === undefined) throw new Error("the mock lists fewer than two candidates");
     const operators = new OperatorReads(store);

@@ -9,17 +9,20 @@ import type { DeploymentReads, NamedOperator, PendingElection, VaultFacts } from
 const VAULT = parseAbi([
   "function currentRelease() view returns (bytes32)",
   "function checkpointSigner() view returns (address)",
+  "function checkpointSignerPq() view returns (bytes32)",
 ]);
 const REGISTRY = parseAbi([
-  "struct Operator { address candidate; address adminKey; bytes32 release; uint64 since; }",
-  "struct Election { uint64 epoch; address candidate; address adminKey; bytes32 release; uint64 effectiveAt; bool promoted; }",
-  "struct Candidate { address adminKey; address enclave; uint256 bond; bytes32 release; uint64 registration; string apiHostname; string handoverEndpoint; }",
+  "struct Operator { address candidate; address adminKey; bytes32 adminPqKeyId; bytes32 release; uint64 since; }",
+  "struct Election { uint64 epoch; address candidate; address adminKey; bytes32 adminPqKeyId; bytes32 release; uint64 effectiveAt; bool promoted; }",
+  "struct Candidate { address adminKey; bytes32 adminPqKeyId; address enclave; uint256 bond; bytes32 release; uint64 registration; string apiHostname; string handoverEndpoint; }",
   "function rotationEnabled() view returns (bool)",
   "function namedOperator() view returns (Operator)",
   "function pendingElection() view returns (Election)",
   "function candidateOf(address candidate) view returns (Candidate)",
 ]);
 
+/** How many times the vault's signer is read when it changes between the reads of its two halves. */
+const SIGNER_READS = 3;
 /** How long the wallet may take over one call or chain check, in milliseconds. */
 const CALL_MS = 30_000;
 
@@ -49,9 +52,17 @@ export class ProviderDeployment implements DeploymentReads {
 
   vault(): Promise<VaultFacts> {
     return this.onChainThroughout(async () => {
-      const release = decodeFunctionResult({ abi: VAULT, functionName: "currentRelease", data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName: "currentRelease" })) });
-      const signer = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSigner", data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName: "checkpointSigner" })) });
-      return { release: release.toLowerCase(), signer: signer.toLowerCase() };
+      const read = async (functionName: "currentRelease" | "checkpointSigner" | "checkpointSignerPq") =>
+        decodeFunctionResult({ abi: VAULT, functionName, data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName })) }).toLowerCase();
+      // The vault sets both halves of its signer in one transaction, so the address read again after the PQ key id shows that the
+      // two came from one signer; a change of signer between the reads reads them again. A WalletConnect wallet forwards no block reads to pin them.
+      for (let attempt = 0; attempt < SIGNER_READS; attempt++) {
+        const address = await read("checkpointSigner");
+        const pqKeyId = await read("checkpointSignerPq");
+        const release = await read("currentRelease");
+        if ((await read("checkpointSigner")) === address) return { release, signer: { address, pqKeyId } };
+      }
+      throw new Error("the vault's signing key changed each time it was read");
     });
   }
 

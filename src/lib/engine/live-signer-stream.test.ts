@@ -7,7 +7,7 @@ import { LiveEngineClient } from "./live";
 import type { DeploymentReads, VaultFacts } from "./registry";
 import { releaseName } from "./release-check";
 import { SIGNER_SUPERSEDED } from "./signer-naming";
-import { acceptAll, FakeNode, FakeScheduler, FakeSocket, MOCK_PQ_KEY, OPERATOR_CLAIM, settle } from "./test-kit";
+import { acceptAll, FakeNode, FakeScheduler, FakeSocket, MOCK_PQ_KEY, MOCK_PQ_KEY_ID, OPERATOR_CLAIM, pairOf, settle } from "./test-kit";
 import { vectorResponse } from "./test-vectors";
 
 /** The enclave `acceptAll` reads out of a mock attestation. */
@@ -16,7 +16,7 @@ const OTHER = "0x00000000000000000000000000000000000000bb";
 const DIGEST = `0x${"5a".repeat(48)}` as const;
 /** The config hash `mockAttestation` serves. */
 const CONFIG = `0x${"01".repeat(32)}` as const;
-const NAMED: VaultFacts = { release: releaseName(DIGEST, CONFIG), signer: ENCLAVE };
+const NAMED: VaultFacts = { release: releaseName(DIGEST, CONFIG), signer: pairOf(ENCLAVE) };
 
 const frame = (n: number, seq: number) => JSON.stringify({ v: 1, n, time: 1, msg: JSON.stringify({ type: "checkpoint", offset: `${seq}:0`, seq }), sig: "0x00" });
 
@@ -45,7 +45,7 @@ describe("a stream under a signer the wallet's vault read puts aside", () => {
     expect(events).toContainEqual({ type: "checkpoint", seq: 9 });
     // The vault now names another key, and the check that follows waits on the node's attestation.
     node.routes.set("/v1/attestation", () => new Promise<Response>(() => {}));
-    vault.facts = { ...NAMED, signer: OTHER };
+    vault.facts = { ...NAMED, signer: pairOf(OTHER) };
     void client.heedVault(vault.facts, chain);
     socket.receive(frame(1, 10));
     expect(events).not.toContainEqual({ type: "checkpoint", seq: 10 });
@@ -59,7 +59,7 @@ describe("a stream opened under a key a later epoch replaces", () => {
     const node = new FakeNode();
     const held = { address: ENCLAVE };
     node.attestation(() => held.address);
-    const verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true as const, enclave: { address: held.address, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
+    const verifier = { ...acceptAll, verifyMockAttestation: () => ({ ok: true as const, enclave: { address: held.address, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }) };
     const operator = (epoch: number, address: string) => node.signed(OPERATOR_CLAIM, () => ({
       status: 200, signature: "0x", timeMs: 1, seq: 1,
       body: JSON.stringify({ operator: ENCLAVE, pending_rotation: null, rotation_enabled: true, last_election: null, enclave: address, signer: { epoch, address } }),

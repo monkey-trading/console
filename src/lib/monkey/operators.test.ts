@@ -204,7 +204,7 @@ describe("OperatorReads", () => {
 
   it("reads both routes afresh when another verified enclave holds the node at the restart or while the card is open, and keeps them for the same one", async () => {
     const { operators, store, counts, stop } = await started();
-    const enclave = (address: string) => ({ kind: "verified", release: "r", config: "c", address }) as const;
+    const enclave = (address: string) => ({ kind: "verified", release: "r", config: "c", address, pqKeyId: "0xp1" }) as const;
     stop();
     store.patch({ attestation: enclave("0xA1") });
     const first = operators.start(() => false);

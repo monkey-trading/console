@@ -116,7 +116,7 @@ export class MockOperators {
 /** The simulated contracts' reads, as a wallet makes them; the mock vouches for itself, so its vault names nothing a check depends on. */
 export function mockChainReads(state: MockState): DeploymentReads {
   return {
-    vault: async () => ({ release: `0x${"0".repeat(64)}`, signer: NO_CANDIDATE }),
+    vault: async () => ({ release: `0x${"0".repeat(64)}`, signer: { address: NO_CANDIDATE, pqKeyId: `0x${"0".repeat(64)}` } }),
     operator: async () => state.operators.named(state.now),
   };
 }

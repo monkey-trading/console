@@ -24,6 +24,7 @@ import { waitMined, type StuckVerdict } from "./receipts";
 import { serialized, WALLET_READ_MS, withinMs } from "./serialized-provider";
 import type { StakingWallet } from "./staking";
 import type { Address, SignedWithdrawal } from "./types";
+import { claimable, withdrawCalldata } from "./vault-withdraw";
 import type { Progress, SignRequest, UsdcBalance, Wallet } from "./wallet";
 
 /** The part of an EIP-1193 provider the wallet uses. Most methods take an array; `wallet_watchAsset` takes its `{ type, options }` object directly. */
@@ -64,8 +65,6 @@ const ERC20 = parseAbi([
 ]);
 const VAULT = parseAbi([
   "function deposit(uint256 amount) returns (uint256)",
-  "struct Withdrawal { address account; uint256 amount; uint64 nonce; uint64 approvedSeq; uint64 signerEpoch; uint64 issuedAt; uint64 expiresAt; }",
-  "function withdraw(Withdrawal withdrawal, uint64 checkpointSeq, bytes32[] siblings, bytes signature)",
   "function usedNonces(address account, uint64 nonce) view returns (bool)",
 ]);
 
@@ -224,22 +223,15 @@ export class ProviderWallet implements Wallet {
 
   /**
    * Error cases:
-   * - the authorization is for another account or deployment, or has no typed authorization
+   * - the authorization is for another account or deployment, has no typed authorization or no ML-DSA-65 half, or that half does not read
    * - the user declines, or the transaction reverts or is not confirmed after 180 receipt polls a second apart
    */
   async claim(withdrawal: SignedWithdrawal, progress: Progress = () => undefined): Promise<string> {
-    const auth = withdrawal.authorization;
-    if (auth === undefined || withdrawal.approved_seq === undefined) throw new Error("The withdrawal is not yet ready to be claimed.");
+    if (!claimable(withdrawal)) throw new Error("The withdrawal is not yet ready to be claimed.");
     const mine = withdrawal.account.toLowerCase() === this.address && withdrawal.chain_id === this.chain.chainId && withdrawal.vault.toLowerCase() === this.chain.vault.toLowerCase();
     if (!mine) throw new Error("This withdrawal is for a different account or app.");
+    const data = withdrawCalldata(withdrawal, hexOf(this.address), usdcUnits(fixedFromWire(withdrawal.amount)), hexOf(withdrawal.signature), withdrawal.authorization.siblings.map(hexOf));
     await this.ensureChain();
-    const data = encodeFunctionData({
-      abi: VAULT, functionName: "withdraw",
-      args: [
-        { account: hexOf(this.address), amount: usdcUnits(fixedFromWire(withdrawal.amount)), nonce: BigInt(withdrawal.nonce), approvedSeq: BigInt(withdrawal.approved_seq), signerEpoch: BigInt(auth.signer_epoch), issuedAt: BigInt(auth.issued_at), expiresAt: BigInt(auth.expires_at) },
-        BigInt(auth.checkpoint_seq), auth.siblings.map(hexOf), hexOf(withdrawal.signature),
-      ],
-    });
     return this.send(this.chain.vault, data, "claim the withdrawal", progress).catch((error: unknown) => { throw withdrawalFailure(error); });
   }
 

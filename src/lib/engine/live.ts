@@ -223,7 +223,7 @@ export class LiveEngineClient implements EngineClient {
 
   async scanMarks(fromSeq: number, budget: ScanBudget, rules: Readonly<Record<number, PriceRules>>, sessions: Readonly<Record<number, SessionRule>>, dead?: () => boolean): Promise<ScannedMark[]> {
     const signer = await this.trust.signer();
-    return scanForMarks(this.scanDeps(signer), fromSeq, budget, rules, sessions, () => dead?.() === true || this.trust.refuses(signer.address));
+    return scanForMarks(this.scanDeps(signer), fromSeq, budget, rules, sessions, () => dead?.() === true || this.trust.refuses(signer));
   }
 
   /** The deps a signed log scan takes: the stream origin, a verified signer, and a fresh challenge. */

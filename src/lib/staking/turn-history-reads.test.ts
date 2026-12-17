@@ -123,13 +123,13 @@ describe("TurnHistoryReads", () => {
     await reads.loadOlder(head);
     await flush();
     expect(reads.getSnapshot().older.records.length).toBeGreaterThan(0);
-    store.patch({ attestation: { kind: "verified", release: "r", config: "c", address: "0x00000000000000000000000000000000000000e1" } });
-    store.patch({ attestation: { kind: "verified", release: "r", config: "c", address: "0x00000000000000000000000000000000000000e2" } });
+    store.patch({ attestation: { kind: "verified", release: "r", config: "c", address: "0x00000000000000000000000000000000000000e1", pqKeyId: "0xp1" } });
+    store.patch({ attestation: { kind: "verified", release: "r", config: "c", address: "0x00000000000000000000000000000000000000e2", pqKeyId: "0xp1" } });
     expect(reads.getSnapshot().older).toEqual(NO_OLDER);
     await reads.loadOlder(head);
     await flush();
     stop();
-    store.patch({ attestation: { kind: "verified", release: "r", config: "c", address: "0x00000000000000000000000000000000000000e3" } });
+    store.patch({ attestation: { kind: "verified", release: "r", config: "c", address: "0x00000000000000000000000000000000000000e3", pqKeyId: "0xp1" } });
     expect(reads.start()).toBeTypeOf("function");
     expect(reads.getSnapshot().older).toEqual(NO_OLDER);
   });

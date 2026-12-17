@@ -4,6 +4,7 @@ import { decodeFunctionData, encodeFunctionResult, parseAbi, type Hex } from "vi
 import { describe, expect, it, vi } from "vitest";
 
 import { ProviderDeployment } from "./provider-registry";
+import { WALLET_METHODS } from "./walletconnect";
 import type { Eip1193Provider, WalletChain } from "./provider-wallet";
 
 const VAULT = "0x00000000000000000000000000000000000000dd";
@@ -13,14 +14,16 @@ const A = "0x00000000000000000000000000000000000000A1";
 const B = "0x00000000000000000000000000000000000000b2";
 const KEY = "0x00000000000000000000000000000000000000f1";
 const RELEASE = `0x${"AB".repeat(32)}` as const;
+const PQ_KEY_ID = `0x${"CD".repeat(32)}` as const;
 const ZERO = "0x0000000000000000000000000000000000000000";
 const CHAIN: WalletChain = { chainId: 31337, vault: VAULT, usdc: null, add: null, staking: STAKING, registry: REGISTRY };
 const ABI = parseAbi([
-  "struct Operator { address candidate; address adminKey; bytes32 release; uint64 since; }",
-  "struct Election { uint64 epoch; address candidate; address adminKey; bytes32 release; uint64 effectiveAt; bool promoted; }",
-  "struct Candidate { address adminKey; address enclave; uint256 bond; bytes32 release; uint64 registration; string apiHostname; string handoverEndpoint; }",
+  "struct Operator { address candidate; address adminKey; bytes32 adminPqKeyId; bytes32 release; uint64 since; }",
+  "struct Election { uint64 epoch; address candidate; address adminKey; bytes32 adminPqKeyId; bytes32 release; uint64 effectiveAt; bool promoted; }",
+  "struct Candidate { address adminKey; bytes32 adminPqKeyId; address enclave; uint256 bond; bytes32 release; uint64 registration; string apiHostname; string handoverEndpoint; }",
   "function currentRelease() view returns (bytes32)",
   "function checkpointSigner() view returns (address)",
+  "function checkpointSignerPq() view returns (bytes32)",
   "function rotationEnabled() view returns (bool)",
   "function namedOperator() view returns (Operator)",
   "function pendingElection() view returns (Election)",
@@ -33,9 +36,11 @@ interface World {
   /** The next election's effective time, in seconds; 0 for none. */
   effectiveAt?: bigint;
   hostnames?: Record<string, string>;
+  /** The vault's signer address at each read, A once they run out: a change of signer between reads. */
+  signers?: string[];
 }
 
-const candidateOf = (hostname: string) => ({ adminKey: KEY as Hex, enclave: KEY as Hex, bond: 1n, release: RELEASE, registration: 0n, apiHostname: hostname, handoverEndpoint: "x" });
+const candidateOf = (hostname: string) => ({ adminKey: KEY as Hex, adminPqKeyId: PQ_KEY_ID, enclave: KEY as Hex, bond: 1n, release: RELEASE, registration: 0n, apiHostname: hostname, handoverEndpoint: "x" });
 
 /** A provider answering the contracts' reads from `world`, recording each call in order. */
 function rig(world: World = {}, chain = CHAIN) {
@@ -43,16 +48,19 @@ function rig(world: World = {}, chain = CHAIN) {
   const provider: Eip1193Provider = {
     async request({ method, params = [] }) {
       if (method === "eth_chainId") return `0x${(world.chainId ?? 31337).toString(16)}`;
+      // A WalletConnect session forwards only these methods, and the reads must work through one.
+      if (!WALLET_METHODS.includes(method)) throw new Error(`This app does not send ${method} through WalletConnect.`);
       if (method !== "eth_call") throw new Error(`unexpected ${method}`);
       const call = (params as readonly unknown[])[0] as { to: string; data: Hex };
       const decoded = decodeFunctionData({ abi: ABI, data: call.data });
       order.push(decoded.functionName);
       switch (decoded.functionName) {
         case "currentRelease": return encodeFunctionResult({ abi: ABI, functionName: "currentRelease", result: RELEASE });
-        case "checkpointSigner": return encodeFunctionResult({ abi: ABI, functionName: "checkpointSigner", result: A as Hex });
+        case "checkpointSigner": return encodeFunctionResult({ abi: ABI, functionName: "checkpointSigner", result: (world.signers?.shift() ?? A) as Hex });
+        case "checkpointSignerPq": return encodeFunctionResult({ abi: ABI, functionName: "checkpointSignerPq", result: PQ_KEY_ID });
         case "rotationEnabled": return encodeFunctionResult({ abi: ABI, functionName: "rotationEnabled", result: world.rotation ?? true });
-        case "namedOperator": return encodeFunctionResult({ abi: ABI, functionName: "namedOperator", result: { candidate: A as Hex, adminKey: KEY as Hex, release: RELEASE, since: 100n } });
-        case "pendingElection": return encodeFunctionResult({ abi: ABI, functionName: "pendingElection", result: { epoch: 3n, candidate: (world.effectiveAt ? B : ZERO) as Hex, adminKey: KEY as Hex, release: RELEASE, effectiveAt: world.effectiveAt ?? 0n, promoted: false } });
+        case "namedOperator": return encodeFunctionResult({ abi: ABI, functionName: "namedOperator", result: { candidate: A as Hex, adminKey: KEY as Hex, adminPqKeyId: PQ_KEY_ID, release: RELEASE, since: 100n } });
+        case "pendingElection": return encodeFunctionResult({ abi: ABI, functionName: "pendingElection", result: { epoch: 3n, candidate: (world.effectiveAt ? B : ZERO) as Hex, adminKey: KEY as Hex, adminPqKeyId: PQ_KEY_ID, release: RELEASE, effectiveAt: world.effectiveAt ?? 0n, promoted: false } });
         case "candidateOf": {
           const asked = String(decoded.args[0]).toLowerCase();
           return encodeFunctionResult({ abi: ABI, functionName: "candidateOf", result: candidateOf(world.hostnames?.[asked] ?? "") });
@@ -108,10 +116,17 @@ describe("a chain check the wallet never answers", () => {
 });
 
 describe("ProviderDeployment.vault", () => {
-  it("reads the current release and the signer, lowercase, naming the contract's own getters", async () => {
+  it("reads the current release and both halves of the signer pair, lowercase, naming the contract's own getters", async () => {
     const { reads, order } = rig();
-    await expect(reads.vault()).resolves.toEqual({ release: RELEASE.toLowerCase(), signer: A.toLowerCase() });
-    expect(order).toEqual(["currentRelease", "checkpointSigner"]);
+    await expect(reads.vault()).resolves.toEqual({ release: RELEASE.toLowerCase(), signer: { address: A.toLowerCase(), pqKeyId: PQ_KEY_ID.toLowerCase() } });
+    expect(order).toEqual(["checkpointSigner", "checkpointSignerPq", "currentRelease", "checkpointSigner"]);
+  });
+
+  it("reads the pair again when the signer's address changes between the reads of its halves, and gives up after three changes", async () => {
+    const changed = rig({ signers: [B, A] });
+    await expect(changed.reads.vault()).resolves.toMatchObject({ signer: { address: A.toLowerCase() } });
+    expect(changed.order.filter((name) => name === "checkpointSigner")).toHaveLength(4);
+    await expect(rig({ signers: [A, B, A, B, A, B] }).reads.vault()).rejects.toThrow("changed each time it was read");
   });
 
   it("refuses to read on another chain, whose vault at this address is not the deployment's", async () => {

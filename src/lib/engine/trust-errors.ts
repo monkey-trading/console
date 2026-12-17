@@ -63,8 +63,8 @@ export class SignatureError extends UntrustedError {
 
 /** What the console says when a quote is not for the release the vault names. */
 export const NOT_NAMED = "The server is not running the software release that the vault expects, or this version of the app does not yet recognise that release and needs to be updated.";
-/** What the console says when the quote's enclave is not the one the vault pays out on. */
-export const NOT_THE_SIGNER = "The server's signing key does not match the signing key that the vault uses.";
+/** What the console says when the quote's enclave is not the one the vault pays out on: its address or its ML-DSA key is not the vault's signer's. */
+export const NOT_THE_SIGNER = "The server's signing keys do not match the signing keys that the vault uses.";
 /** What the console says of a server whose attestation binds no post-quantum signing key, as a release from before the hybrid identity serves. */
 export const NO_PQ_KEY = "The server's verification data does not include a post-quantum signing key, which this version of the app requires. The server cannot be verified.";
 /** How the verifier's refusal of such an attestation, a v1 bundle, opens. */

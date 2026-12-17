@@ -6,14 +6,15 @@
  * only if a hardware quote for pinned code agrees with it.
  */
 
+import type { SignerPair } from "./signer-pair";
 import type { Address } from "./types";
 
-/** The vault's two names for the node: the release that holds the keys, and the address they sign as. */
+/** The vault's two names for the node: the release that holds the keys, and the pair they sign as. */
 export interface VaultFacts {
   /** `currentRelease()`, lowercase `0x` hex. */
   release: string;
-  /** `checkpointSigner()`, lowercase `0x` hex. */
-  signer: string;
+  /** `checkpointSigner()` and `checkpointSignerPq()`, each lowercase `0x` hex. */
+  signer: SignerPair;
 }
 
 /** An election waiting to take effect (`OperatorRegistry.pendingElection`). */

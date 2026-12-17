@@ -24,7 +24,7 @@ export { WALLETCONNECT_ICON } from "./walletconnect-icon";
 import { WALLETCONNECT_ICON } from "./walletconnect-icon";
 const SIGN = "eth_signTypedData_v4";
 /** What `ProviderWallet` asks of a wallet: signatures, the vault's transactions, and the chain reads around them. */
-const WALLET_METHODS: readonly string[] = [SIGN, "eth_sendTransaction", "eth_call", "eth_getTransactionReceipt"];
+export const WALLET_METHODS: readonly string[] = [SIGN, "eth_sendTransaction", "eth_call", "eth_getTransactionReceipt"];
 const EVENTS = ["accountsChanged", "chainChanged"];
 const CLOSED = "You closed the WalletConnect pairing, so no wallet has been connected.";
 const ENDED = "Your wallet ended the WalletConnect session. Connect your wallet again to continue.";

@@ -9,7 +9,7 @@ import { InjectedConnector } from "./injected";
 import { normaliseSignature, ProviderWallet } from "./provider-wallet";
 import { CHAIN, decode, USDC, wallet } from "./provider-wallet-fixtures";
 import type { OrderRequest, SignedWithdrawal } from "./types";
-import { ACCOUNT, StubProvider } from "./wallet-kit";
+import { ACCOUNT, PQ_SIGNATURE, StubProvider } from "./wallet-kit";
 
 const VAULT = vectors.vault;
 
@@ -189,11 +189,11 @@ describe("deposits", () => {
 
 describe("claims", () => {
   const signed: SignedWithdrawal = {
-    account: ACCOUNT, amount: "10.5", nonce: 3, chain_id: vectors.chain_id, vault: VAULT, signature: `0x${"22".repeat(65)}`, approved_seq: 40,
+    account: ACCOUNT, amount: "10.5", nonce: 3, chain_id: vectors.chain_id, vault: VAULT, signature: `0x${"22".repeat(65)}`, pq_signature: PQ_SIGNATURE, approved_seq: 40,
     authorization: { signer: "0x5975c152fe58cdcb7e25586a3c9b994a16dbb615", signer_epoch: 1, issued_at: 1_000, expires_at: 87_400, checkpoint_seq: 64, checkpoint_root: `0x${"33".repeat(32)}`, siblings: [`0x${"44".repeat(32)}`] },
   };
 
-  it("sends the vault's withdraw with the authorization, its proof and the node's signature", async () => {
+  it("sends the vault's withdraw with the authorization, its proof and both halves of the node's signature", async () => {
     const { provider, wallet: w } = wallet();
     await w.claim(signed);
     const [claim] = provider.sent;
@@ -202,7 +202,7 @@ describe("claims", () => {
       functionName: "withdraw",
       args: [
         { account: expect.stringMatching(new RegExp(ACCOUNT, "i")), amount: 10_500_000n, nonce: 3n, approvedSeq: 40n, signerEpoch: 1n, issuedAt: 1_000n, expiresAt: 87_400n },
-        64n, [`0x${"44".repeat(32)}`], `0x${"22".repeat(65)}`,
+        64n, [`0x${"44".repeat(32)}`], `0x${"22".repeat(65)}`, `0x${"55".repeat(3_309)}`,
       ],
     });
   });
@@ -213,6 +213,15 @@ describe("claims", () => {
     await expect(w.claim({ ...signed, vault: USDC })).rejects.toThrow("a different account or app");
     await expect(w.claim({ ...signed, authorization: undefined })).rejects.toThrow("is not yet ready to be claimed");
     expect(provider.sent).toEqual([]);
+  });
+
+  it("refuses, asking the wallet nothing, an authorization with no ML-DSA half or one that is not an ML-DSA-65 signature in standard base64", async () => {
+    const { provider, wallet: w } = wallet();
+    await expect(w.claim({ ...signed, pq_signature: undefined })).rejects.toThrow("is not yet ready to be claimed");
+    // A byte short, a byte over with its padding and without it, a character outside base64, base64url's alphabet, and nothing.
+    const unreadable = [Buffer.alloc(3_308, 0x55).toString("base64"), Buffer.alloc(3_310, 0x55).toString("base64"), Buffer.alloc(3_310, 0x55).toString("base64").replace(/=+$/, ""), `${PQ_SIGNATURE.slice(0, -4)}!!!!`, Buffer.alloc(3_309, 0xff).toString("base64url"), ""];
+    for (const pq of unreadable) await expect(w.claim({ ...signed, pq_signature: pq }), pq.slice(-8)).rejects.toThrow("approval of this withdrawal could not be read");
+    expect(provider.calls).toEqual([]);
   });
 
   it("says in plain words that the vault refused an expired authorization, with no request data", async () => {

@@ -28,7 +28,7 @@ describe("a visit with no wallet to read a chain (monkey-trading/console#280)", 
 
   it("takes a node that is attested but not judged by the vault, which a visit with no wallet can never have, and pauses while it verifies", async () => {
     const { follower, adopted, trial } = withoutWallet("b.example");
-    trial.verdict = { kind: "attested", release: "r", address: "0xk", why: "connect a wallet to check" };
+    trial.verdict = { kind: "attested", release: "r", address: "0xk", pqKeyId: "0xp1", why: "connect a wallet to check" };
     const states: string[] = [];
     follower.subscribe(() => states.push(follower.getSnapshot().kind));
     await follower.check();

@@ -92,7 +92,7 @@ describe("after a chain read that failed", () => {
 
 describe("a trial another wallet comes during", () => {
   it("drops the pause it began, whatever the trial comes to, so the new wallet's read decides", async () => {
-    for (const verdict of [{ kind: "unverified", reason: "not yet" } as const, { kind: "verified", release: "r", config: "c", address: "0xk" } as const]) {
+    for (const verdict of [{ kind: "unverified", reason: "not yet" } as const, { kind: "verified", release: "r", config: "c", address: "0xk", pqKeyId: "0xp1" } as const]) {
       const kit = rig();
       let release = () => {};
       kit.trial.verify = () => new Promise((resolve) => { release = () => resolve(verdict); });

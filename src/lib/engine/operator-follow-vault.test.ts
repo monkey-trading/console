@@ -5,10 +5,11 @@ import { describe, expect, it } from "vitest";
 import type { EngineClient } from "./client";
 import { named, rig, TrialClient } from "./operator-follow-kit";
 import type { NamedOperator } from "./registry";
+import { pairOf } from "./test-kit";
 
 describe("what the vault says", () => {
   /** A rig watching a client in use, the vault answering `facts`. */
-  function inUse(operator: () => Promise<NamedOperator | null>, facts = { release: "0x1", signer: "0xa" }) {
+  function inUse(operator: () => Promise<NamedOperator | null>, facts = { release: "0x1", signer: pairOf("0xa") }) {
     const kit = rig({ operator });
     kit.reads.vault = async () => facts;
     const client = new TrialClient();

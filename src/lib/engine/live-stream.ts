@@ -4,6 +4,7 @@ import type { FeedStatus } from "./attestation";
 import { FrameSession, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
 import { NoticeWatch } from "./live-notice";
 import type { QuoteRequest, Socket, StreamDeps } from "./live-stream-deps";
+import type { SignerPair } from "./signer-pair";
 import { CLOCK_TOLERANCE_MS } from "./transport";
 import type { Address } from "./types";
 import type { EnclaveIdentity } from "./verifier";
@@ -153,7 +154,7 @@ export class LiveStream {
     // A live-end connection keeps the newest confirmed offset as its floor, so no frame of it can reuse a confirmed line's offset.
     const session = new FrameSession(frames, query === "" ? liveEnd(this.resume) : this.resume, {
       scheduler: this.deps.scheduler, monotonicMs: () => this.deps.monotonicMs(), heartbeatMs: this.deps.heartbeatMs,
-      onDeadline: () => { if (generation === this.generation) this.fail(UNCONFIRMED, signer.address); },
+      onDeadline: () => { if (generation === this.generation) this.fail(UNCONFIRMED, signer); },
       onConfirmed: (confirmed) => {
         this.confirmedTime = this.frameTime;
         for (const shown of confirmed) this.confirmed(shown.msg);
@@ -177,16 +178,16 @@ export class LiveStream {
       const text = typeof event.data === "string" ? event.data : null;
       // The vault named another signer since this connection opened: its frames and points are refused, valid as their signatures are,
       // and nothing they would confirm is passed on until a connection to the signer named is verified.
-      if (this.deps.trust.refuses(signer.address)) return this.fail(this.deps.trust.whyRefused(signer.address));
+      if (this.deps.trust.refuses(signer)) return this.fail(this.deps.trust.whyRefused(signer));
       if (text !== null && isBarePoint(text)) {
-        return session.confirmPoint(text).ok ? undefined : this.fail(UNCONFIRMED, signer.address);
+        return session.confirmPoint(text).ok ? undefined : this.fail(UNCONFIRMED, signer);
       }
       const frame = text === null ? null : parseSignedFrame(text);
       if (text === null || frame === null) return this.fail("The server sent an update that was not signed.");
       if (frame.n !== expected) return this.fail("An update from the server was missed, repeated or received out of order.");
       this.frameTime = frame.time;
       const checked = session.verify(text);
-      if (!checked.ok) return this.fail(UNCONFIRMED, signer.address);
+      if (!checked.ok) return this.fail(UNCONFIRMED, signer);
       const skewMs = frame.time - this.deps.nowMs();
       if (Math.abs(skewMs) > CLOCK_TOLERANCE_MS) {
         this.deps.trust.clockWrong(skewMs);
@@ -196,9 +197,9 @@ export class LiveStream {
       if (message === null) return this.fail("The server sent an update that this version of the app does not recognise.");
       // A command's sequenced time is at most its frame's, which is held to the device clock, so a frame no point confirms cannot move the clock past it.
       const shownTs = message.type === "command" ? Math.min(message.ts, frame.time) : null;
-      if (message.type === "heartbeat" && session.beyondHead(message.head)) return this.contradicted(session, signer.address);
+      if (message.type === "heartbeat" && session.beyondHead(message.head)) return this.contradicted(session, signer);
       const resent = session.take("offset" in message ? { offset: message.offset, msg: checked.msg, ts: shownTs } : null);
-      if (resent === "differs") return this.contradicted(session, signer.address);
+      if (resent === "differs") return this.contradicted(session, signer);
       this.lastFrameMs = this.deps.nowMs();
       expected++;
       this.backoff = RECONNECT_MIN_MS;
@@ -232,7 +233,7 @@ export class LiveStream {
   }
 
   /** The server sent otherwise what an earlier connection showed: what was shown and not confirmed is withdrawn, and the stream starts again after what was. */
-  private contradicted(session: FrameSession, signer: string): void {
+  private contradicted(session: FrameSession, signer: SignerPair): void {
     const withdrawn = session.abandon();
     if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn, this.confirmedOffset()));
     this.fail(UNCONFIRMED, signer);
@@ -259,7 +260,7 @@ export class LiveStream {
    * is checked again, since an enclave restart changes the signing key; then the stream reopens after
    * what was confirmed, after a delay that doubles to 15 s while it keeps failing.
    */
-  private fail(reason: string, signer?: string): void {
+  private fail(reason: string, signer?: SignerPair): void {
     if (this.stopped) return;
     this.generation++;
     this.connected = false;

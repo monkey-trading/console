@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { FollowStatus } from "../engine/operator-follow-status";
 import { FakeScheduler } from "../engine/test-kit";
+import { NOT_THE_SIGNER } from "../engine/trust-errors";
 import { LEAVE_MS, LONG_PAUSE_MS, pauseSteps, PRICE_WAIT_MS, readyToTrade, RESUMED_MS, TradingPause } from "./trading-pause";
 import { A, B, input, market, source, sources, state } from "./trading-pause-kit";
 
@@ -16,7 +17,7 @@ describe("pauseSteps", () => {
 
   it("verifies once the next server answered, and fails that step in two sentences, with no chain of reasons, when it does not verify", () => {
     expect(pauseSteps(input({ follow: { kind: "waiting", origin: A, target: B, stage: "verifying", reason: null }, stream: "stale" }))).toMatchObject({ steps: { connect: "done", verify: "current", prices: "waiting" } });
-    const refused = pauseSteps(input({ follow: { kind: "waiting", origin: A, target: B, stage: "refused", reason: "The server's signing key does not match the signing key that the vault uses." }, stream: "stale" }));
+    const refused = pauseSteps(input({ follow: { kind: "waiting", origin: A, target: B, stage: "refused", reason: NOT_THE_SIGNER }, stream: "stale" }));
     expect(refused).toEqual({
       steps: { connect: "done", verify: "failed", prices: "waiting", resume: "waiting" },
       failure: "The next trading server could not be verified, so the app has not connected to it. Trading remains paused, and the app will try again automatically.",
