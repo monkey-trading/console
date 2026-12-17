@@ -10,14 +10,13 @@ export type Verdict<T> = ({ ok: true } & T) | { ok: false; reason: string };
 /**
  * The identity whose signatures the console requires on a node's answers and frames: the enclave's
  * address and its ML-DSA-65 key. Both signatures are required because the verified attestation names
- * the key, never because an answer carries one; the key is null only for the alpha deployment's
- * identity, which only a build for that deployment accepts, and whose answers carry ECDSA alone.
+ * the key, never because an answer carries one.
  */
 export interface EnclaveIdentity {
   /** `0x` and 40 lowercase hex digits. */
   address: string;
-  /** The ML-DSA-65 public key in standard base64; null only for the alpha deployment's identity. */
-  pqPublicKey: string | null;
+  /** The ML-DSA-65 public key in standard base64. */
+  pqPublicKey: string;
 }
 
 /** What a verified attestation says about the enclave. */

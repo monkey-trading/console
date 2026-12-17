@@ -83,7 +83,7 @@ export function enclaveSigning(deployment: { chainId: number; vault: string }, t
 
 /**
  * A node's mock attestation naming `address` and the ML-DSA key `pqPublicKey`, as `GET /v1/attestation` serves it: the v2 bundle, its
- * binding report data, and the mock quote; with no key, the alpha's v1 bundle of the address alone.
+ * binding report data, and the mock quote; with no key, a v1 bundle of the address alone, which the verifier refuses.
  */
 export function mockAttestation(address: string, pqPublicKey: string | null = MOCK_PQ_KEY): string {
   const key = pqPublicKey === null ? null : Buffer.from(pqPublicKey, "base64");

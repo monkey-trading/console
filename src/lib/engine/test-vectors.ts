@@ -47,5 +47,5 @@ export const readWasm = async () => new Uint8Array(await readFile(new URL("../..
 /** The glue, from the app's public directory as the browser imports it. */
 export const loadGlue = () => import("../../../public/engine-verify/engine_verify.js");
 
-/** The real verifier, with the dev-only mock entry point unless `allowMock` is false, taking an identity with no ML-DSA key only when `alphaClassical`. */
-export const realVerifier = (allowMock = true, alphaClassical = false): Promise<Verifier> => loadVerifier({ allowMock, alphaClassical, fetchWasm: readWasm, loadGlue });
+/** The real verifier, with the dev-only mock entry point unless `allowMock` is false. */
+export const realVerifier = (allowMock = true): Promise<Verifier> => loadVerifier({ allowMock, fetchWasm: readWasm, loadGlue });

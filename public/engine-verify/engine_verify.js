@@ -4,12 +4,6 @@
  * Who must have signed an answer, for which deployment, and the challenge the request carried.
  */
 export class ExpectedSigner {
-    static __wrap(ptr) {
-        const obj = Object.create(ExpectedSigner.prototype);
-        obj.__wbg_ptr = ptr;
-        ExpectedSignerFinalization.register(obj, obj.__wbg_ptr, obj);
-        return obj;
-    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -19,31 +13,6 @@ export class ExpectedSigner {
     free() {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_expectedsigner_free(ptr, 0);
-    }
-    /**
-     * The alpha deployment's signer, whose releases attest v1 bundles: its responses verify with
-     * ECDSA alone. Only a page configured for the alpha takes this path; nothing an attestation or
-     * a response carries selects it, and every other deployment's page builds `new ExpectedSigner`.
-     * Error cases:
-     * - as `new`, but for the key
-     * @param {string} signer
-     * @param {bigint} chain_id
-     * @param {string} vault
-     * @param {string} challenge
-     * @returns {ExpectedSigner}
-     */
-    static classicalOnly(signer, chain_id, vault, challenge) {
-        const ptr0 = passStringToWasm0(signer, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(vault, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passStringToWasm0(challenge, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len2 = WASM_VECTOR_LEN;
-        const ret = wasm.expectedsigner_classicalOnly(ptr0, len0, chain_id, ptr1, len1, ptr2, len2);
-        if (ret[2]) {
-            throw takeFromExternrefTable0(ret[1]);
-        }
-        return ExpectedSigner.__wrap(ret[0]);
     }
     /**
      * `signer` and `pqPublicKey` are the verified attestation's `enclaveAddress` and `pqPublicKey`,
@@ -146,8 +115,8 @@ export class FrameVerifier {
         return v1;
     }
     /**
-     * The last frame an ML-DSA chain point has confirmed, with every frame before it, or for the
-     * alpha's identity the last verified; `undefined` before one.
+     * The last frame an ML-DSA chain point has confirmed, with every frame before it; `undefined`
+     * before one.
      * @returns {bigint | undefined}
      */
     get confirmed() {
@@ -158,8 +127,7 @@ export class FrameVerifier {
      * A verifier for the connection that `GET` of `pathAndQuery`, exactly as sent, opened with
      * `expected`'s challenge, from a server whose heartbeat interval is `heartbeatIntervalMs`, or
      * 5,000, the longest a server runs, when it is not given. Frames verify under `expected`'s identity:
-     * ECDSA on every frame and ML-DSA at its chain points, which only the alpha's
-     * `ExpectedSigner.classicalOnly` does without.
+     * ECDSA on every frame and ML-DSA at its chain points.
      * @param {ExpectedSigner} expected
      * @param {string} path_and_query
      * @param {number | null} [heartbeat_interval_ms]
@@ -274,32 +242,36 @@ export class VerifiedAttestation {
         return ret !== 0;
     }
     /**
-     * `0x` and 64 hex digits: the PQ key id, keccak-256 of that key, which the bundle binds; absent
-     * for a v1 bundle.
-     * @returns {string | undefined}
+     * `0x` and 64 hex digits: the PQ key id, keccak-256 of that key, which the bundle binds.
+     * @returns {string}
      */
     get pqKeyId() {
-        const ret = wasm.__wbg_get_verifiedattestation_pqKeyId(this.__wbg_ptr);
-        let v1;
-        if (ret[0] !== 0) {
-            v1 = getStringFromWasm0(ret[0], ret[1]);
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.__wbg_get_verifiedattestation_pqKeyId(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
-        return v1;
     }
     /**
-     * The enclave's ML-DSA-65 public key in base64, which `ExpectedSigner` takes; absent for a v1
-     * bundle, of a release from before the hybrid identity.
-     * @returns {string | undefined}
+     * The enclave's ML-DSA-65 public key in base64, which `ExpectedSigner` takes.
+     * @returns {string}
      */
     get pqPublicKey() {
-        const ret = wasm.__wbg_get_verifiedattestation_pqPublicKey(this.__wbg_ptr);
-        let v1;
-        if (ret[0] !== 0) {
-            v1 = getStringFromWasm0(ret[0], ret[1]);
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.__wbg_get_verifiedattestation_pqPublicKey(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
-        return v1;
     }
     /**
      * The release manifest that admitted the quote; absent for a mock.
@@ -401,8 +373,7 @@ if (Symbol.dispose) VerifiedResponse.prototype[Symbol.dispose] = VerifiedRespons
  * Verifies the attestation `/v1/attestation` served against the release manifests' TOML texts, with
  * the collateral `/v1/attestation/collateral` served, checking every date at `nowMs`, and pinning
  * the chain to the vendor roots plus `extraRootPem` when given (a test or private chain only). A
- * v1 bundle, which binds no ML-DSA key, verifies only with `alphaClassical` true, which a page
- * passes for the alpha deployment alone. A mock quote never verifies.
+ * v1 bundle, which binds no ML-DSA key, never verifies, nor does a mock quote.
  * Error cases:
  * - `nowMs` is not a finite number, or an input does not parse
  * - see `engine_verify::verify_attestation`
@@ -411,10 +382,9 @@ if (Symbol.dispose) VerifiedResponse.prototype[Symbol.dispose] = VerifiedRespons
  * @param {string} collateral
  * @param {number} now_ms
  * @param {string | null} [extra_root_pem]
- * @param {boolean | null} [alpha_classical]
  * @returns {VerifiedAttestation}
  */
-export function verifyAttestation(attestation, manifests, collateral, now_ms, extra_root_pem, alpha_classical) {
+export function verifyAttestation(attestation, manifests, collateral, now_ms, extra_root_pem) {
     const ptr0 = passStringToWasm0(attestation, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArrayJsValueToWasm0(manifests, wasm.__wbindgen_malloc);
@@ -423,7 +393,7 @@ export function verifyAttestation(attestation, manifests, collateral, now_ms, ex
     const len2 = WASM_VECTOR_LEN;
     var ptr3 = isLikeNone(extra_root_pem) ? 0 : passStringToWasm0(extra_root_pem, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     var len3 = WASM_VECTOR_LEN;
-    const ret = wasm.verifyAttestation(ptr0, len0, ptr1, len1, ptr2, len2, now_ms, ptr3, len3, isLikeNone(alpha_classical) ? 0xFFFFFF : alpha_classical ? 1 : 0);
+    const ret = wasm.verifyAttestation(ptr0, len0, ptr1, len1, ptr2, len2, now_ms, ptr3, len3);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -455,7 +425,7 @@ export function verifyMockAttestation(attestation) {
  * body exactly as sent; the status; the values of `X-Engine-Signature`, `X-Engine-Signature-PQ`,
  * `X-Engine-Time`, `X-Engine-Seq`, and `X-Engine-Challenge` (`null` or `undefined` when absent); and
  * the body as received. A response without a signature is never relied on, nor one without its
- * ML-DSA signature unless `expected` is classical-only.
+ * ML-DSA signature.
  * Error cases:
  * - see `engine_wire::verify_received`
  * @param {ExpectedSigner} expected

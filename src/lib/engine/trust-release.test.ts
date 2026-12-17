@@ -38,7 +38,7 @@ function realVerifier(seen: (readonly string[])[]): Verifier {
       seen.push(input.manifests);
       try {
         const attested = glue.verifyAttestation(input.attestation, [...input.manifests], input.collateral, input.nowMs, fixture.root);
-        return { ok: true, enclave: { address: attested.enclaveAddress, pqPublicKey: attested.pqPublicKey ?? null, release: attested.releaseName ?? null, config: attested.configName ?? null } };
+        return { ok: true, enclave: { address: attested.enclaveAddress, pqPublicKey: attested.pqPublicKey, release: attested.releaseName ?? null, config: attested.configName ?? null } };
       } catch (error) {
         return { ok: false, reason: String(error) };
       }
