@@ -1,6 +1,6 @@
 """Turns the local stack's node config into the configs of its engines: the first engine's, which seals
 its own keys and offers them to its successor, and one for each other engine, a copy with its own ports,
-data and operator admin key. The genesis stays identical, because each engine continues the first one's
+data and operator admin key pair. The genesis stays identical, because each engine continues the first one's
 log. An engine the spec gives relayers posts its checkpoints and log heads through them and runs a
 liveness caller from its own account, as each member of a rotation set does. Prints the SHA-256 of each
 file, the first engine's first, which the registry names the releases by (a release is the launch
@@ -8,8 +8,8 @@ measurement and the config hash).
 
 usage: stack_engines.py WORK SPEC
     SPEC is JSON: {"first": ENGINE, "others": [ENGINE, ...]}. Each ENGINE gives its handover port
-    ("handover"); each other one also its name, API and metrics ports and operator public key ("name",
-    "api", "metrics", "admin"); and any may give its checkpoint and log-head relayers and its liveness
+    ("handover"); each other one also its name, API and metrics ports, operator public key and the base64
+    of its ML-DSA-65 public key ("name", "api", "metrics", "admin", "admin_pq"); and any may give its checkpoint and log-head relayers and its liveness
     caller ("checkpoints", "heads", "caller").
 """
 
@@ -61,9 +61,10 @@ def main() -> None:
         evm = cfg["custody"]["evm"]
         evm["cursor_path"] = str(data / "custody-cursor.json")
         evm["staking"]["cursor_path"] = str(data / "staking-cursor.json")
-        # The log records the operator key from the first engine's start; this is the key the
+        # The log records the operator key pair from the first engine's start; this is the pair the
         # registry holds as the candidate's admin key, by which the node finds its candidate.
         cfg["operator"]["public_key"] = engine["admin"]
+        cfg["operator"]["pq_public_key"] = engine["admin_pq"]
         engines.append((f"{engine['name']}.toml", cfg, data, engine))
 
     hashes = []

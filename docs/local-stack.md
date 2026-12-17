@@ -186,6 +186,19 @@ second engine is registered as a candidate with an approved release. The stack s
 engine once an election has made the vault name its release, and the second engine then takes the
 first engine's keys and log. The registry's election period is one minute.
 
+Each candidate's administrative key is a pair of keys: an Ethereum address and an ML-DSA-65
+post-quantum key. Both keys sign the candidate's registration. The first engine's candidate uses
+the operator key pair of the engine's development configuration, whose ML-DSA-65 key is the
+published file `config/dev-operator-pq.json`. For the second candidate, the stack writes a new
+ML-DSA-65 key into its work directory with `engine admin pq-keygen`. Each engine's configuration
+names its own candidate's pair. The registry checks each ML-DSA-65 signature through the vault's
+verifier, which reads the key from its key store, so the stack stores each key there first. Storing
+a key takes about 19 million gas.
+
+The vault also names its signer as a pair. Once the first engine has sealed its keys, the stack
+stores the ML-DSA-65 key that the engine's attestation names. The timelock then installs the
+engine's address and that key as the vault's signer.
+
 A trading server with operator rotation on must post its log heads on the chain. The stack therefore deploys the
 `LogHeads` contract from Anvil account 8 and funds a log-head relayer, Anvil account 10, apart from
 the checkpoint relayer. Each engine posts its log head every ten seconds. Two wallets, Anvil
@@ -210,8 +223,13 @@ In a second terminal, `scripts/dev-local-stack-ctl.sh` drives the rest:
 3. Claim any withdrawal that you want paid, and then run
    `./scripts/dev-local-stack-ctl.sh handover`. The command moves the chain's clock past the
    election's seven-day notice, so the vault names the second engine's release. The stack starts the
-   second engine, which takes the keys and the log, and the first engine exits. The console moves to
-   the second engine by itself, with balances and positions intact, and trading continues there.
+   second engine, which seals a standby key and asks the first engine for the keys. The first engine
+   refuses that request until an admission names the standby key. The operator that the registry
+   names signs an admission, and after the election that operator is the second candidate. The
+   stack therefore signs the admission with both halves of the second candidate's administrative key
+   pair, and starts the second engine again. The second engine then takes the keys and the log, and
+   the first engine exits. The console moves to the second engine by itself, with balances and
+   positions intact, and trading continues there.
    If the console does not move, the browser has not yet accepted the second engine's self-signed
    certificate. Open `https://127.0.0.1:8081/v1/health` once and accept it. A page loaded after the
    handover moves as soon as a wallet is connected.
@@ -259,11 +277,23 @@ GOVERNANCE=1 SECOND_ENGINE=1 ./scripts/dev-local-stack.sh
 ```
 
 The stack deploys the operator schedule and the vote contract, which the trading server follows. It
-registers a third candidate, and registers a standby key for each candidate, vouched for by the
-vault's signer, as the schedule requires of every member. The three candidates hold 40,000, 24,000
-and 35,000 MONKEY of delegated stake. The stack then moves the chain's clock past the registry's
-one-day period, which adopts the three candidates as the rotation set, and past the set's seven-day
-notice, so the set is in effect.
+registers a third candidate, with a new ML-DSA-65 key of its own, as it registers the second.
+
+The schedule requires every member to hold a standby key, so the stack registers one for each
+candidate. Each standby key is a pair of a stand-in address and a new ML-DSA-65 key, which the
+stack stores in the verifier's key store. The vault's signer vouches for each standby key with both
+of its keys. Until the first engine starts, the vault's signer is the trading server's published
+development key, so the stack signs each vouch itself. Cast signs the ECDSA half, and the engine's
+`mock_pq_sign` example, which the stack builds beside the trading server, signs the ML-DSA-65 half.
+
+The three candidates hold 40,000, 24,000 and 35,000 MONKEY of delegated stake. The stack then moves
+the chain's clock past the registry's one-day period, which adopts the three candidates as the
+rotation set, and past the set's seven-day notice, so the set is in effect.
+
+A vote counts the stake that the rotation set adopted, so the vote contract refuses a voting window
+longer than the unstake cooldown. Otherwise a member could unstake and still vote with that stake.
+The normal window is one day, so in this option the unstake cooldown is also one day, while the
+staking period stays at five minutes.
 
 To vote as a member, import the second engine's candidate, Anvil account 4, into a wallet. The
 summary prints its public test key. That account delegates to itself and to the third candidate.
@@ -320,11 +350,14 @@ starts. The stack then draws the turn in effect for the first engine, at `https:
 and moves the chain to the present. From then on the chain runs on true time, so the chain and the
 engines share one clock.
 
-The first engine seals new keys, and the timelock installs its enclave as the vault's signer. The
-second engine, at `https://127.0.0.1:8081`, and the third, at `https://127.0.0.1:8082`, start as
-members and follow it. Each engine posts its checkpoints and log heads through relayers of its own,
-and runs a liveness caller. Each engine also seals a standby key, which the stack registers for its
-candidate once the vault's signer has vouched for it.
+The first engine seals new keys, and the timelock installs its enclave as the vault's signer pair,
+as in the two-engine option. The second engine, at `https://127.0.0.1:8081`, and the third, at
+`https://127.0.0.1:8082`, start as members and follow it. Each engine posts its checkpoints and
+log heads through relayers of its own, and runs a liveness caller.
+
+Each engine also seals a standby key pair. Once the vault's signer has vouched for that pair with
+both of its keys, the engine writes the registration, and the stack sends it from the engine's
+candidate. The registration stores the standby key's ML-DSA-65 key in the verifier's key store.
 
 An engine accepts a turn only once its log has recorded the rotation set one turn earlier, so the
 first handover comes within ten minutes of the stack coming up. The summary names the first turn
