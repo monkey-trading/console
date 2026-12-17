@@ -58,6 +58,16 @@ describe("the vault naming another signer than the enclave trusted last", () => 
     { failure: `the signer check, ${named.pqKeyId}`, change: (node: Node) => { node.vault = { release: releaseName(DIGEST, CONFIG), signer: named }; }, reason: NOT_THE_SIGNER },
   ]);
 
+  it("tells a failed answer's retry that the signer changed when a re-check finds OLD's address with a new ML-DSA key", async () => {
+    const { node, trust } = await trustedHardware();
+    node.pqKeyId = OTHER_KEY_ID;
+    node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(OLD, OTHER_KEY_ID) };
+    await expect(trust.recheck(pairOf(OLD))).resolves.toBe(true);
+    // The new pair failing in its turn is a failure it does not explain, and is not re-checked again at once.
+    await expect(trust.recheck(pairOf(OLD, OTHER_KEY_ID))).resolves.toBe(false);
+    await expect(trust.recheck(pairOf(OLD, OTHER_KEY_ID))).resolves.toBe(false);
+  });
+
   it("hears a change of enclave when a check attests OLD's address with a new ML-DSA key", async () => {
     const changes: string[] = [];
     const { node, trust } = await trustedHardware(changes);

@@ -40,8 +40,8 @@ export class NodeTrust {
   private vaultHeard = 0;
   /** Whether the verdict now is a refusal a read of the vault naming the enclave would lift, so a read that comes later decides again (monkey-trading/console#379). */
   private vaultLifts = false;
-  /** The address whose last failed answer a re-verification did not explain, and when: it is not re-verified again for a while. */
-  private suspect: { signer: string; at: number } | null = null;
+  /** The signer pair whose last failed answer a re-verification did not explain, and when: it is not re-verified again for a while. */
+  private suspect: { signer: SignerPair; at: number } | null = null;
   /** The signer the node says the vault names (monkey-trading/console#280). */
   private readonly naming: SignerNaming;
 
@@ -104,15 +104,15 @@ export class NodeTrust {
 
   /**
    * An answer failed to verify under `failed`. Verifies the node's attestation again and says
-   * whether it now names another address; the caller may then retry once.
+   * whether it now names another signer pair; the caller may then retry once.
    */
-  async recheck(failed: string): Promise<boolean> {
+  async recheck(failed: SignerPair): Promise<boolean> {
     const now = this.deps.nowMs();
-    // A node that keeps failing under the same address is not asked for its attestation on every failure.
-    if (this.suspect?.signer === failed && now - this.suspect.at < RECHECK_COOLDOWN_MS) return false;
+    // A node that keeps failing under the same pair is not asked for its attestation on every failure.
+    if (this.suspect !== null && samePair(this.suspect.signer, failed) && now - this.suspect.at < RECHECK_COOLDOWN_MS) return false;
     this.signerIdentity = null;
     const verified = await this.verify().then(() => this.signerIdentity);
-    const changed = verified !== null && verified.address !== failed;
+    const changed = verified !== null && !samePair(verified, failed);
     this.suspect = changed ? null : { signer: failed, at: now };
     return changed;
   }

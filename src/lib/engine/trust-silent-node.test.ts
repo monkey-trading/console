@@ -58,7 +58,7 @@ describe("a node that states no signer under another node's later word (monkey-t
     for (const provider of PROVIDERS) {
       const { trust, held } = await silentNode(provider);
       held.address = KC;
-      await expect(trust.recheck(KA), provider).resolves.toBe(false);
+      await expect(trust.recheck(pairOf(KA)), provider).resolves.toBe(false);
       expect(trust.status, provider).toEqual({ kind: "unverified", reason: SIGNER_AWAITING_VAULT });
       expect(trust.refuses(pairOf(KC)), provider).toBe(true);
       await expect(trust.signer(), provider).rejects.toThrow(SIGNER_AWAITING_VAULT);
@@ -69,7 +69,7 @@ describe("a node that states no signer under another node's later word (monkey-t
     for (const provider of PROVIDERS) {
       const { trust, held } = await silentNode(provider);
       held.address = KB;
-      await expect(trust.recheck(KA), provider).resolves.toBe(true);
+      await expect(trust.recheck(pairOf(KA)), provider).resolves.toBe(true);
       expect(trust.status.kind, provider).toBe(provider === "mock" ? "mock" : "attested");
     }
   });
@@ -79,7 +79,7 @@ describe("a node that states no signer under another node's later word (monkey-t
       const { trust, held, vault, release } = await silentNode(provider);
       held.address = KC;
       vault.facts = { release, signer: pairOf(KC) };
-      await expect(trust.recheck(KA), provider).resolves.toBe(true);
+      await expect(trust.recheck(pairOf(KA)), provider).resolves.toBe(true);
       expect(trust.status.kind, provider).toBe(provider === "mock" ? "mock" : "verified");
     }
   });
@@ -118,7 +118,7 @@ describe("a node moved to under a signer the visit heard before (monkey-trading/
       // The wallet goes, and the enclave answers under KC.
       vault.facts = null;
       held.address = KC;
-      await expect(trust.recheck(KB), provider).resolves.toBe(false);
+      await expect(trust.recheck(pairOf(KB)), provider).resolves.toBe(false);
       expect(trust.status, provider).toEqual({ kind: "unverified", reason: SIGNER_AWAITING_VAULT });
     }
   });

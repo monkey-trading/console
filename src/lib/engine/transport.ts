@@ -104,7 +104,7 @@ export class SignedTransport {
     try {
       return await this.attempt("GET", path, null, signer);
     } catch (error) {
-      if (!(error instanceof SignatureError) || !(await this.deps.trust.recheck(signer.address))) throw error;
+      if (!(error instanceof SignatureError) || !(await this.deps.trust.recheck(signer))) throw error;
       // The enclave restarted and the new attestation verified: answer the same request again under it.
       return this.attempt("GET", path, null, await this.deps.trust.signer());
     }
