@@ -200,7 +200,9 @@ or from the file that `VENDOR_KEYS_FILE` names. Each line sets one key as `NAME=
 - `MASSIVE_API_KEY` opens Massive's foreign exchange, futures and stock feeds;
 - `TRADERMADE_API_KEY` opens TraderMade's foreign exchange feed;
 - `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY` together open Alpaca's consolidated stock feed. When the
-  file sets only one of the two, the stack refuses to start and names the missing one.
+  file sets only one of the two, the stack refuses to start and names the missing one. The engine
+  repository must be recent enough for its trading server to read Alpaca's keys from the
+  environment, and the stack refuses to start with an older one.
 
 Alpaca's consolidated feed needs a paid market data plan. The free plan's IEX feed is not the feed
 that the trading server reads.
@@ -218,9 +220,9 @@ A market is priced once as many of its sources quote it as its price rules requi
 | Development (`config/dev.toml`) | BTC-USD, ETH-USD | EUR-USD, AAPL | US500, DE40, XAU-USD, WTI |
 | Launch (`config/production-genesis.toml`) | BTC-USD, ETH-USD, SOL-USD | The foreign exchange, index, commodity and share markets | None |
 
-The development genesis's index and commodity markets list futures contracts that the vendors'
-template does not quote, so they stay unpriced. The summary names every market that is left
-unpriced.
+The vendors' template quotes the index and commodity markets only through their futures contracts.
+The development genesis lists no futures contracts, so no vendor connection quotes those markets,
+and they stay unpriced. The summary names every market that is left unpriced.
 
 ### Fewer sources with MIN_SOURCES=1
 
@@ -234,8 +236,8 @@ MIN_SOURCES=1 ./scripts/dev-local-stack.sh
 The setting lowers the least number of sources to one for each market that the stack's feeds quote
 from fewer sources than the genesis requires. It changes only the stack's copy of the genesis, and
 the engine's genesis file stays as it is. With the launch genesis, Alpaca's key pair alone then
-prices the 20 share markets. Massive's key alone prices the foreign exchange, index and commodity
-markets, and TraderMade's key alone prices the foreign exchange markets. The crypto markets keep
+prices the 20 share markets. Massive's key alone prices the foreign exchange, index, commodity and
+share markets, and TraderMade's key alone prices the foreign exchange markets. The crypto markets keep
 both venues, which need no key. The summary says that the setting is on, and names each market that
 is priced from a single source.
 

@@ -385,6 +385,9 @@ if vendor_key_set MASSIVE_API_KEY; then vendors+="massive,"; fi
 if vendor_key_set TRADERMADE_API_KEY; then vendors+="tradermade,"; fi
 # Alpaca's feed takes a key ID and its secret key together.
 if vendor_key_set ALPACA_KEY_ID && vendor_key_set ALPACA_SECRET_KEY; then
+  # An engine that reads Alpaca's pair only as delivered secrets refuses the environment fields the stack writes.
+  grep -q 'key_id_env' "$engine_dir/crates/node/src/config/feeds.rs" ||
+    die "the engine checkout at $engine_dir reads no Alpaca key pair from the environment (key_pair.key_id_env): update it, or remove ALPACA_KEY_ID and ALPACA_SECRET_KEY from $vendor_keys_file"
   vendors+="alpaca,"
 elif vendor_key_set ALPACA_KEY_ID; then
   die "$vendor_keys_file sets ALPACA_KEY_ID but not ALPACA_SECRET_KEY, and Alpaca's feed takes both"
@@ -607,6 +610,7 @@ from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, os.environ["STACK_SCRIPTS"])
+from stack_feeds import lower_min_sources, single_source, sources_by_market, vendor_connections  # noqa: E402
 from stack_toml import dumps  # noqa: E402
 
 config, work, rpc, api, metrics, console, access, relayer, source, registry, staking, lens, schedule, vote, ttl, logheads, heads_relayer, genesis_file, launch, deployment, factory, init_code_hash, sub_account_code, vendors, template, launch_genesis, min_sources_setting = sys.argv[1:]
@@ -664,29 +668,14 @@ crypto = [(m["id"], m["symbol"]) for m in genesis["markets"] if m.get("asset_cla
 # markets of this genesis they quote, matched by symbol, and each futures contract the market lists; the node reads the key
 # from its environment (`api_key_env`, and Alpaca's pair through `key_pair`'s `_env` fields), which the stack sets for the
 # engine processes alone.
-vendor_connections = []
-launch_symbols = {m["id"]: m["symbol"] for m in tomllib.loads(Path(launch_genesis).read_text())["genesis"]["markets"]}
-by_symbol = {m["symbol"]: m for m in genesis["markets"]}
-key_env = {"massive": {"api_key_env": "MASSIVE_API_KEY"}, "tradermade": {"api_key_env": "TRADERMADE_API_KEY"},
-           "alpaca": {"key_pair": {"key_id_env": "ALPACA_KEY_ID", "secret_key_env": "ALPACA_SECRET_KEY"}}}
-for conn in tomllib.loads(Path(template).read_text())["feeds"]["venues"]["connections"]:
-    if conn["venue"] not in vendors.split(","):
-        continue
-    symbols = []
-    for quoted in conn["symbols"]:
-        market = by_symbol.get(launch_symbols.get(quoted["market"]))
-        listed = {c["contract"] for c in market.get("contracts", [])} if market else set()
-        if market and ("contract" not in quoted or quoted["contract"] in listed):
-            symbols.append({**quoted, "market": market["id"]})
-    if symbols:
-        added = {k: v for k, v in conn.items() if k not in ("api_key_secret", "key_pair")}
-        vendor_connections.append({**added, **key_env[conn["venue"]], "symbols": symbols})
-if crypto or vendor_connections:
+connections = vendor_connections(tomllib.loads(Path(template).read_text()),
+                                 tomllib.loads(Path(launch_genesis).read_text())["genesis"], genesis, set(vendors.split(",")))
+if crypto or connections:
     cfg["feeds"]["provider"] = "venues"
     for conn in cfg["feeds"]["venues"]["connections"]:
         slash = conn["venue"] == "kraken"
         conn["symbols"] = [{"market": i, "symbol": sym.replace("-", "/") if slash else sym} for i, sym in crypto]
-    cfg["feeds"]["venues"]["connections"] = [c for c in cfg["feeds"]["venues"]["connections"] if c["symbols"]] + vendor_connections
+    cfg["feeds"]["venues"]["connections"] = [c for c in cfg["feeds"]["venues"]["connections"] if c["symbols"]] + connections
 else:
     # No venue quotes a market here: the mock feed with no mids quotes nothing, and the engine refuses a venue with no symbols.
     cfg["feeds"]["provider"] = "mock"
@@ -713,17 +702,11 @@ cfg["access"] = {"source": source, "endpoint": f"http://127.0.0.1:{access}", "ti
 # The distinct sources the stack's feeds quote each market from. With MIN_SOURCES=1, the stack's copy of the genesis lets a
 # market that at least one but fewer than its price rules need quote take its price from one source; the crypto markets,
 # which both keyless venues quote, keep their rule.
-sources = {}
-for conn in cfg["feeds"].get("venues", {}).get("connections", []):
-    for quoted in conn["symbols"]:
-        sources.setdefault(quoted["market"], set()).add(conn["venue"])
+sources = sources_by_market(cfg["feeds"].get("venues", {}).get("connections", []))
 if min_sources_setting == "1":
-    for market in genesis["markets"]:
-        if 0 < len(sources.get(market["id"], ())) < market["price_rules"]["min_sources"]:
-            market["price_rules"]["min_sources"] = 1
+    lower_min_sources(genesis, sources)
 min_sources = {m["id"]: m["price_rules"]["min_sources"] for m in genesis["markets"]}
-single = [m["symbol"] for m in genesis["markets"] if len(sources.get(m["id"], ())) == 1 and min_sources[m["id"]] == 1]
-Path(work, "single-source").write_text(", ".join(single) + "\n")
+Path(work, "single-source").write_text(", ".join(single_source(genesis, sources)) + "\n")
 
 Path(work, "node.toml").write_text(dumps(cfg))
 # What the summary says of the charts: the markets whose history the backfill seeds.

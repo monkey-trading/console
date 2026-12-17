@@ -3,7 +3,8 @@
 # with decoy values of the same variables exported into the stack's own environment, as a calling shell might export them,
 # and checks that the file's keys reach the engine's environment alone: the engine process holds the file's
 # MASSIVE_API_KEY, TRADERMADE_API_KEY, ALPACA_KEY_ID and ALPACA_SECRET_KEY and no decoy, the console's processes hold none of
-# those variables, and no file in the stack's work directory holds a key's value. macOS shows no environment for a process that renames itself, as Next.js's server does, so the check reads
+# those variables, and no file in the stack's work directory holds a key's value. First it checks that a keys file setting
+# only half of Alpaca's pair stops the stack before it builds anything, naming the missing half. macOS shows no environment for a process that renames itself, as Next.js's server does, so the check reads
 # every process of the console's process group that shows one, which includes the `next` process the stack starts and the
 # server inherits its environment from. It runs on config/anvil.toml's genesis, whose markets are crypto alone, so the node opens no
 # vendor connection and nothing reaches a vendor. It prints variable names, never their values.
@@ -53,6 +54,27 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Starts the stack with a keys file setting only `$1` of Alpaca's pair, and requires it to stop at once, naming `$2`.
+half_pair_refused() {
+  local pid
+  printf '%s\n' "$1=fake-half-pair-for-a-local-check" >"$work/half.env"
+  VENDOR_KEYS_FILE="$work/half.env" STACK_INFO_FILE="$work/half.json" \
+    python3 -c 'import os, sys; os.setpgid(0, 0); os.execv(sys.argv[1], sys.argv[1:])' "$root/scripts/dev-local-stack.sh" \
+    >"$work/half.log" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 120); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    die "the stack did not stop within a minute with only $1 of Alpaca's pair set"
+  fi
+  if wait "$pid"; then die "the stack started with only $1 of Alpaca's pair set"; fi
+  grep -q "sets $1 but not $2" "$work/half.log" || die "the stack's refusal with only $1 set does not name $2"
+}
+echo "==> Check that half of Alpaca's pair stops the stack, naming the missing half"
+half_pair_refused ALPACA_KEY_ID ALPACA_SECRET_KEY
+half_pair_refused ALPACA_SECRET_KEY ALPACA_KEY_ID
 
 echo "==> Start the stack with fake vendor keys on $GENESIS_FILE (API port $API_PORT)"
 python3 -c 'import os, sys; os.setpgid(0, 0); os.execv(sys.argv[1], sys.argv[1:])' "$root/scripts/dev-local-stack.sh" \
