@@ -1680,8 +1680,9 @@ Vendor feeds       $vendor_line
 Unpriced markets   ${unfed:-none} (too few of the stack's feeds quote them: a vendor opens no connection without its key, the
                    trading server takes Alpaca's keys only as delivered secrets, which the stack does not deliver, and its
                    vendor sources accept their own domains only, so no local stand-in can quote them)
-Chart history      ${backfilled:-None}${backfilled:+: seeded at start from Coinbase's public candles, 60 days of minutes and two years of
-                   hours and days, each seeded bar marked as seeded; the other markets' charts start with the log}.
+Chart history      ${backfilled:-None}${backfilled:+: loaded in the first minutes from Coinbase's public candles, one market at a time,
+                   60 days of minutes and two years of hours and days, each seeded bar labelled seeded_from_provider in the
+                   node's marks answers; the other markets' charts start with the log}.
 Bets               $bets_line
 Sub-accounts       The factory $sub_account_factory derives each sub-account's address; the Accounts page
                    opens sub-accounts and moves cash between them.

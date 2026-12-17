@@ -47,12 +47,14 @@ development genesis take their prices from market-data vendors, as
 emissions and staking, and posts a checkpoint to the vault every 1,000 instructions, so that
 withdrawals and MONKEY claims can be paid on the chain.
 
-The trading server seeds its charts' history at start from Coinbase's public candles, which need no
-key. It loads 60 days of one-minute bars and two years of hourly and daily bars for each crypto
-market that Coinbase quotes, and the chart marks each seeded bar as seeded. The summary names the
-markets whose history is seeded, and the other markets' charts start with the stack. With the
-two-engine and rotation options, every engine seeds its own history, including a member that is
-following the operator.
+The trading server seeds its charts' history from Coinbase's public candles, which need no key. In
+the first minutes after it starts, it loads 60 days of one-minute bars and two years of hourly and
+daily bars for each crypto market that Coinbase quotes, one market at a time. Its marks answers
+label each seeded bar `seeded_from_provider`, and its log records each market's backfill as it
+completes or fails. A chart opened before its market's history has loaded shows that history once
+the page is reloaded. The summary names the markets whose history is seeded, and the other markets'
+charts start with the stack. With the two-engine and rotation options, every engine seeds its own
+history, including a member that is following the operator.
 
 The trading server lists binary bets once the operator has set each underlying's volatility level.
 The stack therefore runs the engine's volatility worker, `engine admin sync-binary-vol --watch`,
@@ -398,7 +400,9 @@ engines share one clock.
 The first engine seals new keys, and the timelock installs its enclave as the vault's signer pair,
 as in the two-engine option. The second engine, at `https://127.0.0.1:8081`, and the third, at
 `https://127.0.0.1:8082`, start as members and follow it. Each engine posts its checkpoints and
-log heads through relayers of its own, and runs a liveness caller.
+log heads through relayers of its own, and runs a liveness caller. Each member loads the chart
+history again whenever it goes back to following, so with five-minute turns the stack requests
+Coinbase's candles every few minutes for as long as it runs.
 
 Each engine also seals a standby key pair. Once the vault's signer has vouched for that pair with
 both of its keys, the engine writes the registration, and the stack sends it from the engine's
