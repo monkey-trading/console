@@ -34,14 +34,16 @@ interface Node {
   verifies: boolean;
   /** The PQ key id the node's quote attests beside OLD. */
   pqKeyId: string;
+  /** How many times a check has asked the node for its attestation. */
+  attestationReads: number;
 }
 
 /** A hardware node trusted under OLD, whose vault, collateral and quote each test then changes; `changes` hears each change of enclave. */
 async function trustedHardware(changes: string[] = []) {
-  const node: Node = { answers: true, vault: { release: releaseName(DIGEST, CONFIG), signer: pairOf(OLD) }, collateral: "{}", held: Promise.resolve(), asked: () => {}, verifies: true, pqKeyId: MOCK_PQ_KEY_ID };
+  const node: Node = { answers: true, vault: { release: releaseName(DIGEST, CONFIG), signer: pairOf(OLD) }, collateral: "{}", held: Promise.resolve(), asked: () => {}, verifies: true, pqKeyId: MOCK_PQ_KEY_ID, attestationReads: 0 };
   const verifier: Verifier = { ...dev, verifyAttestation: () => (node.verifies ? { ok: true, enclave: { address: OLD, pqKeyId: node.pqKeyId, pqPublicKey: MOCK_PQ_KEY, release: "test-release-v1", config: "attested" } } : { ok: false, reason: "the quote does not verify" }) };
   const trust = new NodeTrust({
-    attestation: async () => { if (!node.answers) throw new Error("The server did not respond."); return HARDWARE; }, collateral: async () => { node.asked(); await node.held; return node.collateral; }, verifier: async () => verifier, releases: [RELEASE], devDigests: [], acceptsMock: false, nowMs: () => 0,
+    attestation: async () => { node.attestationReads += 1; if (!node.answers) throw new Error("The server did not respond."); return HARDWARE; }, collateral: async () => { node.asked(); await node.held; return node.collateral; }, verifier: async () => verifier, releases: [RELEASE], devDigests: [], acceptsMock: false, nowMs: () => 0,
     vaultFacts: () => (node.vault === null ? null : Promise.resolve(node.vault)), onStatus: () => {}, onEnclaveChanged: () => { changes.push(node.pqKeyId); },
   });
   await trust.verify();
@@ -63,9 +65,25 @@ describe("the vault naming another signer than the enclave trusted last", () => 
     node.pqKeyId = OTHER_KEY_ID;
     node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(OLD, OTHER_KEY_ID) };
     await expect(trust.recheck(pairOf(OLD))).resolves.toBe(true);
-    // The new pair failing in its turn is a failure it does not explain, and is not re-checked again at once.
+  });
+
+  it("re-verifies the first failure under OLD's address with a new ML-DSA key while OLD's own pair waits out its cooldown, and not the next within the cooldown", async () => {
+    const { node, trust } = await trustedHardware();
+    const reads = [node.attestationReads];
+    // A failure that re-verifies unchanged holds OLD's own pair back for the cooldown.
+    await expect(trust.recheck(pairOf(OLD))).resolves.toBe(false);
+    reads.push(node.attestationReads);
+    node.pqKeyId = OTHER_KEY_ID;
+    node.vault = { release: releaseName(DIGEST, CONFIG), signer: pairOf(OLD, OTHER_KEY_ID) };
+    await trust.verify();
+    reads.push(node.attestationReads);
+    // The new pair's failure is not the one OLD's pair is held back for: it is re-verified, unchanged, and held back in its turn.
     await expect(trust.recheck(pairOf(OLD, OTHER_KEY_ID))).resolves.toBe(false);
+    reads.push(node.attestationReads);
     await expect(trust.recheck(pairOf(OLD, OTHER_KEY_ID))).resolves.toBe(false);
+    reads.push(node.attestationReads);
+    // One read each for the first check, OLD's recheck, the check that takes the new pair and its first recheck; none for its second.
+    expect(reads).toEqual([1, 2, 3, 4, 4]);
   });
 
   it("hears a change of enclave when a check attests OLD's address with a new ML-DSA key", async () => {
