@@ -659,7 +659,7 @@ rpc_up() {
 }
 poll 30 rpc_up || die "Anvil did not answer on $rpc"
 
-step "Deploy the mock USDC, a governance timelock, the vault and the MONKEY minter"
+step "Deploy the mock USDC, a governance timelock, the ML-DSA-65 stack, the vault and the MONKEY minter"
 step_log="$work/deploy.log"
 # `--constructor-args` takes every argument after it, so the contract and its arguments go last.
 create() {
@@ -672,13 +672,27 @@ governance="$(create --private-key "$house_key" \
   dependencies/@openzeppelin-contracts-5.7.0/governance/TimelockController.sol:TimelockController \
   --constructor-args 1 "[$deployer]" '[0x0000000000000000000000000000000000000000]' \
   0x0000000000000000000000000000000000000000)"
+# The vault takes its first signer as a pair, and checks each checkpoint's and withdrawal authorization's ML-DSA-65
+# half through `PqVerifier`, so that stack and the mock enclave's key blob deploy first, from an account of their
+# own (Anvil's seventh) that leaves the addresses config/anvil.toml names where they were.
+# shellcheck source=/dev/null
+source "$engine_dir/scripts/dev-pq-stack.sh"
+pq_deployer_key="$(key 6)"
+pushd "$engine_dir/contracts" >/dev/null
+deploy_pq_stack "$pq_deployer_key" 2>>"$step_log" || die "the ML-DSA-65 stack did not deploy (see $step_log)"
+mock_pq_id="$(deploy_pq_key "$pq_deployer_key" "$(mock_enclave_pq_key)" 2>>"$step_log")" ||
+  die "the mock enclave's ML-DSA-65 key blob did not deploy (see $step_log)"
+popd >/dev/null
 deployed_vault="$(create --private-key "$deployer_key" src/Vault.sol:Vault \
-  --constructor-args "$deployed_usdc" "$enclave" "$governance" "$governance" \
+  --constructor-args "$deployed_usdc" "$enclave" "$mock_pq_id" "$pq_verifier" "$governance" "$governance" \
   "$vault_exit_period" "$vault_claim_window" "$vault_stale_after")"
 # The minter deploys the MONKEY token, which only it mints, and mints it against the vault's checkpoints
-# once the timelock names the vault.
+# once the timelock names the vault. It takes the emission schedule's start, in seconds, which the node holds the
+# operator's signed `init-emissions` to: a whole minute ahead, past the node's start, so the engine accepts it.
+emissions_start_secs=$((($(date +%s) / 60 + 4) * 60))
+emissions_start="$(python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(int(sys.argv[1]))))' "$emissions_start_secs")"
 deployed_minter="$(create --private-key "$deployer_key" src/MonkeyMinter.sol:MonkeyMinter \
-  --constructor-args "$governance" "$monkey_period_budget")"
+  --constructor-args "$governance" "$monkey_period_budget" "$emissions_start_secs")"
 [[ "$(lower "$deployed_usdc")" == "$usdc" ]] || die "the mock USDC deployed at $deployed_usdc, not at $usdc as config/anvil.toml names"
 [[ "$(lower "$deployed_vault")" == "$vault" ]] || die "the vault deployed at $deployed_vault, not at $vault as config/anvil.toml names"
 [[ "$(lower "$deployed_minter")" == "$minter" ]] || die "the minter deployed at $deployed_minter, not at $minter as config/anvil.toml names"
@@ -687,13 +701,17 @@ vault="$deployed_vault"
 minter="$deployed_minter"
 signer="$(cast call "$vault" 'checkpointSigner()(address)' --rpc-url "$rpc")"
 [[ "$(lower "$signer")" == "$(lower "$enclave")" ]] || die "the vault's signer is $signer, not the mock enclave $enclave"
+signer_pq="$(cast call "$vault" 'checkpointSignerPq()(bytes32)' --rpc-url "$rpc")"
+[[ "$(lower "$signer_pq")" == "$(lower "$mock_pq_id")" ]] || die "the vault's PQ key id is $signer_pq, not the mock enclave's $mock_pq_id"
 monkey="$(cast call "$minter" 'monkey()(address)' --rpc-url "$rpc")"
 
 step "Deploy the operator registry, which deploys the MONKEY staking contract, and its lens"
 # The deployer is the initial operator, and rotation is off at deployment: no election moves the
 # operator key, which stays the dev config's (with SECOND_ENGINE=1, rotation goes on below). The election parameters are development values, as
 # in the engine's election scenario, within the bounds given after them.
-initial_operator="($deployer,$(hex_bytes d0 48),$(hex_bytes c0 32))"
+# Its admin key's PQ key id is the dev operator's published ML-DSA-65 key's, which the constructor requires.
+operator_pq_id="$(jq -er .key_id "$engine_dir/config/dev-operator-pq.json")"
+initial_operator="($deployer,$operator_pq_id,$(hex_bytes d0 48),$(hex_bytes c0 32))"
 mon=000000000000000000
 # `OperatorRegistry.Parameters`: epoch, finality margin, eligibility and quorum shares, most candidates,
 # least self-bond, liveness timeout.
@@ -703,7 +721,7 @@ maximums="(2592000,86400,10000,10000,100,1000000$mon,2592000)"
 if [[ "$second_engine" == 1 ]]; then
   # The first engine's own operator key and release are the operator in effect, so the vault's
   # release, which follows the registry once rotation is on, names what the first engine runs.
-  initial_operator="($operator,$first_digest,$first_config_hash)"
+  initial_operator="($operator,$operator_pq_id,$first_digest,$first_config_hash)"
   parameters="($registry_epoch_secs,60,500,2000,10,${candidate_bond_monkey}$mon,604800)"
 fi
 deployed_registry="$(create --private-key "$deployer_key" src/OperatorRegistry.sol:OperatorRegistry \
@@ -1137,12 +1155,15 @@ poll "$genesis_wait" genesis_applied || die "genesis did not apply within $((gen
 # key is the published local test key 0x4242...42 (config/test-keys.toml).
 tls_pin="$(curl -sk --max-time 5 "$api/v1/attestation" | jq -r '.tls_public_key_sha256')"
 printf '%s\n' "4242424242424242424242424242424242424242424242424242424242424242" >"$work/operator.key"
-# The engine refuses a start before its sequenced time, so a local clock behind the node's
-# trusted one can need a later start: retry a bounded few times, each with the next minute.
+# The config names the operator's ML-DSA-65 key, which signs every admin command beside the ECDSA key: the dev key's
+# published file, under its published passphrase (config/test-keys.toml).
+printf '%s\n' "published dev passphrase" >"$work/operator-pq.pass"
+# The minter fixed the emission start at its deployment, a few minutes ahead, and the node holds
+# init-emissions to it, so each of a bounded few retries sends that same start.
 emissions_applied=""
 for _attempt in 1 2 3; do
-  emissions_start="$(python3 -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime((int(time.time()) // 60 + 1) * 60)))')"
   if "$engine" admin --config "$work/node.toml" --node "$api" --pin "$tls_pin" --key-file "$work/operator.key" \
+    --pq-key-file "$engine_dir/config/dev-operator-pq.json" --pq-passphrase-file "$work/operator-pq.pass" \
     init-emissions --start "$emissions_start" --period-budget "$monkey_period_budget" >>"$step_log" 2>&1; then
     emissions_applied=yes
     break
@@ -1159,6 +1180,7 @@ staking_applied=""
 for _attempt in 1 2 3; do
   staking_start="$(python3 -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime((int(time.time()) // 60 + 1) * 60)))')"
   if "$engine" admin --config "$work/node.toml" --node "$api" --pin "$tls_pin" --key-file "$work/operator.key" \
+    --pq-key-file "$engine_dir/config/dev-operator-pq.json" --pq-passphrase-file "$work/operator-pq.pass" \
     init-staking --start "$staking_start" --liquidity-floor "$staking_floor_usdc" \
     --epoch-ms $((staking_epoch_secs * 1000)) --cooldown-ms $((staking_cooldown_secs * 1000)) >>"$step_log" 2>&1; then
     staking_applied=yes

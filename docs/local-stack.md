@@ -29,7 +29,7 @@ npm ci
 
 The script builds the trading server, then starts:
 
-- an Anvil chain, chain id 31337, on port 8545, with a mock USDC token, the vault and the MONKEY minter, which mints MONKEY against the vault's checkpoints;
+- an Anvil chain, chain id 31337, on port 8545, with a mock USDC token, the vault and the MONKEY minter, which mints MONKEY against the vault's checkpoints; the vault names the trading server's signing keys as a pair, its address and its ML-DSA-65 key, and checks the ML-DSA-65 signatures through a verifier deployed beside it;
 - the operator registry, which deploys the MONKEY staking contract as the launch deployment does,
   with operator rotation off;
 - 5,000,000 mock USDC of house capital in the vault, and 100,000 mock USDC in a development wallet;
@@ -164,7 +164,7 @@ each one:
 - the staking period and the unstake cooldown, to five minutes each;
 - the liquidity floor, to 10,000 USDC, because the house starts empty;
 - the timelock's delay, to one second;
-- the start of emissions and staking, to the next minute.
+- the start of emissions, to a whole minute about four minutes after the contracts deploy, and the start of staking, to the next minute.
 
 `./scripts/dev-local-stack-ctl.sh status` names the genesis that the stack runs, and
 `./scripts/dev-local-stack-ctl.sh fund-house` adds capital to the empty house, 100,000 mock USDC
