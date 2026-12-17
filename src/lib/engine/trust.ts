@@ -224,10 +224,10 @@ export class NodeTrust {
   }
 
   /** Whether a signer's answers are refused: another signer was named since it was verified. */
-  refuses = (signer: string): boolean => this.naming.refuses(signer);
+  refuses = (signer: SignerPair): boolean => this.naming.refuses(signer);
 
   /** Why a signer's answers are refused, as the error that refuses them says it. */
-  whyRefused = (signer: string): string => this.naming.why(signer);
+  whyRefused = (signer: SignerPair): string => this.naming.why(signer);
 
   /**
    * Why a dev build refuses its mock node, or whether the vault judged it. With stand-in digests named, the mock node passes

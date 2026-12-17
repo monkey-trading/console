@@ -418,7 +418,8 @@ step_log="$work/forge-build.log"
 (cd "$engine_dir/contracts" && nice -n 10 forge build) >"$step_log" 2>&1 || die "the contracts did not build"
 
 # Anvil's default test mnemonic: account 0 deploys and signs the synthetic access source's
-# screenings, 1 is the dev wallet, 2 funds the house, 8 deploys the registry lens (and, with SECOND_ENGINE=1,
+# screenings, 1 is the dev wallet, 2 funds the house, 6 deploys the ML-DSA-65 verifier stack and the mock enclave's key (and,
+# with GOVERNANCE=1, is the third candidate), 8 deploys the registry lens (and, with SECOND_ENGINE=1,
 # LogHeads), 9 relays checkpoints and, with SECOND_ENGINE=1, account 10 relays log heads. With ROTATION=1, 11
 # and 12 relay the second engine's checkpoints and log heads, 13 and 14 the third's, and 15, 16 and 17 are
 # the three engines' liveness callers.
@@ -673,8 +674,8 @@ governance="$(create --private-key "$house_key" \
   --constructor-args 1 "[$deployer]" '[0x0000000000000000000000000000000000000000]' \
   0x0000000000000000000000000000000000000000)"
 # The vault takes its first signer as a pair, and checks each checkpoint's and withdrawal authorization's ML-DSA-65
-# half through `PqVerifier`, so that stack and the mock enclave's key blob deploy first, from an account of their
-# own (Anvil's seventh) that leaves the addresses config/anvil.toml names where they were.
+# half through `PqVerifier`, so that stack and the mock enclave's key blob deploy first, from account 6, whose
+# transactions leave the addresses config/anvil.toml names where they were.
 # shellcheck source=/dev/null
 source "$engine_dir/scripts/dev-pq-stack.sh"
 pq_deployer_key="$(key 6)"
@@ -688,8 +689,9 @@ deployed_vault="$(create --private-key "$deployer_key" src/Vault.sol:Vault \
   "$vault_exit_period" "$vault_claim_window" "$vault_stale_after")"
 # The minter deploys the MONKEY token, which only it mints, and mints it against the vault's checkpoints
 # once the timelock names the vault. It takes the emission schedule's start, in seconds, which the node holds the
-# operator's signed `init-emissions` to: a whole minute ahead, past the node's start, so the engine accepts it.
-emissions_start_secs=$((($(date +%s) / 60 + 4) * 60))
+# operator's signed `init-emissions` to: a whole minute ten minutes ahead, past the rest of the start-up, since the
+# engine refuses a start its sequenced time has passed.
+emissions_start_secs=$((($(date +%s) / 60 + 10) * 60))
 emissions_start="$(python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(int(sys.argv[1]))))' "$emissions_start_secs")"
 deployed_minter="$(create --private-key "$deployer_key" src/MonkeyMinter.sol:MonkeyMinter \
   --constructor-args "$governance" "$monkey_period_budget" "$emissions_start_secs")"
@@ -1149,8 +1151,8 @@ genesis_wait=120
 # key the stack registers once the first engine has vouched for it.
 if [[ "$rotation" == 1 ]]; then genesis_wait=300; fi
 poll "$genesis_wait" genesis_applied || die "genesis did not apply within $((genesis_wait / 60)) minutes"
-# The operator's signed schedule, taken once by a fresh log: period 0 at the next whole minute
-# with the period budget the minter deployed with, which the node reconciles against the MONKEY
+# The operator's signed schedule, taken once by a fresh log: period 0 at the start and with the period budget the minter
+# deployed with, which the node reconciles against the MONKEY
 # cap before it sequences this (a budget the cap was not derived from is refused). The operator
 # key is the published local test key 0x4242...42 (config/test-keys.toml).
 tls_pin="$(curl -sk --max-time 5 "$api/v1/attestation" | jq -r '.tls_public_key_sha256')"
@@ -1158,8 +1160,10 @@ printf '%s\n' "4242424242424242424242424242424242424242424242424242424242424242"
 # The config names the operator's ML-DSA-65 key, which signs every admin command beside the ECDSA key: the dev key's
 # published file, under its published passphrase (config/test-keys.toml).
 printf '%s\n' "published dev passphrase" >"$work/operator-pq.pass"
-# The minter fixed the emission start at its deployment, a few minutes ahead, and the node holds
-# init-emissions to it, so each of a bounded few retries sends that same start.
+# The minter fixed the emission start at its deployment, and the node holds init-emissions to it, so each of a
+# bounded few retries sends that same start, and a start-up slow enough to pass it stops here, saying so.
+(($(date +%s) < emissions_start_secs - 30)) ||
+  die "the start-up took past the emission start, $emissions_start, that the minter was deployed with; start the stack again"
 emissions_applied=""
 for _attempt in 1 2 3; do
   if "$engine" admin --config "$work/node.toml" --node "$api" --pin "$tls_pin" --key-file "$work/operator.key" \
@@ -1358,7 +1362,7 @@ if [[ "$launch" == 1 ]]; then
                    Shortened to be watchable: the staking epoch ($((staking_epoch_secs / 60)) minutes from $staking_start, not $((launch_epoch / 86400)) day
                    from $launch_start), the unstake cooldown ($((staking_cooldown_secs / 60)) minutes, not $((launch_cooldown / 86400)) days), the
                    liquidity floor ($staking_floor_usdc USDC, not $launch_floor), the timelock's delay (1 second, not
-                   $((launch_timelock_delay / 86400)) days), and the start of emissions and staking (the next minute). The house starts with no
+                   $((launch_timelock_delay / 86400)) days), and the start of emissions (about ten minutes after the contracts deploy) and of staking (the next minute). The house starts with no
                    capital, as at launch: \`dev-local-stack-ctl.sh fund-house\` or clients' losses fill it."
 fi
 withdrawals_line="The engine approves a withdrawal; the next checkpoint (every 1000 commands, within

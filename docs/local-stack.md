@@ -164,7 +164,7 @@ each one:
 - the staking period and the unstake cooldown, to five minutes each;
 - the liquidity floor, to 10,000 USDC, because the house starts empty;
 - the timelock's delay, to one second;
-- the start of emissions, to a whole minute about four minutes after the contracts deploy, and the start of staking, to the next minute.
+- the start of emissions, to a whole minute about ten minutes after the contracts deploy, and the start of staking, to the next minute.
 
 `./scripts/dev-local-stack-ctl.sh status` names the genesis that the stack runs, and
 `./scripts/dev-local-stack-ctl.sh fund-house` adds capital to the empty house, 100,000 mock USDC

@@ -77,7 +77,7 @@ export class SignerNaming {
   private readonly keys = new Set<string>();
   /** Enclave addresses a stated signer has put aside, the key named at an earlier epoch among them, each with the reason: a node that attests one stays refused until the vault names it again at a later epoch. */
   private readonly superseded = new Map<string, string>();
-  /** Those a read of the vault put aside: only a read of the vault that names one takes it back, never a word, which may be older than the read. */
+  /** Signer pairs a read of the vault put aside, keyed by `pairKey`: only a read of the vault that names one takes it back, never a word, which may be older than the read and names an address alone. */
   private readonly vaultRefused = new Set<string>();
 
   /**
@@ -95,7 +95,7 @@ export class SignerNaming {
       // The keys named at the earlier epoch are no longer the vault's, whichever node says so.
       for (const key of this.keys) if (key !== named.address) this.superseded.set(key, SIGNER_SUPERSEDED);
       this.keys.clear();
-      if (named.address !== null && !this.vaultRefused.has(named.address)) this.superseded.delete(named.address);
+      if (named.address !== null) this.superseded.delete(named.address);
     }
     if (answer.signer.epoch === named.epoch) {
       if (answer.signer.address !== null) this.keys.add(answer.signer.address.toLowerCase());
@@ -131,11 +131,11 @@ export class SignerNaming {
     const judged = this.judge(address, claim);
     if (judged !== null) return { reason: judged.reason, vaultLifts: false };
     const unnamed = claim.signer === undefined && !vaultJudged && this.named !== null && this.named.address !== address;
-    if (!unnamed && !this.refuses(address)) return null;
-    // An answer or a scan still in flight under it is refused too.
+    if (!unnamed && !this.refuses(signer)) return null;
+    // An answer or a scan still in flight under it is refused too: by its address for a word, by its pair for a read of the vault.
     // A node put aside for a reason keeps it: it is the more specific one.
     const reason = this.superseded.get(address) ?? (unnamed ? SIGNER_AWAITING_VAULT : SIGNER_SUPERSEDED);
-    this.superseded.set(address, reason);
+    if (unnamed || this.superseded.has(address)) this.superseded.set(address, reason);
     return { reason, vaultLifts: !vaultJudged };
   }
 
@@ -143,10 +143,9 @@ export class SignerNaming {
   vaultSays(enclave: SignerPair, signer: SignerPair): void {
     if (samePair(enclave, signer)) {
       this.superseded.delete(enclave.address);
-      this.vaultRefused.delete(enclave.address);
+      this.vaultRefused.delete(pairKey(enclave));
     } else {
-      this.superseded.set(enclave.address, SIGNER_SUPERSEDED);
-      this.vaultRefused.add(enclave.address);
+      this.vaultRefused.add(pairKey(enclave));
     }
   }
 
@@ -165,12 +164,15 @@ export class SignerNaming {
   }
 
   /** Why `enclave` was put aside, as the reason its answers are refused with. */
-  why(enclave: string): string {
-    return this.superseded.get(enclave) ?? SIGNER_SUPERSEDED;
+  why(enclave: SignerPair): string {
+    return this.superseded.get(enclave.address) ?? SIGNER_SUPERSEDED;
   }
 
-  /** Whether `enclave` has been put aside by a stated signer. */
-  refuses(enclave: string): boolean {
-    return this.superseded.has(enclave);
+  /** Whether `enclave` has been put aside: its address by a stated signer, or its pair by a read of the vault, so a pair the vault retired stays refused when another pair keeps its address. */
+  refuses(enclave: SignerPair): boolean {
+    return this.superseded.has(enclave.address) || this.vaultRefused.has(pairKey(enclave));
   }
 }
+
+/** `pair` as one key, its two halves together. */
+const pairKey = (pair: SignerPair): string => `${pair.address} ${pair.pqKeyId}`;

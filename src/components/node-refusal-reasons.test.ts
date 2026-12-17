@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AttestationStatus } from "@/lib/engine/attestation";
 import { dev } from "@/lib/engine/live-setup";
-import { MOCK_PQ_KEY, MOCK_PQ_KEY_ID } from "@/lib/engine/test-kit";
+import { MOCK_PQ_KEY, MOCK_PQ_KEY_ID, pairOf } from "@/lib/engine/test-kit";
 import { SIGNER_AWAITING_VAULT, SIGNER_CONFLICT, SIGNER_SUPERSEDED } from "@/lib/engine/signer-naming";
 import { NodeTrust } from "@/lib/engine/trust";
 import { NotSentError } from "@/lib/engine/trust-errors";
@@ -122,12 +122,12 @@ describe("a node refused for the signer the vault names", () => {
       const node = await reach();
       const { trust } = node;
       expect(trust.status.kind).toBe("unverified");
-      expect(trust.refuses(aside)).toBe(true);
+      expect(trust.refuses(pairOf(aside))).toBe(true);
       await expect(trust.signer()).rejects.toThrow();
       await expect(trust.sendingSigner()).rejects.toBeInstanceOf(NotSentError);
       await lift(node);
       expect(trust.status.kind).toBe("attested");
-      expect(trust.refuses(lifted)).toBe(false);
+      expect(trust.refuses(pairOf(lifted))).toBe(false);
       await expect(trust.signer()).resolves.toEqual({ address: lifted, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY });
     });
   }
@@ -135,7 +135,7 @@ describe("a node refused for the signer the vault names", () => {
   it("refuses an answer in flight under the key put aside with the reason that put it aside", async () => {
     for (const { message, reach, aside } of REFUSALS) {
       const { trust } = await reach();
-      expect(trust.whyRefused(aside)).toBe(message);
+      expect(trust.whyRefused(pairOf(aside))).toBe(message);
     }
   });
 });

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { EngineError, type EngineClient } from "./client";
 import { B, named, rig, TrialClient } from "./operator-follow-kit";
 import type { NamedSigner } from "./signer-naming";
-import { settle } from "./test-kit";
+import { pairOf, settle } from "./test-kit";
 import { RefusedAnswer } from "./trust-errors";
 
 const C = "https://c.example:8443";
@@ -247,7 +247,7 @@ describe("two keys a trial's own word named at one epoch (monkey-trading/console
     // B's enclave restarts, and its next check names another key at that epoch.
     says = KB;
     await kit.follower.check();
-    expect([kit.current.heard, kit.current.naming.refuses(KA)]).toEqual([[{ epoch: 8, address: KA }, { epoch: 8, address: null }], true]);
+    expect([kit.current.heard, kit.current.naming.refuses(pairOf(KA))]).toEqual([[{ epoch: 8, address: KA }, { epoch: 8, address: null }], true]);
   });
 });
 

@@ -45,14 +45,14 @@ describe("the stream envelope", () => {
     expect(parseFrameMessage('{"type":"heartbeat","head":null}')).toEqual({ type: "heartbeat", head: null });
   });
 
-  it("reads the PQ-covered log's seal, MAC and signer entries as their offsets alone, and refuses one with no offset", () => {
+  it("reads the PQ-covered log's seal, MAC and signer entries as their offsets alone, and refuses one whose offset is missing or not a string", () => {
     const entries = [
       { offset: "1206:0", type: "pq", seq: 1205, signer: VECTORS.signer, link: `0x${"11".repeat(32)}`, prefix: `0x${"22".repeat(32)}`, signature: "AAAA" },
       { offset: "1206:1", type: "mac", tag: "ab".repeat(32) },
       { offset: "1207:0", type: "signer", pq_public_key: VECTORS.pq_public_key },
     ];
     for (const entry of entries) expect(parseFrameMessage(JSON.stringify(entry))).toEqual({ type: entry.type, offset: entry.offset });
-    for (const type of ["pq", "mac", "signer"]) expect(parseFrameMessage(JSON.stringify({ type, offset: 1206 })), type).toBeNull();
+    for (const type of ["pq", "mac", "signer"]) expect([parseFrameMessage(JSON.stringify({ type, offset: 1206 })), parseFrameMessage(JSON.stringify({ type }))], type).toEqual([null, null]);
   });
 
   it("refuses anything that is not a signed envelope or a known message", () => {

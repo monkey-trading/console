@@ -36,8 +36,9 @@ export class ProviderDeployment implements DeploymentReads {
     if (current !== this.chain.chainId) throw new Error(`your wallet is connected to chain ${current}, not chain ${this.chain.chainId}`);
   }
 
-  private async call(to: string, data: Hex): Promise<Hex> {
-    return hexOf(await withinMs(this.provider, { method: "eth_call", params: [{ to, data }, "latest"] }, CALL_MS));
+  /** `data` called on `to` at `block`, a block number in hex or the latest. */
+  private async call(to: string, data: Hex, block: string = "latest"): Promise<Hex> {
+    return hexOf(await withinMs(this.provider, { method: "eth_call", params: [{ to, data }, block] }, CALL_MS));
   }
 
   /** `read`, whose calls all come from the deployment's chain: a wallet that moved while they ran gives no answer, rather than one from two chains. */
@@ -50,9 +51,12 @@ export class ProviderDeployment implements DeploymentReads {
 
   vault(): Promise<VaultFacts> {
     return this.onChainThroughout(async () => {
-      const release = decodeFunctionResult({ abi: VAULT, functionName: "currentRelease", data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName: "currentRelease" })) });
-      const signer = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSigner", data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName: "checkpointSigner" })) });
-      const signerPq = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSignerPq", data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName: "checkpointSignerPq" })) });
+      // One block for all three, so a change of signer between two calls cannot give a pair the vault never named.
+      const block = hexOf(await withinMs(this.provider, { method: "eth_blockNumber" }, CALL_MS));
+      const read = (functionName: "currentRelease" | "checkpointSigner" | "checkpointSignerPq") => this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName }), block);
+      const release = decodeFunctionResult({ abi: VAULT, functionName: "currentRelease", data: await read("currentRelease") });
+      const signer = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSigner", data: await read("checkpointSigner") });
+      const signerPq = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSignerPq", data: await read("checkpointSignerPq") });
       return { release: release.toLowerCase(), signer: { address: signer.toLowerCase(), pqKeyId: signerPq.toLowerCase() } };
     });
   }

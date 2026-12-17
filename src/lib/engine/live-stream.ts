@@ -177,7 +177,7 @@ export class LiveStream {
       const text = typeof event.data === "string" ? event.data : null;
       // The vault named another signer since this connection opened: its frames and points are refused, valid as their signatures are,
       // and nothing they would confirm is passed on until a connection to the signer named is verified.
-      if (this.deps.trust.refuses(signer.address)) return this.fail(this.deps.trust.whyRefused(signer.address));
+      if (this.deps.trust.refuses(signer)) return this.fail(this.deps.trust.whyRefused(signer));
       if (text !== null && isBarePoint(text)) {
         return session.confirmPoint(text).ok ? undefined : this.fail(UNCONFIRMED, signer.address);
       }

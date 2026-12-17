@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { RESUME_WINDOW_MS } from "./live-frames";
 import { UNCONFIRMED } from "./live-stream";
 import { connection, HEARTBEAT_MS, OTHER, sendOf, started } from "./live-stream-kit";
-import { acceptAll, MOCK_PQ_KEY, MOCK_PQ_KEY_ID, scriptedFrames, settle } from "./test-kit";
+import { acceptAll, MOCK_PQ_KEY, MOCK_PQ_KEY_ID, pairOf, scriptedFrames, settle } from "./test-kit";
 import { vectorConnection } from "./test-vectors";
 import type { Verifier } from "./verifier";
 
@@ -91,7 +91,7 @@ describe("what only a confirmed message may change", () => {
       t.trust.heedSigner({ epoch: 2, address: OTHER });
       t.sockets[0]?.receive(point);
       expect([t.messages.map((m) => m.offset), t.confirmed, t.sockets[0]?.closed], point).toEqual([["1206:0"], [], true]);
-      expect(t.problems, point).toEqual([t.trust.whyRefused(FIRST)]);
+      expect(t.problems, point).toEqual([t.trust.whyRefused(pairOf(FIRST))]);
       // No connection opens while the node attests the key put aside; the one to the signer named resumes from nothing confirmed, so what the other showed is withdrawn.
       await reconnect(t);
       expect(t.sockets, point).toHaveLength(1);
@@ -147,6 +147,22 @@ describe("a connection that ends", () => {
     expect(t.sockets[2]?.url).toBe(`wss://node.test/v1/stream?signed=1&after=1204:0&challenge=${connection.challenge}`);
     t.sockets[2]?.receive(frame(0, command(1205, { type: "tock" }), true));
     expect([t.messages.map((m) => m.cmd.type), t.sockets[2]?.closed, t.stream.confirmedOffset()]).toEqual([["tick", "tick", "tock"], false, "1205:0"]);
+  });
+
+  it("steps past the PQ-covered log's entries, delivering none, confirming them with the commands and resuming after them", async () => {
+    const t = await started({ verifier: scripted });
+    t.sockets[0]?.receive(frame(0, command(1205)));
+    t.sockets[0]?.receive(frame(1, { offset: "1205:1", type: "pq", seq: 1205, signature: "AAAA" }));
+    t.sockets[0]?.receive(frame(2, { offset: "1205:2", type: "mac", tag: "ab" }, true));
+    expect([t.messages.map((m) => m.offset), t.stream.confirmedOffset(), t.problems, t.feeds.at(-1)]).toEqual([["1205:0"], "1205:2", [], "live"]);
+    t.sockets[0]?.receive(frame(3, { offset: "1205:3", type: "signer", pq_public_key: MOCK_PQ_KEY }));
+    t.sockets[0]?.drop("close");
+    await reconnect(t);
+    expect(t.sockets[1]?.url).toBe(`wss://node.test/v1/stream?signed=1&after=1205:2&challenge=${connection.challenge}`);
+    // The entry shown and not confirmed is sent again unchanged, and taken as the same entry.
+    t.sockets[1]?.receive(frame(0, { offset: "1205:3", type: "signer", pq_public_key: MOCK_PQ_KEY }));
+    t.sockets[1]?.receive(frame(1, command(1206), true));
+    expect([t.messages.map((m) => m.offset), t.stream.confirmedOffset(), t.problems]).toEqual([["1205:0", "1206:0"], "1206:0", ["The connection to the server was closed."]]);
   });
 
   it("resumes after the last message taken when the differing message is itself a chain point, and shows the server's", async () => {

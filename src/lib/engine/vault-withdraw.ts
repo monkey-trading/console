@@ -28,7 +28,7 @@ export const claimable = (withdrawal: SignedWithdrawal): withdrawal is Claimable
  */
 export function pqSignatureBytes(base64: string): Hex {
   const bytes = BASE64.test(base64) ? Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)) : null;
-  if (bytes?.length !== PQ_SIGNATURE_BYTES) throw new Error("The server's approval of this withdrawal could not be read, so the claim was not sent.");
+  if (bytes?.length !== PQ_SIGNATURE_BYTES) throw new Error("The server's approval of this withdrawal could not be read, so the claim was not sent. Please try again once the withdrawal shows a new approval.");
   return bytesToHex(bytes);
 }
 

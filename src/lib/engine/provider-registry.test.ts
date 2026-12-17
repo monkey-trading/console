@@ -42,11 +42,17 @@ const candidateOf = (hostname: string) => ({ adminKey: KEY as Hex, adminPqKeyId:
 /** A provider answering the contracts' reads from `world`, recording each call in order. */
 function rig(world: World = {}, chain = CHAIN) {
   const order: string[] = [];
+  /** The block each call was made at, in order. */
+  const blocks: unknown[] = [];
+  let head = 0x10;
   const provider: Eip1193Provider = {
     async request({ method, params = [] }) {
       if (method === "eth_chainId") return `0x${(world.chainId ?? 31337).toString(16)}`;
+      // The chain moves on a block with every read of its head.
+      if (method === "eth_blockNumber") return `0x${(head++).toString(16)}`;
       if (method !== "eth_call") throw new Error(`unexpected ${method}`);
       const call = (params as readonly unknown[])[0] as { to: string; data: Hex };
+      blocks.push((params as readonly unknown[])[1]);
       const decoded = decodeFunctionData({ abi: ABI, data: call.data });
       order.push(decoded.functionName);
       switch (decoded.functionName) {
@@ -64,7 +70,7 @@ function rig(world: World = {}, chain = CHAIN) {
       }
     },
   };
-  return { reads: new ProviderDeployment(chain, provider), order, provider };
+  return { reads: new ProviderDeployment(chain, provider), order, blocks, provider };
 }
 
 describe("a wallet that moves chain during a read", () => {
@@ -115,6 +121,12 @@ describe("ProviderDeployment.vault", () => {
     const { reads, order } = rig();
     await expect(reads.vault()).resolves.toEqual({ release: RELEASE.toLowerCase(), signer: { address: A.toLowerCase(), pqKeyId: PQ_KEY_ID.toLowerCase() } });
     expect(order).toEqual(["currentRelease", "checkpointSigner", "checkpointSignerPq"]);
+  });
+
+  it("reads the release and both halves of the signer at the one block it read first, so a change of signer between calls cannot mix a pair", async () => {
+    const { reads, blocks } = rig();
+    await reads.vault();
+    expect(blocks).toEqual(["0x10", "0x10", "0x10"]);
   });
 
   it("refuses to read on another chain, whose vault at this address is not the deployment's", async () => {

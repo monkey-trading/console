@@ -60,8 +60,10 @@ checks the attestation:
   which is the processor's firmware level, of an engine release that this build of the console
   pins in `src/lib/engine/manifests.ts`.
 - With a wallet connected, the attested launch digest and config hash must also hash to the vault's
-  `currentRelease()`, and the attested enclave must be the vault's `checkpointSigner()`. Until both
-  checks pass, the console reads the server but signs nothing for it.
+  `currentRelease()`, and the attested enclave's address and the id of its ML-DSA-65 key must be the
+  vault's signer pair, `checkpointSigner()` and `checkpointSignerPq()`. A key that matches only one
+  of the two is another signer. Until both checks pass, the console reads the server but signs
+  nothing for it.
 
 The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
 From then on, the console shows an answer only if the enclave signed it for that request with both

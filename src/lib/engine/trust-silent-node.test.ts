@@ -60,7 +60,7 @@ describe("a node that states no signer under another node's later word (monkey-t
       held.address = KC;
       await expect(trust.recheck(KA), provider).resolves.toBe(false);
       expect(trust.status, provider).toEqual({ kind: "unverified", reason: SIGNER_AWAITING_VAULT });
-      expect(trust.refuses(KC), provider).toBe(true);
+      expect(trust.refuses(pairOf(KC)), provider).toBe(true);
       await expect(trust.signer(), provider).rejects.toThrow(SIGNER_AWAITING_VAULT);
     }
   });
@@ -90,15 +90,15 @@ describe("a node that states no signer under another node's later word (monkey-t
       held.address = KC;
       vault.facts = { release, signer: pairOf(KC) };
       await trust.verify();
-      expect(trust.refuses(KC), provider).toBe(false);
+      expect(trust.refuses(pairOf(KC)), provider).toBe(false);
       // The wallet goes, and a failed answer has the node checked again.
       vault.facts = null;
       await trust.verify();
       expect(trust.status, provider).toEqual({ kind: "unverified", reason: SIGNER_AWAITING_VAULT });
-      expect(trust.refuses(KC), provider).toBe(true);
+      expect(trust.refuses(pairOf(KC)), provider).toBe(true);
       vault.facts = { release, signer: pairOf(KC) };
       await trust.verify();
-      expect([trust.status.kind, trust.refuses(KC)], provider).toEqual([provider === "mock" ? "mock" : "verified", false]);
+      expect([trust.status.kind, trust.refuses(pairOf(KC))], provider).toEqual([provider === "mock" ? "mock" : "verified", false]);
     }
   });
 });
@@ -114,7 +114,7 @@ describe("a node moved to under a signer the visit heard before (monkey-trading/
       // Its own word named KB once, before it stopped stating a signer.
       trust.heedOperator({ signer: { epoch: 7, address: KB } });
       trust.holdSigner({ epoch: 8, address: KA });
-      expect([trust.status.kind, trust.refuses(KB), trust.signerNamed], provider).toEqual([provider === "mock" ? "mock" : "verified", false, { epoch: 8, address: KA }]);
+      expect([trust.status.kind, trust.refuses(pairOf(KB)), trust.signerNamed], provider).toEqual([provider === "mock" ? "mock" : "verified", false, { epoch: 8, address: KA }]);
       // The wallet goes, and the enclave answers under KC.
       vault.facts = null;
       held.address = KC;
@@ -151,7 +151,7 @@ describe("a node refused for want of a read of the vault (monkey-trading/console
       if (read === "late") trust.vaultAnsweredLate();
       else await trust.heedVault(pairOf(KB));
       await settle();
-      expect([trust.status.kind, trust.refuses(KB)], `${provider}, ${cause}, ${read}`).toEqual([provider === "mock" ? "mock" : "verified", false]);
+      expect([trust.status.kind, trust.refuses(pairOf(KB))], `${provider}, ${cause}, ${read}`).toEqual([provider === "mock" ? "mock" : "verified", false]);
     }
   });
 
@@ -187,7 +187,7 @@ describe("a node moved to while two keys were named at the highest epoch (monkey
       vault.facts = { release, signer: pairOf(KB) };
       await trust.verify();
       trust.holdSigner({ epoch: 8, address: null });
-      expect([trust.status.kind, trust.refuses(KB), trust.signerNamed], provider).toEqual([provider === "mock" ? "mock" : "verified", false, { epoch: 8, address: null }]);
+      expect([trust.status.kind, trust.refuses(pairOf(KB)), trust.signerNamed], provider).toEqual([provider === "mock" ? "mock" : "verified", false, { epoch: 8, address: null }]);
       vault.facts = null;
       await trust.verify();
       expect(trust.status, provider).toEqual({ kind: "unverified", reason: SIGNER_AWAITING_VAULT });
