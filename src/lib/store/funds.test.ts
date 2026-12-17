@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { HistoryEvent, MarketQuote, SignedWithdrawal } from "../engine/types";
 import { fixedFromInt } from "../fixed";
-import { ACCOUNT } from "../engine/wallet-kit";
+import { ACCOUNT, PQ_SIGNATURE } from "../engine/wallet-kit";
 import { applyFeedEvent, keepLatest, quoteSyncKey, syncQuotes } from "./funds";
 import { connected } from "./live-kit";
 import { payoutsOf } from "./payouts";
@@ -15,7 +15,7 @@ const OTHER = "0x00000000000000000000000000000000000000aa";
 const base = (): ConsoleState => ({ ...initialState([], { cash: "0", nav: "0", gross_exposure: "0" }, 0, () => [], "checked"), wallet: { address: ME, label: "Test" } });
 const quote = (account: string, market = 1): MarketQuote => ({ type: "quote", account, market, open: true, reduce_only: false, stress_level: 0, mark: "1", ask: [], bid: [], close: null });
 const signed = (nonce: number, expiresAt: number, account = ME): SignedWithdrawal => ({
-  account, amount: "10", nonce, chain_id: 31337, vault: OTHER, signature: "0x22", approved_seq: 40,
+  account, amount: "10", nonce, chain_id: 31337, vault: OTHER, signature: "0x22", pq_signature: PQ_SIGNATURE, approved_seq: 40,
   authorization: { signer: OTHER, signer_epoch: 1, issued_at: expiresAt - 86_400, expires_at: expiresAt, checkpoint_seq: 64, checkpoint_root: "0x33", siblings: [] },
 });
 

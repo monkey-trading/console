@@ -14,6 +14,14 @@ import { NO_ACCOUNT } from "./wallet-session";
 const NOW_MS = 1_800_000_000_000;
 
 describe("the node's payouts", () => {
+  it("offers no claim of an authorization without its ML-DSA half, which the vault refuses, until it expires and can be renewed", async () => {
+    const { client, store } = await connected({ paid: false });
+    store.patch({ now: NOW_MS, approvals: [approved(4, 80), approved(3, 70)] });
+    client.payoutsPage = page([{ nonce: 4, withdrawal: { ...signed(4, 2_000_000_000), pq_signature: undefined } }, { nonce: 3, withdrawal: { ...signed(3, 1_700_000_000), pq_signature: undefined } }]);
+    await loadPayouts(store);
+    expect(payoutsOf(store.getSnapshot()).map((p) => [p.nonce, p.status.kind])).toEqual([[4, "waiting"], [3, "expired"]]);
+  });
+
   it("gives each status from a fresh load with nothing held: claimable, expired and waiting from the answer, paid from its absence", async () => {
     const { client, provider, store } = await connected({ paid: false });
     store.patch({ now: NOW_MS, approvals: [approved(5, 90), approved(4, 80), approved(3, 70), approved(2, 60)] });

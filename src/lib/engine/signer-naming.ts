@@ -133,8 +133,8 @@ export class SignerNaming {
     const unnamed = claim.signer === undefined && !vaultJudged && this.named !== null && this.named.address !== address;
     if (!unnamed && !this.refuses(signer)) return null;
     // An answer or a scan still in flight under it is refused too: by its address for a word, by its pair for a read of the vault.
-    // A node put aside for a reason keeps it: it is the more specific one.
-    const reason = this.superseded.get(address) ?? (unnamed ? SIGNER_AWAITING_VAULT : SIGNER_SUPERSEDED);
+    // A node put aside for a reason keeps it: it is the more specific one, but for the vault's own word on its pair, which decides.
+    const reason = this.why(signer, unnamed ? SIGNER_AWAITING_VAULT : SIGNER_SUPERSEDED);
     if (unnamed || this.superseded.has(address)) this.superseded.set(address, reason);
     return { reason, vaultLifts: !vaultJudged };
   }
@@ -163,9 +163,9 @@ export class SignerNaming {
     return this.named;
   }
 
-  /** Why `enclave` was put aside, as the reason its answers are refused with. */
-  why(enclave: SignerPair): string {
-    return this.superseded.get(enclave.address) ?? SIGNER_SUPERSEDED;
+  /** Why `enclave` was put aside, as the reason its answers are refused with: the vault's, then a word's, else `otherwise`. */
+  why(enclave: SignerPair, otherwise: string = SIGNER_SUPERSEDED): string {
+    return this.vaultRefused.has(pairKey(enclave)) ? SIGNER_SUPERSEDED : (this.superseded.get(enclave.address) ?? otherwise);
   }
 
   /** Whether `enclave` has been put aside: its address by a stated signer, or its pair by a read of the vault, so a pair the vault retired stays refused when another pair keeps its address. */

@@ -21,6 +21,8 @@ const REGISTRY = parseAbi([
   "function candidateOf(address candidate) view returns (Candidate)",
 ]);
 
+/** How many times the vault's signer is read when it changes between the reads of its two halves. */
+const SIGNER_READS = 3;
 /** How long the wallet may take over one call or chain check, in milliseconds. */
 const CALL_MS = 30_000;
 
@@ -36,9 +38,8 @@ export class ProviderDeployment implements DeploymentReads {
     if (current !== this.chain.chainId) throw new Error(`your wallet is connected to chain ${current}, not chain ${this.chain.chainId}`);
   }
 
-  /** `data` called on `to` at `block`, a block number in hex or the latest. */
-  private async call(to: string, data: Hex, block: string = "latest"): Promise<Hex> {
-    return hexOf(await withinMs(this.provider, { method: "eth_call", params: [{ to, data }, block] }, CALL_MS));
+  private async call(to: string, data: Hex): Promise<Hex> {
+    return hexOf(await withinMs(this.provider, { method: "eth_call", params: [{ to, data }, "latest"] }, CALL_MS));
   }
 
   /** `read`, whose calls all come from the deployment's chain: a wallet that moved while they ran gives no answer, rather than one from two chains. */
@@ -51,13 +52,17 @@ export class ProviderDeployment implements DeploymentReads {
 
   vault(): Promise<VaultFacts> {
     return this.onChainThroughout(async () => {
-      // One block for all three, so a change of signer between two calls cannot give a pair the vault never named.
-      const block = hexOf(await withinMs(this.provider, { method: "eth_blockNumber" }, CALL_MS));
-      const read = (functionName: "currentRelease" | "checkpointSigner" | "checkpointSignerPq") => this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName }), block);
-      const release = decodeFunctionResult({ abi: VAULT, functionName: "currentRelease", data: await read("currentRelease") });
-      const signer = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSigner", data: await read("checkpointSigner") });
-      const signerPq = decodeFunctionResult({ abi: VAULT, functionName: "checkpointSignerPq", data: await read("checkpointSignerPq") });
-      return { release: release.toLowerCase(), signer: { address: signer.toLowerCase(), pqKeyId: signerPq.toLowerCase() } };
+      const read = async (functionName: "currentRelease" | "checkpointSigner" | "checkpointSignerPq") =>
+        decodeFunctionResult({ abi: VAULT, functionName, data: await this.call(this.chain.vault, encodeFunctionData({ abi: VAULT, functionName })) }).toLowerCase();
+      // The vault sets both halves of its signer in one transaction, so the address read again after the PQ key id shows that the
+      // two came from one signer; a change of signer between the reads reads them again. A WalletConnect wallet forwards no block reads to pin them.
+      for (let attempt = 0; attempt < SIGNER_READS; attempt++) {
+        const address = await read("checkpointSigner");
+        const pqKeyId = await read("checkpointSignerPq");
+        const release = await read("currentRelease");
+        if ((await read("checkpointSigner")) === address) return { release, signer: { address, pqKeyId } };
+      }
+      throw new Error("the vault's signing key changed each time it was read");
     });
   }
 

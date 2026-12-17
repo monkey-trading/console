@@ -7,6 +7,7 @@
 import { EngineError } from "../engine/client";
 import { reissueTypedData } from "../engine/eip712";
 import type { HistoryEvent, HistoryPage, PayoutEntry, SignedWithdrawal, WithdrawalAuthorization } from "../engine/types";
+import { claimable } from "../engine/vault-withdraw";
 import { fixedFromWire, type Fixed } from "../fixed";
 import { asSentence } from "../format";
 import { formatUsdc } from "../vault";
@@ -67,7 +68,9 @@ function statusOf(state: ConsoleState, nonce: number, approvedSeq: number, nowSe
   // The node names a check only while no usable authorization exists: the one held when it named it (an expired one, or one of an earlier signer epoch) waits on the check for its replacement, and only a later, unexpired one decides.
   if (check !== undefined && !(held > nowSeconds && laterThan(signed?.authorization, check.held))) return check.routine === true ? { kind: "waiting", routine: true } : check.atMs === null ? { kind: "waiting", installation: true } : { kind: "waiting", checkAtMs: check.atMs };
   if (signed === null || held === 0) return { kind: "waiting" };
-  return held > nowSeconds ? { kind: "claimable", withdrawal: signed, expiresAt: held } : { kind: "expired", expiresAt: held };
+  if (held <= nowSeconds) return { kind: "expired", expiresAt: held };
+  // One without its ML-DSA half, which the vault refuses, waits for an authorization that has it, or for its expiry and a renewal.
+  return claimable(signed) ? { kind: "claimable", withdrawal: signed, expiresAt: held } : { kind: "waiting" };
 }
 
 /** Whether `authorization` comes after `than` in `keepLatest`'s order: a later signer epoch, or the same epoch and a later expiry. */
