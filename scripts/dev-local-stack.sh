@@ -606,6 +606,11 @@ cfg["api"]["allowed_origins"] = [f"http://localhost:{console}"]
 cfg["api"]["per_ip"] = {"per_second": 500, "burst": 1000}
 cfg["api"]["per_account"] = {"per_second": 120, "burst": 240}
 cfg["history"]["dir"] = f"{work}/history"
+# The charts' history at start: before the log has depth of its own, the node seeds its marks cache from Coinbase's public
+# candles, which need no key, for each market a Coinbase connection quotes (the engine's one candles adapter), and marks each
+# seeded bucket `seeded_from_provider`. Every engine's config is a copy of this one, so a following member fetches too.
+cfg["history"].setdefault("marks", {})["backfill"] = {
+    "enabled": True, "base_url": "https://api.exchange.coinbase.com", "depth_1m": "60d", "depth_1h": "2y", "depth_1d": "2y"}
 cfg["metrics"]["listen"] = f"127.0.0.1:{metrics}"
 cfg["alerts"]["outbox"]["dir"] = f"{work}/alerts"
 cfg["alerts"]["critical"] = {"url_env": "ENGINE_ALERTS_CRITICAL_URL"}
@@ -685,6 +690,10 @@ cfg["access"] = {"source": source, "endpoint": f"http://127.0.0.1:{access}", "ti
                  "max_in_flight_per_account": 2, "max_in_flight_per_client": 4, "reserved_in_flight": 2}
 
 Path(work, "node.toml").write_text(dumps(cfg))
+# What the summary says of the charts: the markets whose history the backfill seeds.
+coinbase = {s["market"] for c in cfg["feeds"].get("venues", {}).get("connections", []) if c["venue"] == "coinbase"
+            for s in c["symbols"]}
+Path(work, "backfilled").write_text(", ".join(m["symbol"] for m in genesis["markets"] if m["id"] in coinbase) + "\n")
 # What the summary says of the genesis: its markets and the caps its floors give a house of nothing.
 markets = genesis["markets"]
 cap_floor = sum(Decimal(m.get("house_cap_floor", "0")) for m in markets)
@@ -1420,6 +1429,7 @@ case "$vendors" in
   tradermade,) vendor_line="TraderMade, whose key $vendor_keys_file sets (no MASSIVE_API_KEY)" ;;
   *) vendor_line="none: $vendor_keys_file sets no MASSIVE_API_KEY or TRADERMADE_API_KEY" ;;
 esac
+backfilled="$(<"$work/backfilled")"
 if [[ -n "$vol_pid" ]]; then
   bets_line="The volatility worker sets each underlying's level from Deribit's public volatility index, so the Bets
                    page lists the daily and weekly questions (its log: $work/binary-vol.log)."
@@ -1670,6 +1680,8 @@ Vendor feeds       $vendor_line
 Unpriced markets   ${unfed:-none} (too few of the stack's feeds quote them: a vendor opens no connection without its key, the
                    trading server takes Alpaca's keys only as delivered secrets, which the stack does not deliver, and its
                    vendor sources accept their own domains only, so no local stand-in can quote them)
+Chart history      ${backfilled:-None}${backfilled:+: seeded at start from Coinbase's public candles, 60 days of minutes and two years of
+                   hours and days, each seeded bar marked as seeded; the other markets' charts start with the log}.
 Bets               $bets_line
 Sub-accounts       The factory $sub_account_factory derives each sub-account's address; the Accounts page
                    opens sub-accounts and moves cash between them.

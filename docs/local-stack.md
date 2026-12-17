@@ -47,6 +47,13 @@ development genesis take their prices from market-data vendors, as
 emissions and staking, and posts a checkpoint to the vault every 1,000 instructions, so that
 withdrawals and MONKEY claims can be paid on the chain.
 
+The trading server seeds its charts' history at start from Coinbase's public candles, which need no
+key. It loads 60 days of one-minute bars and two years of hourly and daily bars for each crypto
+market that Coinbase quotes, and the chart marks each seeded bar as seeded. The summary names the
+markets whose history is seeded, and the other markets' charts start with the stack. With the
+two-engine and rotation options, every engine seeds its own history, including a member that is
+following the operator.
+
 The trading server lists binary bets once the operator has set each underlying's volatility level.
 The stack therefore runs the engine's volatility worker, `engine admin sync-binary-vol --watch`,
 which reads Deribit's public 30-day volatility index and signs each level as the operator. The Bets
