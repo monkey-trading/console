@@ -1430,6 +1430,13 @@ case "$vendors" in
   *) vendor_line="none: $vendor_keys_file sets no MASSIVE_API_KEY or TRADERMADE_API_KEY" ;;
 esac
 backfilled="$(<"$work/backfilled")"
+if [[ -n "$backfilled" ]]; then
+  chart_line="$backfilled: loaded in the first minutes from Coinbase's public candles, one market at a time,
+                   60 days of minutes and two years of hours and days, each seeded bar labelled seeded_from_provider in the
+                   node's marks answers; the other markets' charts start with the log."
+else
+  chart_line="None: no Coinbase connection quotes a market of the genesis."
+fi
 if [[ -n "$vol_pid" ]]; then
   bets_line="The volatility worker sets each underlying's level from Deribit's public volatility index, so the Bets
                    page lists the daily and weekly questions (its log: $work/binary-vol.log)."
@@ -1680,9 +1687,7 @@ Vendor feeds       $vendor_line
 Unpriced markets   ${unfed:-none} (too few of the stack's feeds quote them: a vendor opens no connection without its key, the
                    trading server takes Alpaca's keys only as delivered secrets, which the stack does not deliver, and its
                    vendor sources accept their own domains only, so no local stand-in can quote them)
-Chart history      ${backfilled:-None}${backfilled:+: loaded in the first minutes from Coinbase's public candles, one market at a time,
-                   60 days of minutes and two years of hours and days, each seeded bar labelled seeded_from_provider in the
-                   node's marks answers; the other markets' charts start with the log}.
+Chart history      $chart_line
 Bets               $bets_line
 Sub-accounts       The factory $sub_account_factory derives each sub-account's address; the Accounts page
                    opens sub-accounts and moves cash between them.
