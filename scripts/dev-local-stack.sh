@@ -111,15 +111,19 @@
 #                    SECOND_ENGINE=1 or LAUNCH_VALUES=1, default `monkey-local-stack.json` in the temporary
 #                    directory, which `dev-local-stack-ctl.sh` reads)
 #   KEEP_WORK=1      keep the private work directory (configs and logs) on exit
-#   VENDOR_KEYS_FILE a file of `NAME=value` lines setting MASSIVE_API_KEY or TRADERMADE_API_KEY, whose vendors' feeds the
-#                    node then opens for every market of the genesis they quote (default
-#                    ~/.config/monkeytrading/vendor-keys.env; a vendor whose key is missing opens no connection)
+#   VENDOR_KEYS_FILE a file of `NAME=value` lines setting MASSIVE_API_KEY, TRADERMADE_API_KEY, or ALPACA_KEY_ID and
+#                    ALPACA_SECRET_KEY together, whose vendors' feeds the node then opens for every market of the genesis they
+#                    quote (default ~/.config/monkeytrading/vendor-keys.env; a vendor whose key is missing opens no connection,
+#                    and half of Alpaca's pair stops the stack)
+#   MIN_SOURCES      `1` lowers, in the stack's copy of the genesis, each market's least number of sources to one where the
+#                    stack's feeds quote it from fewer than the genesis requires, to price it from fewer paid feeds; unset
+#                    keeps the genesis's (the engine's genesis file is never changed)
 set -euo pipefail
 # The config scripts import a module beside them; leave no bytecode in the checkout.
 export PYTHONDONTWRITEBYTECODE=1
 # The vendors' keys belong to the engine processes alone, which take them from VENDOR_KEYS_FILE: none reaches the stack's own
 # shell, the console or anything else it starts, whatever the calling shell exported.
-unset MASSIVE_API_KEY TRADERMADE_API_KEY
+unset MASSIVE_API_KEY TRADERMADE_API_KEY ALPACA_KEY_ID ALPACA_SECRET_KEY
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 anvil_port="${ANVIL_PORT:-8545}"
@@ -360,14 +364,14 @@ fi
   die "the vault's dependencies are not installed: run \`forge soldeer install\` in $engine_dir/contracts, then run this again"
 [[ -x "$root/node_modules/.bin/next" ]] || die "the console's dependencies are not installed: run \`npm ci\` in $root"
 # Exports into the current shell each vendor key the keys file gives a value, from the last `NAME=value` line for the name,
-# optionally exported or quoted; a name whose last value is empty is left unset. Only the two names are taken, and the file
+# optionally exported or quoted; a name whose last value is empty is left unset. Only the four names are taken, and the file
 # is never run as a script. Only the subshells below call it, so the stack's own shell holds no key.
 vendor_keys_file="${VENDOR_KEYS_FILE:-$HOME/.config/monkeytrading/vendor-keys.env}"
 read_vendor_keys() {
   local line name value
   [[ -f "$vendor_keys_file" ]] || return 0
   while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(MASSIVE_API_KEY|TRADERMADE_API_KEY)=(.*)$ ]] || continue
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(MASSIVE_API_KEY|TRADERMADE_API_KEY|ALPACA_KEY_ID|ALPACA_SECRET_KEY)=(.*)$ ]] || continue
     name="${BASH_REMATCH[2]}"
     value="${BASH_REMATCH[3]}"
     if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
@@ -379,6 +383,20 @@ vendor_key_set() { (read_vendor_keys && [[ -n "${!1:-}" ]]); }
 vendors=""
 if vendor_key_set MASSIVE_API_KEY; then vendors+="massive,"; fi
 if vendor_key_set TRADERMADE_API_KEY; then vendors+="tradermade,"; fi
+# Alpaca's feed takes a key ID and its secret key together.
+if vendor_key_set ALPACA_KEY_ID && vendor_key_set ALPACA_SECRET_KEY; then
+  # An engine that reads Alpaca's pair only as delivered secrets refuses the environment fields the stack writes: it declares
+  # no `key_id_env` field in its config.
+  grep -qs 'pub key_id_env' "$engine_dir"/crates/node/src/config/*.rs ||
+    die "the engine checkout at $engine_dir reads no Alpaca key pair from the environment (key_pair.key_id_env): update it, or remove ALPACA_KEY_ID and ALPACA_SECRET_KEY from $vendor_keys_file"
+  vendors+="alpaca,"
+elif vendor_key_set ALPACA_KEY_ID; then
+  die "$vendor_keys_file sets ALPACA_KEY_ID but not ALPACA_SECRET_KEY, and Alpaca's feed takes both"
+elif vendor_key_set ALPACA_SECRET_KEY; then
+  die "$vendor_keys_file sets ALPACA_SECRET_KEY but not ALPACA_KEY_ID, and Alpaca's feed takes both"
+fi
+min_sources="${MIN_SOURCES:-}"
+[[ -z "$min_sources" || "$min_sources" == 1 ]] || die "MIN_SOURCES must be 1, or unset to keep the genesis's: $min_sources"
 # Runs the engine command `$@` with the vendor keys in its own environment, from inside the subshell the caller starts it in,
 # so they reach that process alone.
 with_vendor_keys() {
@@ -582,7 +600,7 @@ step_log="$work/config.log"
 STACK_SCRIPTS="$root/scripts" python3 - "$engine_dir/config" "$work" "$rpc" "$api_port" "$metrics_port" "$console_port" "$access_port" \
   "$relayer" "$deployer" "$registry" "$staking" "$lens" "$schedule" "$vote" "$restriction_ttl" "$logheads" "$heads_relayer" \
   "$genesis_file" "$launch" "${deployment:-}" "$sub_account_factory" "$sub_account_init_code_hash" "$sub_account_code" \
-  "$vendors" "$engine_dir/ops/runbooks/production-node.toml" "$engine_dir/config/production-genesis.toml" \
+  "$vendors" "$engine_dir/ops/runbooks/production-node.toml" "$engine_dir/config/production-genesis.toml" "$min_sources" \
   >"$work/config-values" 2>"$step_log" <<'PY' || die "could not write the node config"
 import json
 import os
@@ -593,9 +611,10 @@ from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, os.environ["STACK_SCRIPTS"])
+from stack_feeds import lower_min_sources, single_source, sources_by_market, vendor_connections  # noqa: E402
 from stack_toml import dumps  # noqa: E402
 
-config, work, rpc, api, metrics, console, access, relayer, source, registry, staking, lens, schedule, vote, ttl, logheads, heads_relayer, genesis_file, launch, deployment, factory, init_code_hash, sub_account_code, vendors, template, launch_genesis = sys.argv[1:]
+config, work, rpc, api, metrics, console, access, relayer, source, registry, staking, lens, schedule, vote, ttl, logheads, heads_relayer, genesis_file, launch, deployment, factory, init_code_hash, sub_account_code, vendors, template, launch_genesis, min_sources_setting = sys.argv[1:]
 cfg = tomllib.loads(Path(config, "dev.toml").read_text())
 anvil = tomllib.loads(Path(config, "anvil.toml").read_text())
 
@@ -648,29 +667,16 @@ cfg["feeds"]["mock_mids"] = []
 crypto = [(m["id"], m["symbol"]) for m in genesis["markets"] if m.get("asset_class") == "crypto"]
 # Each vendor whose key the stack found opens the connections the engine's production node template gives it, for the
 # markets of this genesis they quote, matched by symbol, and each futures contract the market lists; the node reads the key
-# from its environment (`api_key_env`), which the stack sets for the engine processes alone.
-vendor_connections = []
-launch_symbols = {m["id"]: m["symbol"] for m in tomllib.loads(Path(launch_genesis).read_text())["genesis"]["markets"]}
-by_symbol = {m["symbol"]: m for m in genesis["markets"]}
-key_env = {"massive": "MASSIVE_API_KEY", "tradermade": "TRADERMADE_API_KEY"}
-for conn in tomllib.loads(Path(template).read_text())["feeds"]["venues"]["connections"]:
-    if conn["venue"] not in vendors.split(","):
-        continue
-    symbols = []
-    for quoted in conn["symbols"]:
-        market = by_symbol.get(launch_symbols.get(quoted["market"]))
-        listed = {c["contract"] for c in market.get("contracts", [])} if market else set()
-        if market and ("contract" not in quoted or quoted["contract"] in listed):
-            symbols.append({**quoted, "market": market["id"]})
-    if symbols:
-        added = {k: v for k, v in conn.items() if k != "api_key_secret"}
-        vendor_connections.append({**added, "api_key_env": key_env[conn["venue"]], "symbols": symbols})
-if crypto or vendor_connections:
+# from its environment (`api_key_env`, and Alpaca's pair through `key_pair`'s `_env` fields), which the stack sets for the
+# engine processes alone.
+connections = vendor_connections(tomllib.loads(Path(template).read_text()),
+                                 tomllib.loads(Path(launch_genesis).read_text())["genesis"], genesis, set(vendors.split(",")))
+if crypto or connections:
     cfg["feeds"]["provider"] = "venues"
     for conn in cfg["feeds"]["venues"]["connections"]:
         slash = conn["venue"] == "kraken"
         conn["symbols"] = [{"market": i, "symbol": sym.replace("-", "/") if slash else sym} for i, sym in crypto]
-    cfg["feeds"]["venues"]["connections"] = [c for c in cfg["feeds"]["venues"]["connections"] if c["symbols"]] + vendor_connections
+    cfg["feeds"]["venues"]["connections"] = [c for c in cfg["feeds"]["venues"]["connections"] if c["symbols"]] + connections
 else:
     # No venue quotes a market here: the mock feed with no mids quotes nothing, and the engine refuses a venue with no symbols.
     cfg["feeds"]["provider"] = "mock"
@@ -693,6 +699,15 @@ if logheads:
 cfg["access"] = {"source": source, "endpoint": f"http://127.0.0.1:{access}", "timeout": "2s", "max_age": "30s",
                  "max_response_bytes": 4096, "max_in_flight": 8,
                  "max_in_flight_per_account": 2, "max_in_flight_per_client": 4, "reserved_in_flight": 2}
+
+# The distinct sources the stack's feeds quote each market from. With MIN_SOURCES=1, the stack's copy of the genesis lets a
+# market that at least one but fewer than its price rules need quote take its price from one source; the crypto markets,
+# which both keyless venues quote, keep their rule.
+sources = sources_by_market(cfg["feeds"].get("venues", {}).get("connections", []))
+if min_sources_setting == "1":
+    lower_min_sources(genesis, sources)
+min_sources = {m["id"]: m["price_rules"]["min_sources"] for m in genesis["markets"]}
+Path(work, "single-source").write_text(", ".join(single_source(genesis, sources)) + "\n")
 
 Path(work, "node.toml").write_text(dumps(cfg))
 # What the summary says of the charts: the markets whose history the backfill seeds.
@@ -720,11 +735,6 @@ assert heartbeat, "api.heartbeat_interval is not whole seconds or milliseconds"
 ms = int(heartbeat[1]) * (1 if heartbeat[2] == "ms" else 1000)
 # The markets the stack's feeds can price: those quoted by as many distinct sources as their price rules need. The others,
 # such as a share market that only Massive quotes here, stay unpriced however long the stack runs.
-sources = {}
-for conn in cfg["feeds"].get("venues", {}).get("connections", []):
-    for quoted in conn["symbols"]:
-        sources.setdefault(quoted["market"], set()).add(conn["venue"])
-min_sources = {m["id"]: m["price_rules"]["min_sources"] for m in genesis["markets"]}
 venues = sorted(m for m, names in sources.items() if len(names) >= min_sources[m])
 assert evm.get("minter"), "the engine's config names no custody.evm.minter: update the engine checkout"
 print(cfg["custody"]["vault"].lower(), evm["usdc"].lower(), evm["minter"].lower(), ms, json.dumps(venues, separators=(",", ":")), binaries)
@@ -1431,11 +1441,15 @@ if [[ "$venue_markets" != "[]" ]] && ! poll 60 venues_priced; then
 fi
 markets="$(curl -sk --max-time 5 "$api/v1/markets")"
 priced="$(jq -r '[.[] | select(.mark != null) | "\(.symbol) \(.mark)"] | join(", ")' <<<"$markets")"
-case "$vendors" in
-  massive,tradermade,) vendor_line="Massive and TraderMade, whose keys $vendor_keys_file sets" ;;
-  massive,) vendor_line="Massive, whose key $vendor_keys_file sets (no TRADERMADE_API_KEY)" ;;
-  tradermade,) vendor_line="TraderMade, whose key $vendor_keys_file sets (no MASSIVE_API_KEY)" ;;
-  *) vendor_line="none: $vendor_keys_file sets no MASSIVE_API_KEY or TRADERMADE_API_KEY" ;;
+keyed=()
+if [[ "$vendors" == *massive,* ]]; then keyed+=(Massive); fi
+if [[ "$vendors" == *tradermade,* ]]; then keyed+=(TraderMade); fi
+if [[ "$vendors" == *alpaca,* ]]; then keyed+=(Alpaca); fi
+case "${#keyed[@]}" in
+  0) vendor_line="none: $vendor_keys_file sets no MASSIVE_API_KEY, TRADERMADE_API_KEY or Alpaca pair" ;;
+  1) vendor_line="${keyed[0]}, whose keys $vendor_keys_file sets" ;;
+  2) vendor_line="${keyed[0]} and ${keyed[1]}, whose keys $vendor_keys_file sets" ;;
+  *) vendor_line="${keyed[0]}, ${keyed[1]} and ${keyed[2]}, whose keys $vendor_keys_file sets" ;;
 esac
 backfilled="$(<"$work/backfilled")"
 if [[ -n "$backfilled" ]]; then
@@ -1444,6 +1458,12 @@ if [[ -n "$backfilled" ]]; then
                    node's marks answers; the other markets' charts start with the log."
 else
   chart_line="None: no Coinbase connection quotes a market of the genesis."
+fi
+if [[ "$min_sources" == 1 ]]; then
+  single_source="$(<"$work/single-source")"
+  vendor_line="$vendor_line
+                   MIN_SOURCES=1: a market the stack's feeds quote from fewer sources than the genesis requires takes its
+                   price from one. Priced from a single source: ${single_source:-none}."
 fi
 if [[ -n "$vol_pid" ]]; then
   bets_line="The volatility worker sets each underlying's level from Deribit's public volatility index, so the Bets
@@ -1697,9 +1717,8 @@ Enclave signer     $signer_line
 Priced markets     ${priced:-none yet}
 Awaiting quotes    ${waiting:-none} (each is priced once as many of its feeds quote it as its price rules need)
 Vendor feeds       $vendor_line
-Unpriced markets   ${unfed:-none} (too few of the stack's feeds quote them: a vendor opens no connection without its key, the
-                   trading server takes Alpaca's keys only as delivered secrets, which the stack does not deliver, and its
-                   vendor sources accept their own domains only, so no local stand-in can quote them)
+Unpriced markets   ${unfed:-none} (too few of the stack's feeds quote them: a vendor opens no connection without its key, and
+                   the vendor sources accept their own domains only, so no local stand-in can quote them)
 Chart history      $chart_line
 Bets               $bets_line
 Sub-accounts       The factory $sub_account_factory derives each sub-account's address; the Accounts page
