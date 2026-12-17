@@ -125,7 +125,7 @@ describe("the session list", () => {
 
   it("reads under a verdict that may not sign: the list is the public record, and needs no signature", async () => {
     const kit = await connected();
-    kit.store.patch({ now: NODE_TIME, stream: "live", attestation: { kind: "attested", release: "r", address: "0x1", why: "w" } });
+    kit.store.patch({ now: NODE_TIME, stream: "live", attestation: { kind: "attested", release: "r", address: "0x1", pqKeyId: "0xp1", why: "w" } });
     serve(kit.client, () => []);
     const list = new SessionList(kit.store, () => false, new ManualScheduler());
     list.open();

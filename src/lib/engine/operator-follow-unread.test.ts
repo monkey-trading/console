@@ -42,7 +42,7 @@ describe("a change of server while the wallet's reads fail", () => {
 
   it("holds it for a server whose check could not read the vault through the wallet", async () => {
     const kit = await connecting();
-    kit.successor.verdict = { kind: "attested", release: "r", address: "0xk", why: "Your wallet could not check the server against the vault." };
+    kit.successor.verdict = { kind: "attested", release: "r", address: "0xk", pqKeyId: "0xp1", why: "Your wallet could not check the server against the vault." };
     await kit.follower.check();
     expect(kit.follower.getSnapshot()).toMatchObject({ kind: "waiting", target: B, stage: "unread" });
   });

@@ -210,7 +210,7 @@ describe("claimEmissions", () => {
 
   it("waits on a verdict that may sign, says why, and sends nothing: the transaction would be built from the node's proof", async () => {
     const refusals: [AttestationStatus, string][] = [
-      [{ kind: "attested", release: "r", address: ACCOUNT, why: "Your wallet did not answer." }, "the server has not yet been checked against the vault"],
+      [{ kind: "attested", release: "r", address: ACCOUNT, pqKeyId: "0xp1", why: "Your wallet did not answer." }, "the server has not yet been checked against the vault"],
       [{ kind: "clock", skewMs: 60_000 }, "your device clock is incorrect"],
       [{ kind: "unverified", reason: "no" }, "the server could not be verified"],
       [{ kind: "reverifying" }, "the server is being verified again"],
@@ -229,7 +229,7 @@ describe("claimEmissions", () => {
   it("sends nothing when the verdict ends while the reads wait on the wallet", async () => {
     const { client, provider, store } = await connected({ emissionsClaimed: 0n, latestSeq: 40 });
     client.emissions = async () => {
-      store.patch({ attestation: { kind: "attested", release: "r", address: ACCOUNT, why: "Your wallet did not answer." } });
+      store.patch({ attestation: { kind: "attested", release: "r", address: ACCOUNT, pqKeyId: "0xp1", why: "Your wallet did not answer." } });
       return proof(5n * MONKEY_UNIT);
     };
     await claimEmissions(store);

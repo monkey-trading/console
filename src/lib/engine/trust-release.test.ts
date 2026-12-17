@@ -79,7 +79,7 @@ const predatesRoute = (input: RequestInfo | URL, init?: RequestInit): Promise<Re
 describe("a quote the vault names", () => {
   it("verifies, against the one pinned release the vault's name hashes from", async () => {
     const { status, seen, signer } = await judge({ vault: NAMED });
-    expect(status).toEqual({ kind: "verified", release: "test-release-v1", config: "attested", address: ENCLAVE });
+    expect(status).toEqual({ kind: "verified", release: "test-release-v1", config: "attested", address: ENCLAVE, pqKeyId: MOCK_PQ_KEY_ID });
     expect(seen).toEqual([[manifestText(RELEASE, CONFIG)]]);
     await expect(signer()).resolves.toEqual({ address: ENCLAVE, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY });
   });
@@ -88,14 +88,14 @@ describe("a quote the vault names", () => {
 describe("with the vault not read", () => {
   it("lets the node be read and signs nothing, having checked the code, policy and TCB against every pinned release", async () => {
     const { status, seen, signer } = await judge();
-    expect(status).toEqual({ kind: "attested", release: "test-release-v1", address: ENCLAVE, why: CONNECT_TO_CHECK });
+    expect(status).toEqual({ kind: "attested", release: "test-release-v1", address: ENCLAVE, pqKeyId: MOCK_PQ_KEY_ID, why: CONNECT_TO_CHECK });
     expect(seen).toEqual([[manifestText(RELEASE, CONFIG), manifestText(OLDER, CONFIG)]]);
     await expect(signer()).resolves.toEqual({ address: ENCLAVE, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY });
   });
 
   it("says why when the wallet could not read the vault, and never counts that as the vault's word", async () => {
     const { status } = await judge({ vault: new Error("your wallet is connected to chain 1, not chain 31337") });
-    expect(status).toEqual({ kind: "attested", release: "test-release-v1", address: ENCLAVE, why: "Your wallet could not check the server against the vault. Your wallet is connected to chain 1, not chain 31337." });
+    expect(status).toEqual({ kind: "attested", release: "test-release-v1", address: ENCLAVE, pqKeyId: MOCK_PQ_KEY_ID, why: "Your wallet could not check the server against the vault. Your wallet is connected to chain 1, not chain 31337." });
   });
 });
 

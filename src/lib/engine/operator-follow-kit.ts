@@ -12,7 +12,7 @@ import type { StreamMessage } from "./types";
 export const BUILD = "https://build.example";
 export const B = "https://b.example";
 export const DEPLOY = { origin: BUILD, candidateOrigins: [B, "https://c.example:8443"] };
-export const VERIFIED: AttestationStatus = { kind: "verified", release: "r", config: "c", address: "0xk" };
+export const VERIFIED: AttestationStatus = { kind: "verified", release: "r", config: "c", address: "0xk", pqKeyId: "0xp1" };
 export const named = (partial: Partial<NamedOperator> = {}): NamedOperator => ({ rotationEnabled: true, candidate: "0xb", adminKey: "0xk", sinceMs: 0, hostname: "b.example", pending: null, ...partial });
 
 /** A client whose verdict and signed read a test sets, and whose watch and stream it can drive. */

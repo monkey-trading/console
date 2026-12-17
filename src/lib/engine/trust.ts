@@ -290,8 +290,8 @@ export class NodeTrust {
       const superseded = await this.naming.refusal(identity, vault.kind === "read");
       if (superseded !== null) return this.refused(superseded, earlier);
       this.trust(identity, true);
-      if (vault.kind === "read") this.setStatus({ kind: "verified", release: release ?? "", config: config ?? "", address: identity.address });
-      else this.setStatus({ kind: "attested", release: release ?? "", address: identity.address, why: vault.kind === "none" ? CONNECT_TO_CHECK : vaultUnchecked(vault.reason) });
+      if (vault.kind === "read") this.setStatus({ kind: "verified", release: release ?? "", config: config ?? "", address: identity.address, pqKeyId: identity.pqKeyId });
+      else this.setStatus({ kind: "attested", release: release ?? "", address: identity.address, pqKeyId: identity.pqKeyId, why: vault.kind === "none" ? CONNECT_TO_CHECK : vaultUnchecked(vault.reason) });
     } catch (error) {
       this.setStatus({ kind: "unverified", reason: error instanceof Error ? error.message : "The server's verification data could not be read.", ...(notReady(error) ? { notReady: true as const } : {}) });
     }

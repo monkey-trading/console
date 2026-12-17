@@ -117,7 +117,7 @@ describe("the signer floor a visit holds each node to (monkey-trading/console#37
   it("holds a node it moves to with a wallet, whose route states no signer, to the floor, and no node it leaves waiting (monkey-trading/console#376)", async () => {
     const kit = walletVisit();
     kit.current.signedRead = async () => route(null, { epoch: 8, address: KA });
-    kit.nodeB.verdict = { kind: "verified", release: "r", config: "c", address: KB };
+    kit.nodeB.verdict = { kind: "verified", release: "r", config: "c", address: KB, pqKeyId: "0xp1" };
     kit.nodeB.signedRead = async () => ({ ...ROUTE });
     // A wallet request in progress holds the move back.
     kit.held.busy = true;
@@ -147,7 +147,7 @@ describe("the signer floor a visit holds each node to (monkey-trading/console#37
   });
 
   it("takes a node whose route states no signer when the wallet's read of the vault judged it, and only then", async () => {
-    for (const verdict of [{ kind: "verified", release: "r", config: "c", address: KB }, { kind: "mock" }] as const) {
+    for (const verdict of [{ kind: "verified", release: "r", config: "c", address: KB, pqKeyId: "0xp1" }, { kind: "mock" }] as const) {
       const kit = walletVisit();
       kit.current.signedRead = async () => route(null, { epoch: 8, address: KA });
       kit.nodeB.verdict = verdict;
@@ -166,7 +166,7 @@ describe("the signer floor a visit holds each node to (monkey-trading/console#37
     kit.current.signedRead = async () => route("c.example:8443", { epoch: 8, address: KA });
     await kit.current.stats.operator();
     kit.current.signedRead = silent;
-    kit.nodeC.verdict = { kind: "verified", release: "r", config: "c", address: KC };
+    kit.nodeC.verdict = { kind: "verified", release: "r", config: "c", address: KC, pqKeyId: "0xp1" };
     kit.nodeC.signedRead = async () => route(null, { epoch: 7, address: KC });
     await kit.follower.check();
     expect(kit.adopted).toEqual([]);
@@ -215,7 +215,7 @@ describe("the node in use under a later signer another node names (monkey-tradin
   it("puts to the node in use, with a wallet too, what the check of a node left waiting read", async () => {
     const kit = walletVisit();
     // The wallet's read of the vault fails for B, which its own word names at epoch 8.
-    kit.nodeB.verify = async () => { kit.nodeB.naming.judge(null, { signer: { epoch: 8, address: KB } }); return { kind: "attested", release: "r", address: KB, why: "the vault could not be read" }; };
+    kit.nodeB.verify = async () => { kit.nodeB.naming.judge(null, { signer: { epoch: 8, address: KB } }); return { kind: "attested", release: "r", address: KB, pqKeyId: "0xp1", why: "the vault could not be read" }; };
     await kit.follower.check();
     expect(kit.follower.getSnapshot()).toMatchObject({ kind: "waiting", target: B });
     expect(kit.current.heard).toEqual([{ epoch: 8, address: KB }]);

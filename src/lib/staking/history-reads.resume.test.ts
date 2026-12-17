@@ -195,7 +195,7 @@ describe("DistributionHistoryReads stop and restart", () => {
 });
 
 describe("DistributionHistoryReads across a change of verified enclave", () => {
-  const enclave = (address: string) => ({ kind: "verified", release: "r", config: "c", address }) as const;
+  const enclave = (address: string) => ({ kind: "verified", release: "r", config: "c", address, pqKeyId: "0xp1" }) as const;
 
   it("reads afresh when the reads restart under another verified enclave, and keeps its rows under the same one", async () => {
     const { history, pages, stop, store } = await started({ epochs: 30 });

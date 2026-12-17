@@ -8,9 +8,9 @@ export type AttestationStatus =
   /** The node's own mock quote, accepted only where the build allows it. */
   | { kind: "mock" }
   /** A hardware quote that verified against a pinned release and the vault's current release, from the vault's signer. */
-  | { kind: "verified"; release: string; config: string; address: string }
+  | { kind: "verified"; release: string; config: string; address: string; pqKeyId: string }
   /** A hardware quote whose code, policy and TCB verified against a pinned release, with the vault's current release not read: answers may be read and nothing is signed. `why` says what the read needs. */
-  | { kind: "attested"; release: string; address: string; why: string }
+  | { kind: "attested"; release: string; address: string; pqKeyId: string; why: string }
   /** The enclave changed or a signature failed, and the console is checking the node again. */
   | { kind: "reverifying" }
   /** The device clock and the verified enclave's signed time disagree, so nothing the node says can be judged. */
@@ -51,13 +51,14 @@ export function checkAttestation(attestation: Attestation, acceptsMock: boolean)
 }
 
 /**
- * The enclave whose answers the console is reading: the verified signer's address, lowercased, or
+ * The enclave whose answers the console is reading: the verified signer's pair, its address and PQ key id lowercased, or
  * `"mock"` for the mock node; null while no enclave is verified. Two statuses that name the same
- * address are the same enclave, whether or not the vault's release was also checked.
+ * pair are the same enclave, whether or not the vault's release was also checked; one that keeps the address with another
+ * ML-DSA key is another enclave.
  */
 export function enclaveOf(status: AttestationStatus): string | null {
   if (status.kind === "mock") return "mock";
-  return status.kind === "verified" || status.kind === "attested" ? status.address.toLowerCase() : null;
+  return status.kind === "verified" || status.kind === "attested" ? `${status.address.toLowerCase()} ${status.pqKeyId.toLowerCase()}` : null;
 }
 
 /** Why the console may not sign now, as a clause, or null when it may: the account can sign, the node is attested and its feed is arriving. */

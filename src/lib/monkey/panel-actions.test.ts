@@ -140,7 +140,7 @@ describe("the page's transactions", () => {
     const { node, store, panel, stop } = await setup();
     node.client.tick(SIM_EPOCH_MS + EPOCH_MS);
     const claims = vi.spyOn(node.controls, "claimDistribution");
-    store.patch({ attestation: { kind: "attested", release: "r", address: DEMO_ADDRESS, why: "Your wallet did not answer." } });
+    store.patch({ attestation: { kind: "attested", release: "r", address: DEMO_ADDRESS, pqKeyId: "0xp1", why: "Your wallet did not answer." } });
     expect(await claimDistribution(panel)).toBe(false);
     expect(claims).not.toHaveBeenCalled();
     expect(store.getSnapshot().notices.distribution).toMatchObject({ tone: "error", text: "You cannot claim the USDC distribution at the moment because the server has not yet been checked against the vault." });
@@ -165,7 +165,7 @@ describe("the page's transactions", () => {
 
   it("keeps stake and unstake open under that verdict, as they use nothing from the node", async () => {
     const { store, panel, stop } = await setup();
-    store.patch({ attestation: { kind: "attested", release: "r", address: DEMO_ADDRESS, why: "Your wallet did not answer." } });
+    store.patch({ attestation: { kind: "attested", release: "r", address: DEMO_ADDRESS, pqKeyId: "0xp1", why: "Your wallet did not answer." } });
     expect(await stakeMonkey(panel, MONKEY_UNIT)).toBe(true);
     expect(await startUnstake(panel, MONKEY_UNIT)).toBe(true);
     stop();

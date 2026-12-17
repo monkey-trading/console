@@ -123,7 +123,7 @@ describe("OperatorFollower.check", () => {
 
   it("does not move on a verdict the vault has not judged", async () => {
     const { follower, trial, adopted } = rig();
-    trial.verdict = { kind: "attested", release: "r", address: "0xk", why: "the wallet could not read" };
+    trial.verdict = { kind: "attested", release: "r", address: "0xk", pqKeyId: "0xp1", why: "the wallet could not read" };
     await follower.check();
     expect(adopted).toEqual([]);
     expect(follower.getSnapshot()).toMatchObject({ kind: "waiting", stage: "unread", reason: "the wallet could not read" });
