@@ -81,6 +81,27 @@ describe("a distribution claim past the vault's daily limit", () => {
 });
 
 describe("a distribution proof held from an earlier snapshot", () => {
+  it("is sent once the daily limit that named it has passed, though the node's latest proof is payable", async () => {
+    const { node, store, panel, stop } = await setup();
+    node.client.tick(SIM_EPOCH_MS + EPOCH_MS);
+    await panel.refreshWallet();
+    const staking = store.liveWallet?.staking;
+    if (staking === undefined) throw new Error("the kit's wallet has no staking");
+    const current = await node.client.stats.distributions(store.liveWallet?.address ?? "");
+    if (current === null) throw new Error("the kit's account has no distribution");
+    const now = Math.floor(store.getSnapshot().now / 1000);
+    // A younger proof still counts against the limit; the vault pays the one it named once that is a day old.
+    const younger = { ...current, seq: current.seq + 4, accepted_seq: current.seq + 4, entitled: (BigInt(current.entitled) + 1_000n).toString(), payable_from: now - 10 };
+    node.client.stats.distributions = async () => younger;
+    store.patch({ claimHolds: { emissions: null, distribution: current, limit: { seq: current.seq, until: now - 1 } } });
+    const { position } = panel.getSnapshot().wallet;
+    expect(distributionPosition(younger, position.value, now, store.getSnapshot().claimHolds)).toMatchObject({ claimable: BigInt(current.entitled) - (position.value?.distributionsClaimed ?? 0n), limitedUntil: null });
+    const claims = vi.spyOn(staking, "claimDistribution").mockImplementationOnce(async () => "0xhash");
+    expect(await claimDistribution(panel)).toBe(true);
+    expect(claims.mock.calls[0]?.[0]).toBe(current);
+    stop();
+  });
+
   it("is what the claim sends while the node's latest proof is under review", async () => {
     const { node, store, panel, stop } = await setup();
     node.client.tick(SIM_EPOCH_MS + EPOCH_MS);

@@ -43,6 +43,15 @@ describe("heldProof", () => {
   });
 });
 
+describe("heldProof without a time", () => {
+  it("takes the later answer's time as the end of its review period, which ends no later", () => {
+    const untimed = at(40, 5n, null);
+    const next = at(44, 8n, NOW + 3_000);
+    expect(heldProof(untimed, next, 0n)).toEqual({ ...untimed, payable_from: NOW + 3_000 });
+    expect(heldProof(untimed, at(44, 8n, null), 0n)).toBe(untimed);
+  });
+});
+
 describe("claimProof", () => {
   const held = at(40, 5n, NOW - 60);
   const latest = at(44, 8n, NOW + 3_000);
@@ -50,6 +59,11 @@ describe("claimProof", () => {
   it("sends the held proof while the latest is under review, and the latest once the vault pays it", () => {
     expect(claimProof(latest, held, 2n, NOW)).toBe(held);
     expect(claimProof(latest, held, 2n, NOW + 3_000)).toBe(latest);
+  });
+
+  it("sends the held proof the vault's daily limit named even once the latest is payable", () => {
+    expect(claimProof(at(44, 8n, NOW - 10), held, 2n, NOW, true)).toBe(held);
+    expect(claimProof(at(44, 8n, NOW - 10), held, 5n, NOW, true).seq).toBe(44);
   });
 
   it("sends the latest when nothing is held that still pays", () => {

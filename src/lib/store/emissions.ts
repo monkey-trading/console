@@ -43,11 +43,11 @@ export interface EmissionsPosition {
  * The account's MONKEY position at node time `nowSeconds` from the node's `latest` proof and the one the claim `held`
  * (monkey-trading/console#637), which pays sooner; nothing is claimable without a proof.
  */
-export function emissionsPosition(latest: EntitlementProof | null, vault: { claimed: bigint; latestSeq: number } | null, nowSeconds: number, held: EntitlementProof | null = null): EmissionsPosition {
+export function emissionsPosition(latest: EntitlementProof | null, vault: { claimed: bigint; latestSeq: number } | null, nowSeconds: number, held: EntitlementProof | null = null, keepHeld = false): EmissionsPosition {
   const claimed = vault?.claimed ?? null;
   if (latest === null) return { accrued: 0n, awaiting: 0n, claimed, checkpoint: "unknown", claimable: 0n, review: [] };
   const latestSeq = vault?.latestSeq ?? null;
-  const proof = claimProof(latest, held, claimed, nowSeconds);
+  const proof = claimProof(latest, held, claimed, nowSeconds, keepHeld);
   const proven = BigInt(proof.entitled);
   const checkpoint = checkpointOf(proof, latestSeq, nowSeconds);
   const claimable = checkpoint === "posted" && claimed !== null && proven > claimed ? proven - claimed : 0n;

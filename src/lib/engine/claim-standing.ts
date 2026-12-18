@@ -85,17 +85,24 @@ function owed(held: Held | null, account: string, claimed: bigint | null): held 
 /**
  * The proof to hold once the node has answered with `answer`: the one held while it is at an earlier snapshot and pays more than
  * `claimed`, else `answer` once the vault has accepted its snapshot. An answer at a snapshot the vault has not accepted, as while a node
- * starts, keeps the hold; a proof the vault no longer takes, as under a new signing key, is dropped by the claim it fails.
+ * starts, keeps the hold; a proof the vault no longer takes, as under a new signing key, is dropped by the claim it fails. A held proof
+ * whose time the node could not read takes the later answer's: the vault's review period is the same length for every snapshot, so the
+ * earlier one's ends first.
  */
 export function heldProof<T extends Held>(held: T | null, answer: T, claimed: bigint | null): T | null {
   const kept = owed(held, answer.account, claimed);
   if (answer.claimable !== true) return kept ? held : null;
-  return kept && held.seq < answer.seq ? held : answer;
+  if (!kept || held.seq >= answer.seq) return answer;
+  return held.payable_from === null && typeof answer.payable_from === "number" ? { ...held, payable_from: answer.payable_from } : held;
 }
 
-/** The proof a claim offers and sends at `nowSeconds`: the node's `latest` once the vault pays it, since it proves the most, else a `held` one that pays sooner. */
-export function claimProof<T extends Held>(latest: T, held: T | null, claimed: bigint | null, nowSeconds: number): T {
-  return owed(held, latest.account, claimed) && held.seq < latest.seq && checkpointOf(latest, null, nowSeconds) !== "posted" ? held : latest;
+/**
+ * The proof a claim offers and sends at `nowSeconds`: the node's `latest` once the vault pays it, since it proves the most, else a `held`
+ * one that pays sooner; the `held` one whenever `keepHeld`, as for a proof the vault's daily limit named, which it pays once that
+ * snapshot is a day old while a younger proof still counts against the limit.
+ */
+export function claimProof<T extends Held>(latest: T, held: T | null, claimed: bigint | null, nowSeconds: number, keepHeld = false): T {
+  return owed(held, latest.account, claimed) && held.seq < latest.seq && (keepHeld || checkpointOf(latest, null, nowSeconds) !== "posted") ? held : latest;
 }
 
 /** The holds `carried` from the node the session moved away from, under those the next node's answers gave, `current`: the earlier proof of each stays held. */

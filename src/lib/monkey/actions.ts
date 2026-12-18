@@ -218,7 +218,7 @@ export function claimDistribution(panel: MonkeyPanel): Promise<boolean> {
         return false;
       }
       // The node's proof once the vault pays it, else the one held from an earlier snapshot, which pays sooner.
-      const sent = claimProof(proof, holds.distribution, position.distributionsClaimed, nowSeconds);
+      const sent = claimProof(proof, holds.distribution, position.distributionsClaimed, nowSeconds, limitNames(holds));
       const standing = checkpointOf(sent, position.latestSeq, nowSeconds);
       if (standing === "review") {
         store.notify("distribution", inReview(sent.payable_from), "info");
@@ -255,9 +255,12 @@ export function distributionLanded(store: ConsoleStore, proof: DistributionProof
   if (distribution !== holds.distribution) store.patch({ claimHolds: { ...holds, distribution, limit: holds.limit?.seq === distribution?.seq ? holds.limit : null } });
 }
 
+/** Whether the vault's daily limit named the held distribution proof, which it pays once that snapshot is a day old while a younger proof still counts against the limit. */
+const limitNames = (holds: ClaimHolds): boolean => holds.limit !== null && holds.distribution?.seq === holds.limit.seq;
+
 /** Until when, in Unix seconds, the vault's daily limit holds the distribution claim it refused, at node time `nowSeconds`; null when it does not. */
 function limitedUntil(holds: ClaimHolds, nowSeconds: number): number | null {
-  return holds.limit !== null && holds.distribution?.seq === holds.limit.seq && nowSeconds < holds.limit.until ? holds.limit.until : null;
+  return limitNames(holds) && holds.limit !== null && nowSeconds < holds.limit.until ? holds.limit.until : null;
 }
 
 /**
@@ -266,7 +269,7 @@ function limitedUntil(holds: ClaimHolds, nowSeconds: number): number | null {
  */
 export function distributionPosition(proof: DistributionProof | null, position: { distributionsClaimed: bigint; latestSeq: number } | null, nowSeconds: number, holds: ClaimHolds = NO_HOLDS): EmissionsPosition & { limitedUntil: number | null } {
   const vault = position === null ? null : { claimed: position.distributionsClaimed, latestSeq: position.latestSeq };
-  const standing = emissionsPosition(proof, vault, nowSeconds, holds.distribution);
+  const standing = emissionsPosition(proof, vault, nowSeconds, holds.distribution, limitNames(holds));
   const limited = proof === null || holds.distribution?.account.toLowerCase() !== proof.account.toLowerCase() ? null : limitedUntil(holds, nowSeconds);
   return limited === null ? { ...standing, limitedUntil: null } : { ...standing, claimable: 0n, review: [], limitedUntil: limited };
 }
