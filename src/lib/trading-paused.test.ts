@@ -47,10 +47,10 @@ describe("tradingPaused", () => {
   });
 
   it("names why a market has no price where the server says", () => {
-    expect(tradingPaused({ ...live, priced: false, unpricedWhy: "the prices received from Kraken are delayed" })?.text).toBe(
-      "No live price is currently available for this market because the prices received from Kraken are delayed, so trading has been suspended. Trading will resume automatically once a live price is available again.",
+    expect(tradingPaused({ ...live, priced: false, unpricedWhy: "the prices received from one or more price feeds are delayed" })?.text).toBe(
+      "No live price is currently available for this market because the prices received from one or more price feeds are delayed, so trading has been suspended. Trading will resume automatically once a live price is available again.",
     );
-    expect(tradingPaused({ ...live, priced: false, unpricedWhy: "the prices received from Kraken are delayed", open: false })?.cause).toBe("closed");
+    expect(tradingPaused({ ...live, priced: false, unpricedWhy: "the prices received from one or more price feeds are delayed", open: false })?.cause).toBe("closed");
   });
 
   it("names reduce-only last and says closing still works", () => {

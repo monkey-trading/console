@@ -1,4 +1,4 @@
-/** Tests for a market's live price and why it has none: a lagging venue, a market no feed prices, a server waiting for its first prices, a closed market, recovery, and the refusals that name the reason. */
+/** Tests for a market's live price and why it has none: a lagging venue, a market no feed prices, a server waiting for its first prices, a closed market, recovery, and the refusals that give the reason without naming a source. */
 
 import { describe, expect, it } from "vitest";
 
@@ -71,37 +71,37 @@ describe("a server that has just started", () => {
 
   it("reads a market whose connected venues have not yet quoted as waiting for a price, not as unavailable on the server", () => {
     expect(marketStatus(market(STARTING))).toBe("unpriced");
-    expect(noPriceRefusal(STARTING)).toBe("No live price is currently available for this market because the server is waiting for the first prices from Coinbase and Kraken.");
-    expect(noPriceClose("BTC-USD", STARTING)).toBe("The BTC-USD position was not closed, because no live price is currently available for its market. The server is waiting for the first prices from Coinbase and Kraken.");
+    expect(noPriceRefusal(STARTING)).toBe("No live price is currently available for this market because the server is waiting for the first prices from one or more price feeds.");
+    expect(noPriceClose("BTC-USD", STARTING)).toBe("The BTC-USD position was not closed, because no live price is currently available for its market. The server is waiting for the first prices from one or more price feeds.");
   });
 
-  it("names only the venue still to quote once the other has", () => {
+  it("still waits while one venue has yet to quote, once the other has", () => {
     const half = pricing([["coinbase", "counts"], ["kraken", "never_quoted"]], "too_few_sources");
     expect(marketStatus(market(half))).toBe("unpriced");
-    expect(unpricedWhy(half)).toBe("the server is waiting for the first price from Kraken");
+    expect(unpricedWhy(half)).toBe("the server is waiting for the first prices from one or more price feeds");
   });
 });
 
 describe("unpricedWhy", () => {
   it.each([
-    ["a lagging venue", [["coinbase", "counts"], ["kraken", "delayed"]], "the prices received from Kraken are delayed"],
-    ["a venue the server lost", [["coinbase", "down"], ["kraken", "counts"]], "the server has lost its connection to Coinbase"],
-    ["a silent venue", [["bitstamp", "silent"]], "Bitstamp is not currently sending prices"],
-    ["two silent venues", [["coinbase", "silent"], ["kraken", "silent"]], "Coinbase and Kraken are not currently sending prices"],
-    ["a venue the server is not connected to", [["tradermade", "off"]], "the server is not currently connected to TraderMade"],
-    ["an out-of-date price", [["cme", "stale"]], "the latest price from CME Group is out of date"],
-    ["two out-of-date prices", [["coinbase", "stale"], ["kraken", "stale"]], "the latest prices from Coinbase and Kraken are out of date"],
-    ["a venue that has not yet quoted", [["massive", "never_quoted"]], "the server is waiting for the first price from Massive"],
-    ["two venues that have not yet quoted", [["coinbase", "never_quoted"], ["kraken", "never_quoted"]], "the server is waiting for the first prices from Coinbase and Kraken"],
-    ["a venue lost and another delayed", [["kraken", "delayed"], ["coinbase", "down"]], "the server has lost its connection to Coinbase and the prices received from Kraken are delayed"],
-    ["a venue this app has no name for", [["newvenue", "down"]], "the server has lost its connection to Newvenue"],
+    ["a lagging venue", [["coinbase", "counts"], ["kraken", "delayed"]], "the prices received from one or more price feeds are delayed"],
+    ["a venue the server lost", [["coinbase", "down"], ["kraken", "counts"]], "the server has lost its connection to one or more price feeds"],
+    ["a silent venue", [["bitstamp", "silent"]], "one or more price feeds are not currently sending prices"],
+    ["two silent venues", [["coinbase", "silent"], ["kraken", "silent"]], "one or more price feeds are not currently sending prices"],
+    ["a withheld venue beside one out of date, by the venue out of date", [["tradermade", "off"], ["massive", "stale"], ["coinbase", "counts"]], "the latest prices from one or more price feeds are out of date"],
+    ["a withheld venue beside one yet to quote, by the venue yet to quote", [["kraken", "off"], ["coinbase", "never_quoted"], ["bitstamp", "counts"]], "the server is waiting for the first prices from one or more price feeds"],
+    ["an out-of-date price", [["cme", "stale"]], "the latest prices from one or more price feeds are out of date"],
+    ["a venue that has not yet quoted", [["massive", "never_quoted"]], "the server is waiting for the first prices from one or more price feeds"],
+    ["a venue lost and another delayed, by the worse of the two", [["kraken", "delayed"], ["coinbase", "down"]], "the server has lost its connection to one or more price feeds"],
+    ["a venue out of date and another not yet quoting, by the worse of the two", [["coinbase", "never_quoted"], ["kraken", "stale"]], "the latest prices from one or more price feeds are out of date"],
+    ["a venue this app does not know", [["newvenue", "down"]], "the server has lost its connection to one or more price feeds"],
     ["no venue that reports a problem", [["coinbase", "counts"], ["kraken", "not_expected"]], "the server is not currently receiving enough up-to-date prices"],
-  ] as [string, [string, SourceState][], string][])("names %s", (_, sources, why) => {
+  ] as [string, [string, SourceState][], string][])("gives the reason for %s", (_, sources, why) => {
     expect(unpricedWhy(pricing(sources, "too_few_sources"))).toBe(why);
   });
 
-  it("names the prices that disagree, or says they do", () => {
-    expect(unpricedWhy(pricing([["coinbase", "diverging"], ["kraken", "diverging"]], "diverging"))).toBe("the prices received from Coinbase and Kraken currently disagree");
+  it("says the prices disagree, whichever sources report them", () => {
+    expect(unpricedWhy(pricing([["coinbase", "diverging"], ["kraken", "diverging"]], "diverging"))).toBe("the prices received from different price feeds currently disagree");
     expect(unpricedWhy(pricing([], "diverging"))).toBe("the prices received from different price feeds currently disagree");
   });
 
@@ -117,9 +117,9 @@ describe("unpricedWhy", () => {
 
 describe("a refusal for want of a price", () => {
   it("names the same reason as the ticket, where the server says", () => {
-    expect(noPriceRefusal(LAGGING)).toBe("No live price is currently available for this market because the prices received from Kraken are delayed.");
+    expect(noPriceRefusal(LAGGING)).toBe("No live price is currently available for this market because the prices received from one or more price feeds are delayed.");
     expect(noPriceRefusal(undefined)).toBe("No live price is currently available for this market.");
-    expect(noPriceClose("BTC-USD", LAGGING)).toBe("The BTC-USD position was not closed, because no live price is currently available for its market. The prices received from Kraken are delayed.");
+    expect(noPriceClose("BTC-USD", LAGGING)).toBe("The BTC-USD position was not closed, because no live price is currently available for its market. The prices received from one or more price feeds are delayed.");
     expect(noPriceClose("BTC-USD", undefined)).toBe("The BTC-USD position was not closed, because no live price is currently available for its market.");
   });
 });

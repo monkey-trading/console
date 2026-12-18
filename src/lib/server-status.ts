@@ -2,7 +2,8 @@
  * The one line across the app that says when the server has a problem (monkey-trading/console#398):
  * the connection to it lost, a server that cannot currently be verified, trading suspended by the
  * server, or open markets with no live price. Each clears by itself once the server says it has recovered;
- * a market no feed prices, which nothing but its operator can change, is not on it.
+ * a market no feed prices, which nothing but its operator can change, is not on it. It never names the venue
+ * behind a missing price (monkey-trading/console#631).
  */
 
 import type { FeedStatus } from "./engine/attestation";
@@ -11,6 +12,7 @@ import type { PauseView } from "./store/trading-pause";
 import { CHAIN_UNREAD_FIX, CHAIN_UNREAD_LEAD, CLOCK_FIX, CLOCK_WRONG, CLOSES_STILL_OPEN, LONG_PAUSE, NEXT_REFUSED, ORDERS_STILL_PAUSED, PAUSE_TITLE, RESUMES_WHEN, WALLET_HOLD } from "./trading-pause-words";
 import type { HoldCause, ServerRead, ServerStatus, UnpricedReason, VenueState } from "./engine/status-types";
 import { asSentence } from "./format";
+import { PRICE_PROBLEMS } from "./unpriced";
 
 /** `alert` while all trading is suspended, `status` while only some markets are. */
 export interface ServerLine {
@@ -18,18 +20,6 @@ export interface ServerLine {
   lead: string;
   rest: string;
 }
-
-/** The price feeds' names as traders know them, by the server's name for each. */
-const VENUE_NAMES: Readonly<Record<string, string>> = { bitstamp: "Bitstamp", cme: "CME Group", coinbase: "Coinbase", kraken: "Kraken", massive: "Massive", tradermade: "TraderMade" };
-
-/** The states that stop a venue's prices counting, worst news first, each with how it reads after "because". */
-const FAILING: readonly [VenueState, (names: string, many: boolean) => string][] = [
-  ["down", (names) => `the server has lost its connection to ${names}`],
-  ["delayed", (names) => `the prices received from ${names} are delayed`],
-  ["silent", (names, many) => `${names} ${many ? "are" : "is"} not currently sending prices`],
-  ["off", (names) => `the server is not currently connected to ${names}`],
-  ["stale", (names) => `the prices received from ${names} are out of date`],
-];
 
 /** The states in which a venue cannot quote a market until the server's operator acts: its connection withheld, or no quotes taken from it. */
 const UNFED: ReadonlySet<VenueState> = new Set(["off", "not_expected"]);
@@ -40,10 +30,6 @@ const NAMED_MARKETS = 3;
 /** "A", "A and B", "A, B and C". */
 function andList(items: readonly string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
-}
-
-function venueName(venue: string): string {
-  return VENUE_NAMES[venue] ?? `${venue.charAt(0).toUpperCase()}${venue.slice(1)}`;
 }
 
 /** Why trading is suspended, with what ends it. */
@@ -78,13 +64,10 @@ function reasonWords(reason: UnpricedReason): string {
   }
 }
 
-/** Why one market has no price: the venues that quote it and report a problem, or else the server's reason; `venue` says which. */
+/** Why one market has no price: the worst problem a venue that quotes it reports, or else the server's reason; `venue` says which. */
 function causeOf(market: ServerStatus["unpriced_markets"][number], venues: ServerStatus["venues"]): { why: string; venue: boolean } {
-  const causes = FAILING.flatMap(([state, words]) => {
-    const names = venues.filter((v) => v.symbols.some((s) => s.state === state && s.market === market.market)).map((v) => venueName(v.venue));
-    return names.length === 0 ? [] : [words(andList(names), names.length > 1)];
-  });
-  return causes.length > 0 ? { why: andList(causes), venue: true } : { why: reasonWords(market.reason), venue: false };
+  const failing = PRICE_PROBLEMS.find(([state]) => venues.some((v) => v.symbols.some((s) => s.state === state && s.market === market.market)));
+  return failing === undefined ? { why: reasonWords(market.reason), venue: false } : { why: failing[1], venue: true };
 }
 
 /**

@@ -15,23 +15,34 @@ const BTC: [number, string] = [1, "BTC-USD"];
 const ETH: [number, string] = [2, "ETH-USD"];
 
 describe("markets without a live price", () => {
-  it("names the markets and the venue the server has lost, and says trading resumes by itself", () => {
+  it("names the markets and why, without the venue the server has lost, and says trading resumes by itself", () => {
     const server = signed({ venues: [venue("coinbase", "down", BTC, ETH), venue("kraken", "quoting", BTC, ETH)], unpriced_markets: [unpriced(...BTC), unpriced(...ETH)] });
     expect(serverLine("live", server, null)).toEqual({
       role: "status",
-      lead: "Live prices for BTC-USD and ETH-USD are temporarily unavailable because the server has lost its connection to Coinbase.",
+      lead: "Live prices for BTC-USD and ETH-USD are temporarily unavailable because the server has lost its connection to one or more price feeds.",
+      rest: "Trading in these markets will resume automatically once prices return.",
+    });
+  });
+
+  it("gives one sentence to markets whose different venues report the same problem", () => {
+    const XAU: [number, string] = [11, "XAU-USD"];
+    const server = signed({ venues: [venue("coinbase", "down", BTC), venue("massive", "down", XAU)], unpriced_markets: [unpriced(...BTC, "too_few_sources", 1), unpriced(...XAU, "too_few_sources", 1)] });
+    expect(serverLine("live", server, null)).toEqual({
+      role: "status",
+      lead: "Live prices for BTC-USD and XAU-USD are temporarily unavailable because the server has lost its connection to one or more price feeds.",
       rest: "Trading in these markets will resume automatically once prices return.",
     });
   });
 
   it.each([
-    ["a delayed venue", [venue("kraken", "delayed", BTC)], "the prices received from Kraken are delayed"],
-    ["a silent venue", [venue("bitstamp", "silent", BTC)], "Bitstamp is not currently sending prices"],
-    ["two silent venues", [venue("coinbase", "silent", BTC), venue("kraken", "silent", BTC)], "Coinbase and Kraken are not currently sending prices"],
-    ["a venue the server is not connected to beside one it has lost", [venue("tradermade", "off", BTC), venue("massive", "down", BTC)], "the server has lost its connection to Massive and the server is not currently connected to TraderMade"],
-    ["a venue whose prices are too old to count", [venue("coinbase", "stale", BTC)], "the prices received from Coinbase are out of date"],
-    ["a venue down and another delayed", [venue("kraken", "delayed", BTC), venue("coinbase", "down", BTC)], "the server has lost its connection to Coinbase and the prices received from Kraken are delayed"],
-    ["a venue this app has no name for", [venue("newvenue", "down", BTC)], "the server has lost its connection to Newvenue"],
+    ["a delayed venue", [venue("kraken", "delayed", BTC)], "the prices received from one or more price feeds are delayed"],
+    ["a silent venue", [venue("bitstamp", "silent", BTC)], "one or more price feeds are not currently sending prices"],
+    ["two silent venues", [venue("coinbase", "silent", BTC), venue("kraken", "silent", BTC)], "one or more price feeds are not currently sending prices"],
+    ["a withheld venue beside one out of date, by the venue out of date", [venue("tradermade", "off", BTC), venue("massive", "stale", BTC)], "the latest prices from one or more price feeds are out of date"],
+    ["a withheld venue beside one it has lost, by the venue it has lost", [venue("tradermade", "off", BTC), venue("massive", "down", BTC)], "the server has lost its connection to one or more price feeds"],
+    ["a venue whose prices are too old to count", [venue("coinbase", "stale", BTC)], "the latest prices from one or more price feeds are out of date"],
+    ["a venue down and another delayed, by the worse of the two", [venue("kraken", "delayed", BTC), venue("coinbase", "down", BTC)], "the server has lost its connection to one or more price feeds"],
+    ["a venue this app does not know", [venue("newvenue", "down", BTC)], "the server has lost its connection to one or more price feeds"],
     ["a venue down for another market only", [venue("coinbase", "down", ETH), venue("kraken", "quoting", BTC)], "the server is not currently receiving enough up-to-date prices"],
   ])("says why for %s, in one market", (_, venues, why) => {
     // A market priced from one venue, so each case's venues are enough to price it once they recover.
@@ -56,7 +67,7 @@ describe("markets without a live price", () => {
     });
     expect(serverLine("live", server, null)).toEqual({
       role: "status",
-      lead: "Live prices for BTC-USD and ETH-USD are temporarily unavailable because the server has lost its connection to Kraken.",
+      lead: "Live prices for BTC-USD and ETH-USD are temporarily unavailable because the server has lost its connection to one or more price feeds.",
       rest: "Live prices for XAU-USD are temporarily unavailable because the prices received from different price feeds currently disagree. Trading in these markets will resume automatically once prices return.",
     });
   });
@@ -89,9 +100,9 @@ describe("a venue on two connections", () => {
   });
 
   it.each([
-    ["one connection down, beside another venue down", "quoting", "down", "the server has lost its connection to Kraken"],
-    ["both connections down", "down", "quoting", "the server has lost its connection to Coinbase"],
-  ] as const)("names Coinbase once, and only while neither connection quotes the market, with %s", (_, coinbaseState, krakenState, why) => {
+    ["one connection down, beside another venue down", "quoting", "down", "the server has lost its connection to one or more price feeds"],
+    ["both connections down", "down", "quoting", "the server has lost its connection to one or more price feeds"],
+  ] as const)("reports the outage while neither connection quotes the market, or another venue is down, with %s", (_, coinbaseState, krakenState, why) => {
     const server = signed({ venues: [coinbase(coinbaseState), venue("kraken", krakenState, BTC)], unpriced_markets: [unpriced(...BTC)] });
     expect(serverLine("live", server, null)?.lead).toBe(`Live prices for BTC-USD are temporarily unavailable because ${why}.`);
   });
@@ -114,7 +125,7 @@ describe("a market no feed prices", () => {
     const server = signed({ venues: [venue("coinbase", "quoting", BTC, ETH), venue("kraken", "down", BTC, ETH)], unpriced_markets: [unpriced(...BTC), unpriced(...ETH), unpriced(10, "EUR-USD")] });
     expect(serverLine("live", server, null)).toEqual({
       role: "status",
-      lead: "Live prices for BTC-USD and ETH-USD are temporarily unavailable because the server has lost its connection to Kraken.",
+      lead: "Live prices for BTC-USD and ETH-USD are temporarily unavailable because the server has lost its connection to one or more price feeds.",
       rest: "Trading in these markets will resume automatically once prices return.",
     });
   });
