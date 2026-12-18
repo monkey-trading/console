@@ -65,8 +65,14 @@ The trading server lists binary bets once the operator has set each underlying's
 The stack therefore runs the engine's volatility worker, `engine admin sync-binary-vol --watch`,
 which reads Deribit's public 30-day volatility index and signs each level as the operator. The Bets
 page then lists each underlying's daily and weekly questions. The worker runs whenever the genesis
-names binary underlyings, as the development and launch geneses do, and only in the one-engine
-stack, because the other options hand the operator's office to other keys.
+names binary underlyings, as the development and launch geneses do.
+
+With the rotation option, each turn and each promotion put another candidate's admin key pair in
+effect. With the two-engine option, a handover moves trading to the second engine, and the first
+candidate's key pair stays in effect. The stack runs the worker with the key pair that the serving
+engine has in effect, against that engine, and starts it again whenever the engine or the key pair
+changes. A level that the outgoing key pair signs as the pair in effect changes is refused, and the
+worker under the next key pair sets it again.
 
 The stack is up when the script prints `==> The local stack is up. Ctrl-C stops everything it
 started.` followed by a summary. The summary gives the console's address, the settings that add the
