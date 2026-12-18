@@ -45,10 +45,12 @@ The trading server prices BTC-USD and ETH-USD from the live crypto venues. The o
 development genesis take their prices from market-data vendors, as
 [Market-data vendor keys](#market-data-vendor-keys) describes. The server initialises MONKEY
 emissions and staking, and posts a checkpoint to the vault every 1,000 instructions, so that
-withdrawals and MONKEY claims can be paid on the chain. The vault pays them 30 seconds after the
-checkpoint they prove against is posted, where the launch vault waits an hour. Its daily limit on
-payments against recent checkpoints counts those under 60 seconds old, where at launch it counts
-those under a day old.
+withdrawals and MONKEY claims can be paid on the chain. The vault pays a withdrawal or a USDC
+distribution claim, and the MONKEY minter mints a claim, 30 seconds after the checkpoint it proves
+against is posted. A claim sent before then is refused, and can be sent again once that time has
+passed. Withdrawals and distribution claims against checkpoints under 60 seconds old take at most
+10% of the vault's USDC a day, and one past that limit waits until its checkpoint is older. The
+interim launch values are an hour and a day.
 
 The trading server seeds its charts' history from Coinbase's public candles, which need no key. In
 the first minutes after it starts, it loads 60 days of one-minute bars and two years of hourly and
@@ -203,7 +205,8 @@ A file named `production-genesis.toml` also takes the launch deployment's values
 `LAUNCH_VALUES=0` keeps the development values. With the launch values, the MONKEY period budget,
 the vault's exit period, its claim window, its deposit staleness limit, how far a checkpoint's
 time may lie from its block's time, how long the vault waits before it pays against a checkpoint,
-and its daily limit on payments against recent checkpoints are as they will be at launch.
+and its daily limit on payments against recent checkpoints are the launch deployment's. The wait
+and the limit are interim values.
 
 The stack shortens the following values so that the stack can be watched, and the summary names
 each one:
