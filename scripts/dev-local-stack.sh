@@ -618,10 +618,10 @@ config, work, rpc, api, metrics, console, access, relayer, source, registry, sta
 cfg = tomllib.loads(Path(config, "dev.toml").read_text())
 anvil = tomllib.loads(Path(config, "anvil.toml").read_text())
 
-# Live venues sequence between 30 and 100 price commands a second, and the node posts its next checkpoint only once the
-# last is final, 16 blocks behind the head (see Anvil's start), signing it over every command since: a checkpoint every
-# 100 commands has the node sign far more than it can post, while every 1000 keeps the vault about that finality behind
-# the log, so a withdrawal's authorization and a MONKEY claim's proof are covered within about 20 seconds.
+# Live venues sequence between 30 and 100 price commands a second. The node signs no checkpoint while its last is not yet
+# final, 16 blocks behind the head (see Anvil's start), and then signs one at its next multiple of `checkpoint_every`
+# commands, so a withdrawal's authorization and a MONKEY claim's proof are covered within 16 blocks and 1000 commands,
+# under a minute at 30 commands a second.
 cfg["node"].update(listen=f"127.0.0.1:{api}", log_dir=f"{work}/log", auth="eip712", checkpoint_every=1000)
 cfg["api"]["allowed_origins"] = [f"http://localhost:{console}"]
 # One operator's browser with the first-party console is the whole user base here:
@@ -1624,12 +1624,12 @@ if [[ "$vault_stamp_tolerance" != "$launch_stamp_tolerance" ]]; then
                    $((launch_stamp_tolerance / 60)) minutes as at launch, because this option moves the chain's clock ahead of the engines'."
 fi
 withdrawals_line="The engine approves a withdrawal; the next checkpoint (every 1000 commands, within
-                   about 20 seconds) is posted to the vault, and the console then claims it on the vault."
+                   about a minute) is posted to the vault, and the console then claims it on the vault."
 logs_line="Node log           $work/node.log
 Metrics            $metrics_url"
 if [[ "$rotation" == 1 ]]; then
   withdrawals_line="The engine approves a withdrawal and the next checkpoint (every 1000 commands, within
-                   about 20 seconds) is posted to the vault. While the turns rotate, the withdrawal can be claimed
+                   about a minute) is posted to the vault. While the turns rotate, the withdrawal can be claimed
                    only once the next turn's member has checked the log up to its approval, from the
                    next boundary; the console then claims it on the vault."
   logs_line="Engine logs        $work/node.log, $work/second.log and $work/third.log
@@ -1849,17 +1849,24 @@ probe_misses=0
 chain_offset=""
 finalized_seen=0
 anvil_recoveries=0
-anvil_probe() {
+# Reads the head's time and the finalized block, waiting at most `$1` seconds; succeeds when Anvil answered.
+read_heads() {
   local heads timestamp finalized
-  ((++probe_ticks % 8 == 0)) || return 0
-  heads="$(curl -s --max-time 8 -H 'content-type: application/json' \
+  heads="$(curl -s --max-time "$1" -H 'content-type: application/json' \
     -d '[{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["latest",false]},{"jsonrpc":"2.0","id":2,"method":"eth_getBlockByNumber","params":["finalized",false]}]' \
     "$rpc" 2>/dev/null)" || heads=""
-  if read -r timestamp finalized < <(jq -r 'sort_by(.id) | "\(.[0].result.timestamp) \(.[1].result.number // "0x0")"' <<<"$heads" 2>/dev/null) &&
-    [[ "$timestamp" == 0x* && "$finalized" == 0x* ]]; then
+  read -r timestamp finalized < <(jq -r 'sort_by(.id) | "\(.[0].result.timestamp) \(.[1].result.number // "0x0")"' <<<"$heads" 2>/dev/null) || return 1
+  [[ "$timestamp" == 0x* && "$finalized" == 0x* ]] || return 1
+  chain_offset=$((timestamp - $(date +%s)))
+  if ((finalized > finalized_seen)); then finalized_seen=$((finalized)); fi
+}
+# Every loop the finalized block is read, briefly, so the one the engines have taken as final when Anvil hangs is at
+# most a loop's blocks past the last read; every eighth, a probe that waits longer counts Anvil's misses.
+anvil_probe() {
+  if ((++probe_ticks % 8 != 0)); then
+    read_heads 1 || true
+  elif read_heads 8; then
     probe_misses=0
-    chain_offset=$((timestamp - $(date +%s)))
-    if ((finalized > finalized_seen)); then finalized_seen=$((finalized)); fi
     keep_state
   elif ((++probe_misses >= 3)); then
     anvil_recover
@@ -1889,8 +1896,9 @@ anvil_recover() {
   done
   [[ -n "$restored" ]] ||
     die "Anvil stopped answering on $rpc, and neither its saved state nor the copy kept of it loads; its chain is lost, so start the stack again"
-  ((restored >= finalized_seen)) ||
-    die "Anvil stopped answering on $rpc, and its last save ends at block $((restored)), before block $finalized_seen, which the engines have taken as final; its chain cannot be carried on, so start the stack again"
+  # The engines may have taken a few more blocks as final since the last read: a loop's, and a burst of transactions'.
+  ((restored >= finalized_seen + 4)) ||
+    die "Anvil stopped answering on $rpc, and its last save ends at block $((restored)), too near block $finalized_seen, which the engines have taken as final; its chain cannot be carried on, so start the stack again"
   if [[ "$saved" != "$anvil_state" ]]; then cp "$saved" "$anvil_state"; fi
   start_anvil
   poll 30 rpc_up || die "Anvil did not answer on $rpc after a restart from its saved state; start the stack again"

@@ -75,9 +75,10 @@ from the last save. The chain then holds what the save holds: every wallet's bal
 contracts' records as they were at that save.
 
 Transactions mined after the save are lost, and must be sent again. The finalized block trails the
-head by 16 blocks, more than ten seconds of blocks usually holds, so the save usually keeps every
-block a trading server has taken as final. When it does not, the stack stops with a message, as it
-does when no save loads, because the trading servers refuse a chain that replaces a final block. The
+head by 16 blocks. Ten seconds usually mine about ten blocks. The save therefore usually holds every
+block that a trading server has taken as final. When it may not, the stack stops with a message,
+as it does when no save loads, because the trading servers refuse a chain that replaces a final
+block. The
 stack puts the chain's clock back where it would have been. The trading servers and the console
 reconnect by themselves, and the stack prints a line for each restart.
 
