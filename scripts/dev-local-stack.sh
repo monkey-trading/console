@@ -553,6 +553,9 @@ enclave="$(address "$enclave_key")"
 printf '%s\n' "4242424242424242424242424242424242424242424242424242424242424242" >"$work/operator.key"
 operator_pq_file="$engine_dir/config/dev-operator-pq.json"
 printf '%s\n' "published dev passphrase" >"$work/operator-pq.pass"
+# With SECOND_ENGINE=1, the second candidate's admin key, which admits the second engine and signs as the operator once
+# its pair is in effect.
+if [[ "$second_engine" == 1 ]]; then printf '%s\n' "${second_admin_key#0x}" >"$work/second-admin.key"; fi
 
 # The deployer's third transaction deploys the MONKEY minter, at the address config/anvil.toml names
 # (`custody.evm.minter`), and its fourth the operator registry, whose first creation is the staking
@@ -1424,10 +1427,10 @@ done
 
 # The engine lists each binary underlying's daily and weekly bets once the operator sets its volatility level, which the
 # volatility worker keeps set, signing with the operator's admin key pair. The one-engine stack keeps the dev operator key
-# in effect. With ROTATION=1 each turn and each promotion pass the office to another candidate's admin key pair, and with
-# SECOND_ENGINE=1 a handover moves it to another engine. The stack runs the worker with the pair the serving engine has in
-# effect, against that engine, and starts it again whenever either changes. A level the outgoing pair signs as the office
-# passes is refused, and the worker under the next pair sets it again.
+# in effect. With ROTATION=1 each turn and each promotion put another candidate's admin key pair in effect, and with
+# SECOND_ENGINE=1 a handover moves trading to the second engine. The stack runs the worker with the pair the serving engine
+# has in effect, against that engine, and starts it again whenever either changes. A level the outgoing pair signs as the
+# pair in effect changes is refused, and the worker under the next pair sets it again.
 vol_signer=""
 vol_apis=()
 if ((binary_underlyings > 0)); then
@@ -1439,7 +1442,6 @@ if ((binary_underlyings > 0)); then
   vol_passes=("$work/operator-pq.pass")
   vol_configs=("$work/node.toml")
   if [[ "$second_engine" == 1 ]]; then
-    printf '%s\n' "${second_admin_key#0x}" >"$work/second-admin.key"
     vol_apis+=("$second_api")
     vol_admins+=("$(address "$second_admin_key")")
     vol_keys+=("$work/second-admin.key")
@@ -1484,7 +1486,8 @@ vol_tick() {
   vol_pid=$!
   vol_signer="$signer"
 }
-# What the steps after the worker starts, and the stack's loop, run to keep it on the office as it passes.
+# Keeps the worker on the serving engine and its admin key pair in effect: run by the steps after the worker starts and by
+# the stack's loop.
 follow_operator() {
   if [[ -n "$vol_pid" ]] && ((${#vol_apis[@]} > 1)); then vol_tick; fi
 }
@@ -1890,7 +1893,6 @@ admit_second() {
   release="0x$(grep -o 'release=\(0x\)\{0,1\}[0-9a-fA-F]*' <<<"$taken" | cut -d= -f2 | sed 's/^0x//')"
   [[ "$release" =~ ^0x[0-9a-fA-F]{64}$ ]] || return 1
   [[ -n "$key" && -n "$pq_key_id" ]] || return 1
-  printf '%s\n' "${second_admin_key#0x}" >"$work/second-admin.key"
   "$engine" admin --config "$work/second.toml" --key-file "$work/second-admin.key" --pq-key-file "$second_admin_pq_file" \
     --pq-passphrase-file "$work/admin-pq.pass" sign-admission --release "$release" --key "$key" --pq-key-id "$pq_key_id" \
     --out "$work/second/keys/handover-admission.json" >>"$work/second.log" 2>&1 || return 1
