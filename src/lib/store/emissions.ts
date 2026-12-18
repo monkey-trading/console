@@ -90,13 +90,13 @@ export function dailyLimit(from: number): string {
 /** What a claim says while the vault's review period for the snapshot of its proof has not passed, with its end in Unix seconds, null while unknown. */
 export function inReview(payableFrom: number | null | undefined): string {
   const from = typeof payableFrom === "number" ? `from ${formatStamp(payableFrom * 1000)} UTC` : "shortly";
-  return `The vault pays a claim once its review period for the snapshot on which the claim is based has passed. This amount can be claimed ${from}.`;
+  return `The vault pays a claim once the review period of the snapshot on which the claim is based has ended. You can claim this amount ${from}.`;
 }
 
 /** What a card says of `amount`, a part of what it shows, that the vault pays once the review period of its snapshot has passed, from `from` (Unix seconds). */
 export function reviewLine(amount: string, from: number | null): string {
-  const tail = "once the vault's review period for the snapshot on which it is based has passed";
-  return from === null ? `${amount} of this amount can be claimed ${tail}. The time appears here shortly.` : `${amount} of this amount can be claimed from ${formatStamp(from * 1000)} UTC, ${tail}.`;
+  const tail = "once the review period of the snapshot on which it is based has ended";
+  return from === null ? `${amount} of this amount can be claimed ${tail}. The time will appear here shortly.` : `${amount} of this amount can be claimed from ${formatStamp(from * 1000)} UTC, ${tail}.`;
 }
 
 /**

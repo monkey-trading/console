@@ -102,11 +102,11 @@ describe("the vault's timed refusals (monkey-trading/console#637)", () => {
   const timed = (signature: string, at: bigint) => `execution reverted: custom error ${selector(signature)}${encodeAbiParameters([{ type: "uint64" }, { type: "uint256" }], [64n, at]).slice(2)}`;
 
   it.each([
-    [withdrawalFailure, "ChallengeWindowOpen(uint64,uint256)", "still within its review period"],
+    [withdrawalFailure, "ChallengeWindowOpen(uint64,uint256)", "the review period of the snapshot that approved this withdrawal has not yet ended"],
     [withdrawalFailure, "YoungCheckpointCapReached(uint64,uint256)", "daily limit on payments against snapshots less than a day old"],
-    [claimFailure, "ChallengeWindowOpen(uint64,uint256)", "still within its review period"],
+    [claimFailure, "ChallengeWindowOpen(uint64,uint256)", "the review period of the snapshot on which your claim is based has not yet ended"],
     [claimFailure, "YoungCheckpointCapReached(uint64,uint256)", "daily limit on payments against snapshots less than a day old"],
-    [emissionsFailure, "ChallengeWindowOpen(uint64,uint256)", "still within its review period"],
+    [emissionsFailure, "ChallengeWindowOpen(uint64,uint256)", "the review period of the snapshot on which your claim is based has not yet ended"],
   ] as const)("names %#'s %s in plain words with the time it gives", (failure, signature, words) => {
     const error = failure(revert(timed(signature, 1_800_000_600n)));
     expect(error).toBeInstanceOf(Refusal);

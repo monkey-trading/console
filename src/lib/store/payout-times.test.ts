@@ -73,7 +73,7 @@ describe("a withdrawal inside its snapshot's review period", () => {
     await loadPayouts(store);
     await claim(store, 4);
     expect(provider.sent).toHaveLength(1);
-    expect(store.getSnapshot().notices.payouts?.text).toContain("still within its review period");
+    expect(store.getSnapshot().notices.payouts?.text).toContain("because the review period of the snapshot that approved this withdrawal has not yet ended");
     expect(status(store)).toEqual({ kind: "pending", reason: "review", from: NOW + 300, expiresAt: EXPIRES });
   });
 });

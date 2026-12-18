@@ -33,7 +33,7 @@ const REFUSALS = [
   ["NothingToClaim(uint256,uint256)", "Your claim was not sent, because the vault has already paid everything your proof covers."],
   ["InvalidEntitlementProof()", "Your claim was not sent, because the vault did not accept the proof provided by the server. Please try again shortly."],
   ["ExitActive()", "Your claim was not sent, because the vault's exit has started and normal claims have ended. A staking distribution can still be registered through the vault's exit on the Funding page."],
-  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot on which your proof is based."],
+  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the review period of the snapshot on which your claim is based has not yet ended."],
   ["YoungCheckpointCapReached(uint64,uint256)", "Your claim was not sent, because the vault has reached its daily limit on payments against snapshots less than a day old."],
 ] as const;
 
@@ -68,7 +68,7 @@ const WITHDRAWAL_REFUSALS = [
   ["WithdrawalsPaused()", "Your claim was not sent, because withdrawals are currently paused at the vault. Please try again once the pause has ended."],
   ["NoSigner()", "Your claim was not sent, because the vault currently has no signing key and accepts no claims. Please try again once a new signing key has been installed."],
   ["ExitActive()", "Your claim was not sent, because the vault's exit has started and normal claims have ended. Register the withdrawal through the vault's exit on the Funding page instead."],
-  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot that approved this withdrawal."],
+  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the review period of the snapshot that approved this withdrawal has not yet ended."],
   REFUSALS[7],
 ] as const;
 const WITHDRAWAL_SELECTORS = tableOf(WITHDRAWAL_REFUSALS);

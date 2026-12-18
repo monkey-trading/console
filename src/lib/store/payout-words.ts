@@ -24,8 +24,8 @@ export function pendingWords(status: Extract<PayoutStatus, { kind: "pending" }>)
   const { from, expiresAt } = status;
   if (status.reason === "review") {
     return from === null
-      ? "The vault pays a withdrawal once its review period for the snapshot that approved it has passed. The time from which you can claim the withdrawal appears here shortly."
-      : `The vault pays a withdrawal once its review period for the snapshot that approved it has passed. You can claim the withdrawal from ${formatStamp(from * 1000)} UTC.`;
+      ? "The vault pays a withdrawal once the review period of the snapshot that approved it has ended. The time from which you can claim the withdrawal will appear here shortly."
+      : `The vault pays a withdrawal once the review period of the snapshot that approved it has ended. You can claim the withdrawal from ${formatStamp(from * 1000)} UTC.`;
   }
   const renew = status.from >= expiresAt ? ` Its approval expires at ${formatStamp(expiresAt * 1000)} UTC, so select Renew the claim then to request a new one.` : "";
   return `The vault has reached its daily limit on payments against snapshots less than a day old. You can claim the withdrawal from ${formatStamp(status.from * 1000)} UTC.${renew}`;

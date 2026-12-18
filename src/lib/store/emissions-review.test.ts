@@ -27,7 +27,7 @@ describe("the MONKEY claim and the vault's review period", () => {
   it("reads no period from a node that names none, and waits with no time while the node cannot read it", () => {
     expect(emissionsPosition(accepted(undefined), vault, NOW)).toMatchObject({ checkpoint: "posted", claimable: 3n * MONKEY_UNIT });
     expect(emissionsPosition(accepted(null), vault, NOW)).toMatchObject({ checkpoint: "review", claimable: 0n, review: [{ amount: 3n * MONKEY_UNIT, from: null }] });
-    expect(reviewLine("3 MONKEY", null)).toMatch(/The time appears here shortly\.$/);
+    expect(reviewLine("3 MONKEY", null)).toMatch(/The time will appear here shortly\.$/);
   });
 
   it("says no time is due for what has all been claimed", () => {
