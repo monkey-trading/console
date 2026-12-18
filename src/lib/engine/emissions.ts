@@ -19,8 +19,10 @@ export interface ClaimStanding {
   newest_seq?: number;
   /** The account's cumulative amount at the newest checkpoint, as a decimal string: what the proof names once the vault accepts that checkpoint. Never below the proof's own `entitled`. */
   newest_entitled?: string;
-  /** Whether the proof is against the checkpoint the vault last accepted, so a claim can land now. */
+  /** Whether the proof is against the checkpoint the vault last accepted, so a claim can land once its review period has passed. */
   claimable?: boolean;
+  /** When that checkpoint's challenge window ends, in Unix seconds, from which the vault pays a claim proven against it, while `claimable` is true; otherwise null. Absent from a node that predates it (monkey-trading/engine#1688). */
+  payable_from?: number | null;
 }
 
 /** `GET /v1/accounts/{address}/emissions`: the proof the minter's `claimEmissions` takes, against the vault's accepted checkpoint when the node kept it, else its newest. */

@@ -7,7 +7,8 @@ import { useEffect, useId, useRef } from "react";
 import { readBlock } from "@/lib/engine/attestation";
 import { emptySince, historyBeginsNote, withdrawalsBegin } from "@/lib/store/history-begins";
 import { checkReadDelay, earliestCheck, STILL_WAITING_MS, waitsForInstallation, waitsForRoutineCheck } from "@/lib/store/payout-checks";
-import { waitingWords } from "@/lib/store/payout-words";
+import { pendingWords, waitingWords } from "@/lib/store/payout-words";
+import { awaitsPayableTime } from "@/lib/store/payout-times";
 import { checkPaid, claim, loadApprovals, loadPayouts, payoutsOf, reissue, unreadPayouts, type Payout } from "@/lib/store/payouts";
 import { formatStamp } from "@/lib/time";
 import { formatUsdc } from "@/lib/vault";
@@ -30,18 +31,20 @@ export function Payouts() {
   // A new approval reaches the recent history first; it prompts a fresh read of every approval and of the node's payouts.
   const latest = state.history.find((e) => e.type === "withdrawal_approved")?.cursor ?? "";
   const unread = unreadPayouts(state).join(",");
+  // A new authorization, as the stream brings one, proves against its own snapshot, whose payment times the node's list gives.
+  const authorized = state.authorizations.map((w) => `${w.nonce}:${w.authorization?.checkpoint_seq ?? ""}`).join(",");
   // A wallet reattaches on page load before the node has attested: the reads wait for it, then run.
   const trusted = readBlock(state.attestation, state.stream) === null;
   useEffect(() => {
     if (address === undefined || !trusted) return;
     void loadApprovals(store);
     void loadPayouts(store);
-  }, [store, address, latest, trusted]);
+  }, [store, address, latest, authorized, trusted]);
   // An unsigned approval waits for a log check at a boundary the node names: its payouts are read again just after it, and while the node still names it, so the row never keeps saying a past boundary is next.
   // One waiting for an operator's installation has no time, so it is read at the slow pace.
   const checkAt = earliestCheck(payouts);
-  // One waiting for a routine check within the turn has none either, and is read at the slow pace as well (monkey-trading/console#535).
-  const untimed = waitsForInstallation(payouts) || waitsForRoutineCheck(payouts);
+  // One waiting for a routine check within the turn has none either, and is read at the slow pace as well (monkey-trading/console#535), as is one whose vault payment time the node has yet to read (monkey-trading/console#637).
+  const untimed = waitsForInstallation(payouts) || waitsForRoutineCheck(payouts) || awaitsPayableTime(payouts);
   const nowMs = state.now;
   // Each attempt, failed or partial ones included, changes the generation, so each arms the next.
   const attempt = state.payoutsGeneration;
@@ -107,6 +110,7 @@ function PayoutRow({ payout, nowMs, idle, signs, describedBy, problem, act }: { 
           <button type="button" aria-disabled={!idle || !signs} aria-describedby={describedBy} onClick={() => signs && act(() => claim(store, nonce))} className={BUTTON}>Claim {amount} from the vault</button>
         </>
       )}
+      {status.kind === "pending" && <p className="mt-2 text-fg-3">{pendingWords(status.reason, status.from, status.expiresAt)}</p>}
       {status.kind === "expired" && (
         <>
           <p className="mt-2 text-fg-3">The approval for this withdrawal expired at {formatStamp(status.expiresAt * 1000)} UTC{payout.read ? " before it was claimed" : ""}. Select Renew the claim to request a new approval from the server.</p>

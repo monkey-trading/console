@@ -33,17 +33,23 @@ export function carryAccrued<T extends ClaimAnswer>(held: ClaimAnswer | null | u
   return before > accruedOf(next) ? { ...next, newest_entitled: before.toString() } : next;
 }
 
-/** Where the vault stands against a proof: `unknown` while nothing can say, `waiting` until a claim can land, `posted` once one can. */
-export type Checkpoint = "unknown" | "waiting" | "posted";
+/**
+ * Where the vault stands against a proof: `unknown` while nothing can say, `waiting` until the vault records the proof's checkpoint,
+ * `review` while it has but the checkpoint's review period has not passed (monkey-trading/engine#1688), `posted` once a claim can land.
+ */
+export type Checkpoint = "unknown" | "waiting" | "review" | "posted";
 
 /**
- * Whether a claim with `proof` can land now. The node's `claimable` decides it, since it states
+ * Whether a claim with `proof` can land at `nowSeconds`, the node's clock. The node's `claimable` decides it, since it states
  * whether the proof is against a checkpoint the vault accepted and a later checkpoint never
- * unsettles that. A node that predates the field gives no answer, and then the proof's `seq`
- * is compared with the vault's latest posted one, `null` while that is unread.
+ * unsettles that, and its `payable_from` when the vault pays against that checkpoint. A node that predates the fields gives no answer, and then the proof's `seq`
+ * is compared with the vault's latest posted one, `null` while that is unread. Without `nowSeconds` the review period is not read.
  */
-export function checkpointOf(proof: ClaimStanding & { seq: number }, vaultLatestSeq: number | null): Checkpoint {
-  if (proof.claimable !== undefined) return proof.claimable ? "posted" : "waiting";
+export function checkpointOf(proof: ClaimStanding & { seq: number }, vaultLatestSeq: number | null, nowSeconds?: number): Checkpoint {
+  if (proof.claimable !== undefined) {
+    if (!proof.claimable) return "waiting";
+    return nowSeconds !== undefined && typeof proof.payable_from === "number" && nowSeconds < proof.payable_from ? "review" : "posted";
+  }
   if (vaultLatestSeq === null) return "unknown";
   return proof.seq <= vaultLatestSeq ? "posted" : "waiting";
 }

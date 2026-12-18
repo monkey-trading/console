@@ -10,7 +10,8 @@ import type { Progress, Wallet } from "../engine/wallet";
 import { monkeyExact } from "./figures";
 import { abandoned, errorText, notBusy, prompting, usableWallet } from "../store/signing";
 import { checkpointOf } from "../engine/claim-standing";
-import { claimEmissions, emissionsPosition, WAITING_ON_VAULT } from "../store/emissions";
+import { claimEmissions, dailyLimit, emissionsPosition, inReview, WAITING_ON_VAULT } from "../store/emissions";
+import { Refusal } from "../engine/claim-refusal";
 import type { NoticeSurface } from "../store/state";
 import type { DelegationReads } from "../staking/delegation-reads";
 import type { MemberVoteReads } from "../staking/member-vote-reads";
@@ -201,16 +202,43 @@ export function claimDistribution(panel: MonkeyPanel): Promise<boolean> {
         store.notify("distribution", "Your connected wallet changed, so the request was not sent.", "info");
         return false;
       }
+      const nowSeconds = Math.floor(store.getSnapshot().now / 1000);
+      // A proof the vault refused for its daily limit is claimed with, as it was refused, once its checkpoint is a day old: a later proof can be as young.
+      const held = store.getSnapshot().distributionHeld;
+      if (held !== null && held.proof.account.toLowerCase() === address.toLowerCase()) {
+        if (nowSeconds < held.from) {
+          store.notify("distribution", dailyLimit(held.from), "info");
+          return false;
+        }
+        if (BigInt(held.proof.entitled) > position.distributionsClaimed) {
+          if (usableWallet(store, "claim the USDC distribution", "distribution") === null) return false;
+          await staking.claimDistribution(held.proof, progress);
+          store.patch({ distributionHeld: null });
+          return true;
+        }
+        store.patch({ distributionHeld: null });
+      }
       if (proof === null) {
         store.notify("distribution", "There is currently no distribution to claim for this account.", "info");
         return false;
       }
-      if (checkpointOf(proof, position.latestSeq) === "posted") {
+      const standing = checkpointOf(proof, position.latestSeq, nowSeconds);
+      if (standing === "review") {
+        store.notify("distribution", inReview(proof.payable_from), "info");
+        return false;
+      }
+      if (standing === "posted") {
         const due = BigInt(proof.entitled) - position.distributionsClaimed;
         if (due <= 0n) return false; // the panel already says all of it is claimed
         // Checked last: the verdict may have ended while the reads above waited on the wallet.
         if (usableWallet(store, "claim the USDC distribution", "distribution") === null) return false;
-        await staking.claimDistribution(proof, progress);
+        try {
+          await staking.claimDistribution(proof, progress);
+        } catch (error) {
+          // The vault pays the same proof once its checkpoint is a day old, whatever the limit, so it is kept for then.
+          if (error instanceof Refusal && error.reason === "YoungCheckpointCapReached" && error.payableFrom !== null && store.liveWallet === wallet) store.patch({ distributionHeld: { proof, from: error.payableFrom } });
+          throw error;
+        }
         return true;
       }
       if (proof.claimable !== undefined || attempt >= CLAIM_ATTEMPTS) {
@@ -222,8 +250,8 @@ export function claimDistribution(panel: MonkeyPanel): Promise<boolean> {
 }
 
 /** What a USDC distribution claim stands at, from the proof and the vault's record; the MONKEY claim's states apply unchanged. */
-export function distributionPosition(proof: Parameters<typeof emissionsPosition>[0], position: { distributionsClaimed: bigint; latestSeq: number } | null) {
-  return emissionsPosition(proof, position === null ? null : { claimed: position.distributionsClaimed, latestSeq: position.latestSeq });
+export function distributionPosition(proof: Parameters<typeof emissionsPosition>[0], position: { distributionsClaimed: bigint; latestSeq: number } | null, nowSeconds?: number) {
+  return emissionsPosition(proof, position === null ? null : { claimed: position.distributionsClaimed, latestSeq: position.latestSeq }, nowSeconds);
 }
 
 /**

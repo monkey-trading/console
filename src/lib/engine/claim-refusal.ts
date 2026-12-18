@@ -4,6 +4,19 @@ import { toFunctionSelector } from "viem";
 
 import { declinedByUser, isRevert } from "./provider-errors";
 
+/**
+ * A contract's refusal in plain words, naming the custom error it was and, for a refusal that says when the payment can be made
+ * (`ChallengeWindowOpen` and `YoungCheckpointCapReached`, monkey-trading/engine#1688), that time in Unix seconds.
+ */
+export class Refusal extends Error {
+  constructor(message: string, readonly reason: string, readonly payableFrom: number | null, options: { cause: unknown }) {
+    super(message, options);
+  }
+}
+
+/** The errors whose second argument is when the vault pays: the checkpoint's review period, and the daily limit on payments against young checkpoints. */
+const TIMED = new Set(["ChallengeWindowOpen", "YoungCheckpointCapReached"]);
+
 /** The vault's custom errors a claim can end in, each with what it means for the trader. */
 const REFUSALS = [
   ["UnknownCheckpoint()", "Your claim was not sent, because the vault has not yet recorded the snapshot on which your proof is based. Please try again shortly."],
@@ -12,6 +25,8 @@ const REFUSALS = [
   ["NothingToClaim(uint256,uint256)", "Your claim was not sent, because the vault has already paid everything your proof covers."],
   ["InvalidEntitlementProof()", "Your claim was not sent, because the vault did not accept the proof provided by the server. Please try again shortly."],
   ["ExitActive()", "Your claim was not sent, because the vault's exit has started and normal claims have ended. A staking distribution can still be registered through the vault's exit on the Funding page."],
+  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot on which your proof is based. The distribution shows the time from which it can be claimed."],
+  ["YoungCheckpointCapReached(uint64,uint256)", "Your claim was not sent, because the vault has reached its daily limit on payments against snapshots less than a day old. The distribution shows the time from which it can be claimed."],
 ] as const;
 
 /** What a refusal table holds once each error has its selector. */
@@ -25,6 +40,7 @@ const SELECTORS = tableOf(REFUSALS);
  */
 const EMISSIONS_REFUSALS = [
   ...REFUSALS.slice(0, 3),
+  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot on which your proof is based. Please try again once the time shown for the claim has passed."],
   ["VaultNotSet()", "Your claim was not sent, because MONKEY claims have not yet been opened. Please try again once they have."],
   ["NothingToClaim(uint256,uint256)", "Your claim was not sent, because you have already claimed everything your proof covers."],
   ["InvalidEntitlementProof()", "Your claim was not sent, because the proof provided by the server was not accepted. Please try again shortly."],
@@ -44,6 +60,8 @@ const WITHDRAWAL_REFUSALS = [
   ["WithdrawalsPaused()", "Your claim was not sent, because withdrawals are currently paused at the vault. Please try again once the pause has ended."],
   ["NoSigner()", "Your claim was not sent, because the vault currently has no signing key and accepts no claims. Please try again once a new signing key has been installed."],
   ["ExitActive()", "Your claim was not sent, because the vault's exit has started and normal claims have ended. Register the withdrawal through the vault's exit on the Funding page instead."],
+  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot that approved this withdrawal. The withdrawal shows the time from which it can be claimed."],
+  ["YoungCheckpointCapReached(uint64,uint256)", "Your claim was not sent, because the vault has reached its daily limit on payments against snapshots less than a day old. The withdrawal shows the time from which it can be claimed."],
 ] as const;
 const WITHDRAWAL_SELECTORS = tableOf(WITHDRAWAL_REFUSALS);
 
@@ -80,13 +98,22 @@ export function texts(error: unknown, depth = 0): string[] {
   return found;
 }
 
+/** The time a timed refusal names, its second 32-byte argument after `selector` in the revert data `carried` holds, or null when the data is not there. */
+function timeIn(carried: string, selector: string): number | null {
+  const found = new RegExp(`${selector}([0-9a-f]{64})([0-9a-f]{64})`).exec(carried);
+  if (found === null) return null;
+  const seconds = BigInt(`0x${found[2] ?? ""}`);
+  return seconds <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(seconds) : null;
+}
+
 function refusal(error: unknown, table: Table, generic: string): unknown {
   if (declinedByUser(error)) return error;
   const raw = error instanceof Error && error.cause !== undefined ? error.cause : error;
   if (!isRevert(raw)) return error;
   const carried = texts(raw).join(" ").toLowerCase();
   const known = table.find(({ name, selector }) => carried.includes(selector) || carried.includes(name.toLowerCase()));
-  return new Error(known?.text ?? generic, { cause: error });
+  if (known === undefined) return new Error(generic, { cause: error });
+  return new Refusal(known.text, known.name, TIMED.has(known.name) ? timeIn(carried, known.selector) : null, { cause: error });
 }
 
 /**

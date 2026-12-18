@@ -7,6 +7,7 @@ import { accruedOf, carryAccrued, checkpointOf, type Checkpoint } from "../engin
 import type { EntitlementProof } from "../engine/emissions";
 import type { Wallet } from "../engine/wallet";
 import { formatMonkey } from "../format";
+import { formatStamp } from "../time";
 import { abandoned, errorText, prompting, usableWallet } from "./signing";
 import type { ConsoleStore } from "./store";
 
@@ -29,12 +30,12 @@ export interface EmissionsPosition {
 }
 
 /** The account's MONKEY position from what the page holds; nothing is claimable without a proof. */
-export function emissionsPosition(entitlement: EntitlementProof | null, vault: { claimed: bigint; latestSeq: number } | null): EmissionsPosition {
+export function emissionsPosition(entitlement: EntitlementProof | null, vault: { claimed: bigint; latestSeq: number } | null, nowSeconds?: number): EmissionsPosition {
   if (entitlement === null) return { accrued: 0n, awaiting: 0n, claimed: vault?.claimed ?? null, checkpoint: "unknown", claimable: 0n };
   const proven = BigInt(entitlement.entitled);
   const accrued = accruedOf(entitlement);
   const claimed = vault?.claimed ?? null;
-  const checkpoint = checkpointOf(entitlement, vault?.latestSeq ?? null);
+  const checkpoint = checkpointOf(entitlement, vault?.latestSeq ?? null, nowSeconds);
   const claimable = checkpoint === "posted" && claimed !== null ? (proven > claimed ? proven - claimed : 0n) : 0n;
   return { accrued, awaiting: accrued - proven, claimed, checkpoint, claimable };
 }
@@ -48,6 +49,17 @@ const CLAIM_PROOF_ATTEMPTS = 3;
 
 /** What a claim says when the vault has not accepted the checkpoint of the node's proof. */
 export const WAITING_ON_VAULT = "This amount can be claimed once the vault has recorded the next snapshot.";
+
+/** What a distribution claim says while the vault's daily limit holds it, until `from` (Unix seconds), when its snapshot is a day old. */
+export function dailyLimit(from: number): string {
+  return `The vault has reached its daily limit on payments against snapshots less than a day old. Your distribution can be claimed from ${formatStamp(from * 1000)} UTC.`;
+}
+
+/** What a claim says while the vault's review period for the snapshot of the node's proof has not passed, with its end in Unix seconds. */
+export function inReview(payableFrom: number | null | undefined): string {
+  const from = typeof payableFrom === "number" ? `from ${formatStamp(payableFrom * 1000)} UTC` : "shortly";
+  return `The vault pays a claim once its review period for the latest snapshot has passed. This amount can be claimed ${from}.`;
+}
 
 /**
  * Reads the minter's record of the connected account's MONKEY through the wallet's chain provider:
@@ -98,7 +110,9 @@ export async function claimEmissions(store: ConsoleStore): Promise<void> {
       if (store.liveWallet !== wallet) return; // the wallet changed while the reads ran; its claim is not this one's
       store.patch({ entitlement: proof === null ? null : carryAccrued(store.getSnapshot().entitlement, proof), emissionsVault: record });
       if (proof === null) return store.notify("emissions", "There is currently no MONKEY to claim for this account.", "info");
-      if (checkpointOf(proof, record.latestSeq) === "posted") {
+      const standing = checkpointOf(proof, record.latestSeq, Math.floor(store.getSnapshot().now / 1000));
+      if (standing === "review") return store.notify("emissions", inReview(proof.payable_from), "info");
+      if (standing === "posted") {
         const due = BigInt(proof.entitled) - record.claimed;
         if (due <= 0n) return; // the card already says all of it is claimed
         // Checked last: the verdict may have ended while the reads above waited on the wallet.

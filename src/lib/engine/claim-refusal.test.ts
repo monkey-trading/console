@@ -1,7 +1,7 @@
-import { toFunctionSelector } from "viem";
+import { encodeAbiParameters, toFunctionSelector } from "viem";
 import { describe, expect, it } from "vitest";
 
-import { claimFailure, emissionsFailure, withdrawalFailure } from "./claim-refusal";
+import { claimFailure, emissionsFailure, Refusal, withdrawalFailure } from "./claim-refusal";
 import { walletError } from "./provider-errors";
 
 const revert = (message: string, extra: object = {}) => walletError(Object.assign(new Error(message), { code: 3 }, extra), "claim your MONKEY emissions");
@@ -94,5 +94,28 @@ describe("withdrawalFailure", () => {
     const timeout = walletError(new Error("request timed out"), "claim the withdrawal");
     expect(withdrawalFailure(declined)).toBe(declined);
     expect(withdrawalFailure(timeout)).toBe(timeout);
+  });
+});
+
+describe("the vault's timed refusals (monkey-trading/console#637)", () => {
+  const timed = (signature: string, at: bigint) => `execution reverted: custom error ${selector(signature)}${encodeAbiParameters([{ type: "uint64" }, { type: "uint256" }], [64n, at]).slice(2)}`;
+
+  it.each([
+    [withdrawalFailure, "ChallengeWindowOpen(uint64,uint256)", "still within its review period"],
+    [withdrawalFailure, "YoungCheckpointCapReached(uint64,uint256)", "daily limit on payments against snapshots less than a day old"],
+    [claimFailure, "ChallengeWindowOpen(uint64,uint256)", "still within its review period"],
+    [claimFailure, "YoungCheckpointCapReached(uint64,uint256)", "daily limit on payments against snapshots less than a day old"],
+    [emissionsFailure, "ChallengeWindowOpen(uint64,uint256)", "still within its review period"],
+  ] as const)("names %#'s %s in plain words with the time it gives", (failure, signature, words) => {
+    const error = failure(revert(timed(signature, 1_800_000_600n)));
+    expect(error).toBeInstanceOf(Refusal);
+    expect(error).toMatchObject({ reason: signature.slice(0, signature.indexOf("(")), payableFrom: 1_800_000_600 });
+    expect((error as Error).message).toContain(words);
+    expect((error as Error).message).not.toMatch(/0x|reverted/);
+  });
+
+  it("names the refusal without a time when the wallet gives only its name, and gives an untimed refusal no time", () => {
+    expect(withdrawalFailure(revert("execution reverted: YoungCheckpointCapReached"))).toMatchObject({ reason: "YoungCheckpointCapReached", payableFrom: null });
+    expect(withdrawalFailure(revert(`execution reverted: custom error ${selector("NoSigner()")}`))).toMatchObject({ reason: "NoSigner", payableFrom: null });
   });
 });
