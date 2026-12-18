@@ -1424,35 +1424,38 @@ done
 
 # The engine lists each binary underlying's daily and weekly bets once the operator sets its volatility level, which the
 # volatility worker keeps set, signing with the operator's admin key pair. The one-engine stack keeps the dev operator key
-# in effect. The two-engine options pass the operator's office from one candidate's admin key pair to another's, at a
-# handover, at each turn and at a promotion, so the stack runs the worker with the pair the serving engine has in effect,
-# against that engine, and starts it again whenever either changes. A level the outgoing pair signs as the office passes
-# is refused, and the worker under the next pair sets it again.
+# in effect. With ROTATION=1 each turn and each promotion pass the office to another candidate's admin key pair, and with
+# SECOND_ENGINE=1 a handover moves it to another engine. The stack runs the worker with the pair the serving engine has in
+# effect, against that engine, and starts it again whenever either changes. A level the outgoing pair signs as the office
+# passes is refused, and the worker under the next pair sets it again.
 vol_signer=""
-# The engines, and each candidate's admin key pair with the config that names it, by index.
-vol_apis=("$api")
-vol_admins=("$(address "$(hex_bytes 42 32)")")
-vol_keys=("$work/operator.key")
-vol_pq_files=("$operator_pq_file")
-vol_passes=("$work/operator-pq.pass")
-vol_configs=("$work/node.toml")
-if [[ "$second_engine" == 1 ]]; then
-  printf '%s\n' "${second_admin_key#0x}" >"$work/second-admin.key"
-  vol_apis+=("$second_api")
-  vol_admins+=("$(address "$second_admin_key")")
-  vol_keys+=("$work/second-admin.key")
-  vol_pq_files+=("$second_admin_pq_file")
-  vol_passes+=("$work/admin-pq.pass")
-  vol_configs+=("$work/second.toml")
-fi
-if [[ "$rotation" == 1 ]]; then
-  printf '%s\n' "${third_candidate_key#0x}" >"$work/third-admin.key"
-  vol_apis+=("$third_api")
-  vol_admins+=("$third_candidate")
-  vol_keys+=("$work/third-admin.key")
-  vol_pq_files+=("$third_admin_pq_file")
-  vol_passes+=("$work/admin-pq.pass")
-  vol_configs+=("$work/third.toml")
+vol_apis=()
+if ((binary_underlyings > 0)); then
+  # The engines, and each candidate's admin key pair with the config that names it, by index.
+  vol_apis=("$api")
+  vol_admins=("$(address "0x$(<"$work/operator.key")")")
+  vol_keys=("$work/operator.key")
+  vol_pq_files=("$operator_pq_file")
+  vol_passes=("$work/operator-pq.pass")
+  vol_configs=("$work/node.toml")
+  if [[ "$second_engine" == 1 ]]; then
+    printf '%s\n' "${second_admin_key#0x}" >"$work/second-admin.key"
+    vol_apis+=("$second_api")
+    vol_admins+=("$(address "$second_admin_key")")
+    vol_keys+=("$work/second-admin.key")
+    vol_pq_files+=("$second_admin_pq_file")
+    vol_passes+=("$work/admin-pq.pass")
+    vol_configs+=("$work/second.toml")
+  fi
+  if [[ "$rotation" == 1 ]]; then
+    printf '%s\n' "${third_candidate_key#0x}" >"$work/third-admin.key"
+    vol_apis+=("$third_api")
+    vol_admins+=("$third_candidate")
+    vol_keys+=("$work/third-admin.key")
+    vol_pq_files+=("$third_admin_pq_file")
+    vol_passes+=("$work/admin-pq.pass")
+    vol_configs+=("$work/third.toml")
+  fi
 fi
 # Starts the worker again, continuing its log, when the engine that serves or the admin key pair it has in effect is not
 # the one the worker signs with. It reads only the engines, as the chain may deadlock under polling.
@@ -1481,13 +1484,19 @@ vol_tick() {
   vol_pid=$!
   vol_signer="$signer"
 }
+# What the steps after the worker starts, and the stack's loop, run to keep it on the office as it passes.
+follow_operator() {
+  if [[ -n "$vol_pid" ]] && ((${#vol_apis[@]} > 1)); then vol_tick; fi
+}
 if ((binary_underlyings > 0)); then
   step "Run the volatility worker, which sets each binary underlying's level from Deribit's public volatility index"
+  step_log="$work/binary-vol.log"
   vol_started() {
     vol_tick
     [[ -n "$vol_pid" ]]
   }
-  poll 60 vol_started || die "the volatility worker did not start: the serving engine's admin key pair in effect is none of the stack's"
+  poll 60 vol_started ||
+    die "the volatility worker did not start: within a minute, no engine served with its attestation and an admin key pair in effect that is one of the stack's"
   bets_listed() {
     alive "$vol_pid" || { step_log="$work/binary-vol.log" && die "the volatility worker exited"; }
     curl -sk --max-time 5 "$api/v1/binaries" 2>/dev/null | jq -e '[.. | objects | select(has("strike"))] | length > 0' >/dev/null 2>&1
@@ -1519,6 +1528,7 @@ if [[ "$rotation" == 1 ]]; then
   standbys_registered() {
     members_alive
     alive "$driver_pid" || { step_log="$work/turns.log" && die "the turn driver stopped"; }
+    follow_operator
     [[ -f "$work/standby-first" && -f "$work/standby-second" && -f "$work/standby-third" ]]
   }
   poll 300 standbys_registered || die "not every engine registered a standby key within five minutes (see each engine's log)"
@@ -1527,6 +1537,7 @@ fi
 # Every market a configured venue quotes, BTC-USD among them.
 venues_priced() {
   alive "$node_pid" || die "the node exited"
+  follow_operator
   curl -sk --max-time 2 "$api/v1/markets" 2>/dev/null |
     jq -e --argjson venue "$venue_markets" '[.[] | select(.id as $id | $venue | index($id)) | .mark] | length > 0 and all(. != null)' \
       >/dev/null 2>&1
@@ -1562,8 +1573,8 @@ if [[ "$min_sources" == 1 ]]; then
 fi
 if [[ -n "$vol_pid" && "$second_engine" == 1 ]]; then
   bets_line="The volatility worker sets each underlying's level from Deribit's public volatility index, signing with
-                   the admin key pair the serving engine has in effect and starting again at each handover, turn and
-                   promotion, so the Bets page lists the daily and weekly questions (its log: $work/binary-vol.log)."
+                   the admin key pair the serving engine has in effect and starting again whenever the engine or the key
+                   pair changes, so the Bets page lists the daily and weekly questions (its log: $work/binary-vol.log)."
 elif [[ -n "$vol_pid" ]]; then
   bets_line="The volatility worker sets each underlying's level from Deribit's public volatility index, so the Bets
                    page lists the daily and weekly questions (its log: $work/binary-vol.log)."
@@ -1613,6 +1624,7 @@ step_log="$work/console.log"
 console_pid=$!
 console_up() {
   alive "$console_pid" || die "the console exited"
+  follow_operator
   [[ "$(curl -s -o /dev/null --max-time 120 -w '%{http_code}' "$console_url/" 2>/dev/null)" == 200 ]]
 }
 poll 300 console_up || die "the console did not answer on $console_url"
@@ -2020,7 +2032,7 @@ while :; do
   alive "$access_pid" || { step_log="$work/access-source.log" && die "the access source exited"; }
   if [[ -n "$vol_pid" ]]; then
     alive "$vol_pid" || { step_log="$work/binary-vol.log" && die "the volatility worker exited"; }
-    if ((${#vol_apis[@]} > 1)); then vol_tick; fi
+    follow_operator
   fi
   if [[ -n "$proxy_pid" ]]; then alive "$proxy_pid" || { step_log="$work/proxy.log" && die "the TLS proxy exited"; }; fi
   if [[ "$rotation" == 1 ]]; then
