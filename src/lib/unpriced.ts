@@ -1,24 +1,21 @@
 /**
  * Whether a market has a live price and, when it has none, why, from the pricing the server serves
  * with each market (monkey-trading/console#385): the words the deal ticket, the market list, the chart
- * and a refused order share.
+ * and a refused order share, which never name a price source (monkey-trading/console#631).
  */
 
 import type { MarketPricing, SourceState } from "./engine/pricing-types";
 import { asSentence } from "./format";
 import type { MarketModel } from "./models";
 
-/** The price feeds' names as traders know them, by the server's name for each. */
-const SOURCE_NAMES: Readonly<Record<string, string>> = { bitstamp: "Bitstamp", cme: "CME Group", coinbase: "Coinbase", kraken: "Kraken", massive: "Massive", tradermade: "TraderMade" };
-
 /** Each state that keeps a source's price out of the index, worst news first, with how it reads after "because". */
-const NOT_COUNTING: readonly [SourceState, (names: string, many: boolean) => string][] = [
-  ["down", (names) => `the server has lost its connection to ${names}`],
-  ["delayed", (names) => `the prices received from ${names} are delayed`],
-  ["silent", (names, many) => `${names} ${many ? "are" : "is"} not currently sending prices`],
-  ["off", (names) => `the server is not currently connected to ${names}`],
-  ["stale", (names, many) => `the latest ${many ? "prices" : "price"} from ${names} ${many ? "are" : "is"} out of date`],
-  ["never_quoted", (names, many) => `the server is waiting for the first ${many ? "prices" : "price"} from ${names}`],
+const NOT_COUNTING: readonly [SourceState, string][] = [
+  ["down", "the server has lost its connection to a price feed"],
+  ["delayed", "the prices received from a price feed are delayed"],
+  ["silent", "a price feed is not currently sending prices"],
+  ["off", "the server is not currently connected to a price feed"],
+  ["stale", "the latest price from a price feed is out of date"],
+  ["never_quoted", "the server is waiting for the first price from a price feed"],
 ];
 
 /**
@@ -30,16 +27,6 @@ const UNFED: ReadonlySet<SourceState> = new Set(["off", "not_expected"]);
 
 /** What the deal ticket and a refused order tell a trader of a market no feed prices on this server. */
 export const UNFED_TEXT = "Live prices for this market are not available on this server, so it cannot be traded.";
-
-/** "A", "A and B", "A, B and C". */
-function andList(items: readonly string[]): string {
-  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
-}
-
-/** The sources of `pricing` in `state`, by name. */
-function named(pricing: MarketPricing, state: SourceState): string[] {
-  return pricing.sources.filter((s) => s.state === state).map((s) => SOURCE_NAMES[s.source] ?? `${s.source.charAt(0).toUpperCase()}${s.source.slice(1)}`);
-}
 
 /** Each market status as the market list and the chart label it. */
 export const STATUS_LABELS = { open: "Open", closed: "Closed", unpriced: "No live price", unfed: "Not available on this server" } as const;
@@ -65,19 +52,13 @@ export function marketStatus(market: MarketModel): "open" | "closed" | "unpriced
   return isUnfed(market.view.pricing) ? "unfed" : "unpriced";
 }
 
-/** Why a market with `pricing` has no price, as a clause that follows "because"; null while it is priced, or from a server that does not say. */
+/** Why a market with `pricing` has no price, the worst its sources report, as a clause that follows "because"; null while it is priced, or from a server that does not say. */
 export function unpricedWhy(pricing: MarketPricing | undefined): string | null {
   if (pricing === undefined || pricing.priced) return null;
   if (pricing.unpriced === "out_of_range") return "the underlying futures price is outside its permitted range";
-  if (pricing.unpriced === "diverging") {
-    const names = named(pricing, "diverging");
-    return `the prices received from ${names.length < 2 ? "different price feeds" : andList(names)} currently disagree`;
-  }
-  const causes = NOT_COUNTING.flatMap(([state, words]) => {
-    const names = named(pricing, state);
-    return names.length === 0 ? [] : [words(andList(names), names.length > 1)];
-  });
-  return causes.length > 0 ? andList(causes) : "the server is not currently receiving enough up-to-date prices";
+  if (pricing.unpriced === "diverging") return "the prices received from different price feeds currently disagree";
+  const worst = NOT_COUNTING.find(([state]) => pricing.sources.some((s) => s.state === state));
+  return worst?.[1] ?? "the server is not currently receiving enough up-to-date prices";
 }
 
 /** An order refused for want of a price, naming why where `pricing` says. */
