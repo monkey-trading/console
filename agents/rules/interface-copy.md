@@ -91,6 +91,8 @@ is dropped.
   or wording compressed to save words at the cost of reading well.
 - **Legalistic phrasing.** Keep any required risk or status notice's meaning, and add no new legal
   text.
+- **Price sources:** the name of an exchange or a market-data vendor the server takes prices from.
+  Call them price feeds; `src/price-source-names.test.ts` fails on a known name.
 
 ## Words to use
 

@@ -12,6 +12,7 @@ import type { PauseView } from "./store/trading-pause";
 import { CHAIN_UNREAD_FIX, CHAIN_UNREAD_LEAD, CLOCK_FIX, CLOCK_WRONG, CLOSES_STILL_OPEN, LONG_PAUSE, NEXT_REFUSED, ORDERS_STILL_PAUSED, PAUSE_TITLE, RESUMES_WHEN, WALLET_HOLD } from "./trading-pause-words";
 import type { HoldCause, ServerRead, ServerStatus, UnpricedReason, VenueState } from "./engine/status-types";
 import { asSentence } from "./format";
+import { PRICE_PROBLEMS } from "./unpriced";
 
 /** `alert` while all trading is suspended, `status` while only some markets are. */
 export interface ServerLine {
@@ -19,15 +20,6 @@ export interface ServerLine {
   lead: string;
   rest: string;
 }
-
-/** The states that stop a venue's prices counting, worst news first, each with how it reads after "because". */
-const FAILING: readonly [VenueState, string][] = [
-  ["down", "the server has lost its connection to a price feed"],
-  ["delayed", "the prices received from a price feed are delayed"],
-  ["silent", "a price feed is not currently sending prices"],
-  ["off", "the server is not currently connected to a price feed"],
-  ["stale", "the prices received from a price feed are out of date"],
-];
 
 /** The states in which a venue cannot quote a market until the server's operator acts: its connection withheld, or no quotes taken from it. */
 const UNFED: ReadonlySet<VenueState> = new Set(["off", "not_expected"]);
@@ -74,7 +66,7 @@ function reasonWords(reason: UnpricedReason): string {
 
 /** Why one market has no price: the worst problem a venue that quotes it reports, or else the server's reason; `venue` says which. */
 function causeOf(market: ServerStatus["unpriced_markets"][number], venues: ServerStatus["venues"]): { why: string; venue: boolean } {
-  const failing = FAILING.find(([state]) => venues.some((v) => v.symbols.some((s) => s.state === state && s.market === market.market)));
+  const failing = PRICE_PROBLEMS.find(([state]) => venues.some((v) => v.symbols.some((s) => s.state === state && s.market === market.market)));
   return failing === undefined ? { why: reasonWords(market.reason), venue: false } : { why: failing[1], venue: true };
 }
 

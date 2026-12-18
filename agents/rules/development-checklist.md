@@ -246,8 +246,8 @@ README.
 - Does the copy state the project's status as the engine README does, implying nothing is live or
   holds real funds before it does?
 - Does it name no competitor and no product the design is compared with or modelled on — brokers,
-  trading apps, or protocols? Venues the index takes prices from and vendors the project uses may
-  be named.
+  trading apps, or protocols? Vendors the project uses may be named, but no price source: neither
+  an exchange nor a market-data vendor the index takes prices from.
 - Does it say nothing about internal build management: waves, milestones, the PR or review
   process, or AI agents and agent tooling?
 - Is it sober: no price, return, yield, or investment claim about the protocol or any token, no

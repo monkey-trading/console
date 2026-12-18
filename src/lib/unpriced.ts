@@ -8,15 +8,20 @@ import type { MarketPricing, SourceState } from "./engine/pricing-types";
 import { asSentence } from "./format";
 import type { MarketModel } from "./models";
 
-/** Each state that keeps a source's price out of the index, worst news first, with how it reads after "because". */
-const NOT_COUNTING: readonly [SourceState, string][] = [
-  ["down", "the server has lost its connection to a price feed"],
-  ["delayed", "the prices received from a price feed are delayed"],
-  ["silent", "a price feed is not currently sending prices"],
-  ["off", "the server is not currently connected to a price feed"],
-  ["stale", "the latest price from a price feed is out of date"],
-  ["never_quoted", "the server is waiting for the first price from a price feed"],
+/**
+ * Each state in which a source the server reports, or a venue on the server line, keeps its prices out of a market's
+ * price until it recovers, worst news first, with how it reads after "because". A withheld source (`off`) is never
+ * why a market that can be priced has no price, as its other sources could price it, so it is not one.
+ */
+export const PRICE_PROBLEMS: readonly ["down" | "delayed" | "silent" | "stale", string][] = [
+  ["down", "the server has lost its connection to one or more price feeds"],
+  ["delayed", "the prices received from one or more price feeds are delayed"],
+  ["silent", "one or more price feeds are not currently sending prices"],
+  ["stale", "the latest prices from one or more price feeds are out of date"],
 ];
+
+/** Each state that keeps a source's price out of the index until it recovers, worst news first, with how it reads after "because". */
+const NOT_COUNTING: readonly [SourceState, string][] = [...PRICE_PROBLEMS, ["never_quoted", "the server is waiting for the first prices from one or more price feeds"]];
 
 /**
  * The states in which a source cannot price a market until the server's operator acts: withheld, or taking no

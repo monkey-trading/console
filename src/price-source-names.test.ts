@@ -20,7 +20,10 @@ const SRC = join(ROOT, "src");
 const SOURCES = ["alpaca", "bitstamp", "cme", "coinbase", "deribit", "kraken", "massive", "tradermade"];
 /** A venue from a newer server than this app knows. */
 const UNKNOWN = "newvenue";
+/** Any of them in a message, in any case. */
 const NAMED = new RegExp(`\\b(${SOURCES.join("|")})\\b|${UNKNOWN}`, "i");
+/** Any of them in a source file, where "massive" counts only as the vendor's name or a quoted id, as the word is also English. */
+const WRITTEN = [new RegExp(`\\b(${SOURCES.filter((name) => name !== "massive").join("|")})\\b|${UNKNOWN}`, "i"), /\bMassive\b|["'`]massive["'`]/];
 
 const VENUE_STATES: Record<VenueState, VenueState> = { not_expected: "not_expected", quoting: "quoting", stale: "stale", silent: "silent", delayed: "delayed", down: "down", off: "off" };
 const SOURCE_STATES: Record<SourceState, SourceState> = {
@@ -39,7 +42,7 @@ function files(dir: string): string[] {
 
 describe("price sources", () => {
   it("are named in no source file the app is built from", () => {
-    const named = files(SRC).flatMap((path) => readFileSync(path, "utf8").split("\n").flatMap((line, index) => (NAMED.test(line) ? [`${relative(ROOT, path)}:${index + 1}: ${line.trim()}`] : [])));
+    const named = files(SRC).flatMap((path) => readFileSync(path, "utf8").split("\n").flatMap((line, index) => (WRITTEN.some((pattern) => pattern.test(line)) ? [`${relative(ROOT, path)}:${index + 1}: ${line.trim()}`] : [])));
     expect(named).toEqual([]);
   });
 
