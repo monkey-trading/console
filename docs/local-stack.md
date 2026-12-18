@@ -68,6 +68,24 @@ started.` followed by a summary. The summary gives the console's address, the se
 Anvil network to a browser wallet, the development wallet's key, the mock USDC token's address, and
 the markets that are priced. Press Ctrl-C to stop everything the script started.
 
+Anvil 1.8.3 can deadlock under load, still running but answering nothing. Anvil saves its state,
+every block and transaction included, to the work directory every ten seconds. The stack checks
+that Anvil answers about every 20 seconds, and after three checks without an answer restarts it from
+the last save, which keeps every wallet's balances and the contracts' records.
+
+The blocks mined after that save are lost and mined again. The finalized block trails the head by
+16 blocks, so no block that a trading server has taken as final is lost. The stack puts the chain's
+clock back where it would have been, and the trading servers and the console reconnect by
+themselves. The stack prints a line for each restart, and stops with a message if no save loads.
+
+Trading carries on across a restart, but the trading server that serves at the time posts no
+further checkpoint, so withdrawals and claims wait. It reads the vault at blocks from before the
+restart, and the save holds only the chain's latest state. Checkpoints resume once another trading
+server takes over, as at the next turn with the rotation option, or once the stack starts again.
+
+Each trading server reads Anvil through three provider addresses, because the engine requires at
+least three providers for its custody reads in every build.
+
 Open the console at `http://localhost:3000`, not at `127.0.0.1`, because the trading server accepts
 browser requests from that origin only.
 
@@ -312,9 +330,7 @@ In a second terminal, `scripts/dev-local-stack-ctl.sh` drives the rest:
 
 `./scripts/dev-local-stack-ctl.sh status` prints the election, the vault's release, both engines and
 the chain's clock. The stack writes its addresses to `monkey-local-stack.json` in the temporary
-directory, or to the path in `STACK_INFO_FILE`, and the control script reads them from there. With
-two engines, the stack also checks that Anvil still answers, and stops with a message when it does
-not, because the chain cannot be recovered.
+directory, or to the path in `STACK_INFO_FILE`, and the control script reads them from there.
 
 ### What a handover leaves behind
 

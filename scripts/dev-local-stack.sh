@@ -789,14 +789,24 @@ fi
 step "Start Anvil on $rpc"
 step_log="$work/anvil.log"
 # A block every second and one for each transaction, so wallet transactions and checkpoints land at
-# once while deposits keep confirming; with one slot per epoch, the safe and finalized blocks trail
-# the head by one and two. With ROTATION=1 the chain starts in the past, so the registry's epoch and the
+# once while deposits keep confirming. With ROTATION=1 the chain starts in the past, so the registry's epoch and the
 # set's notice can pass on its clock before the engines start; it then catches up with true time.
+# Anvil saves its state, its blocks and their transactions included, to the work directory every ten seconds, so a
+# restart from it after a deadlock (see `anvil_recover`) loses only the blocks mined since the last save. A save of the
+# state, which grows by about 30 MB an hour, holds Anvil for longer the larger it is, so the stack saves no more often.
+# With eight slots per epoch the safe and finalized blocks trail the head by eight and 16, more than ten seconds mine, so
+# a restart loses no block an engine has taken as final: a checkpoint or a deposit it saw finalized stays on the chain.
+anvil_state="$work/anvil-state.json"
+anvil_state_secs=10
+start_anvil() {
+  nice -n 10 anvil --host 127.0.0.1 --port "$anvil_port" --chain-id 31337 --block-time 1 --mixed-mining \
+    --slots-in-an-epoch 8 --accounts "$anvil_accounts" --state "$anvil_state" --state-interval "$anvil_state_secs" \
+    "$@" --silent >>"$work/anvil.log" 2>&1 &
+  anvil_pid=$!
+}
 anvil_start=()
 if [[ "$rotation" == 1 ]]; then anvil_start=(--timestamp "$(($(date +%s) - rotation_past_secs))"); fi
-nice -n 10 anvil --host 127.0.0.1 --port "$anvil_port" --chain-id 31337 --block-time 1 --mixed-mining \
-  --slots-in-an-epoch 1 --accounts "$anvil_accounts" ${anvil_start[@]+"${anvil_start[@]}"} --silent >"$step_log" 2>&1 &
-anvil_pid=$!
+start_anvil ${anvil_start[@]+"${anvil_start[@]}"}
 rpc_up() {
   alive "$anvil_pid" || die "Anvil exited"
   cast chain-id --rpc-url "$rpc" >/dev/null 2>&1
@@ -1622,6 +1632,9 @@ if [[ "$rotation" == 1 ]]; then
 Metrics            $metrics_url, http://127.0.0.1:$second_metrics_port/metrics and
                    http://127.0.0.1:$third_metrics_port/metrics"
 fi
+logs_line="$logs_line
+Anvil log          $work/anvil.log. Anvil saves its state to $anvil_state every $anvil_state_secs s,
+                   and the stack restarts Anvil from it if Anvil stops answering."
 if [[ "$second_engine" == 1 ]]; then
   rotation_state="rotation on"
   signer_line="$enclave with ML-DSA-65 key $enclave_pq_id (the first engine's sealed keys, installed through the timelock)"
@@ -1824,18 +1837,67 @@ rotation_tick() {
   alive "$driver_pid" || { step_log="$work/turns.log" && die "the turn driver stopped"; }
 }
 
-# Anvil can deadlock under load, still running but answering nothing, and the chain is lost with it. A
-# long election test would otherwise sit on a dead chain, so the two-engine option probes it.
+# Anvil can deadlock under load, still running but answering nothing. The stack probes it, and after three probes it
+# does not answer, restarts it from the state it last saved. Each answer gives the chain's head and how far the chain's
+# clock runs from this machine's, which the restart puts back, so a chain on true time stays on it.
 probe_ticks=0
 probe_misses=0
+chain_offset=""
+anvil_recoveries=0
 anvil_probe() {
+  local head number timestamp
   ((++probe_ticks % 8 == 0)) || return 0
-  if curl -s --max-time 8 -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' "$rpc" >/dev/null; then
+  head="$(curl -s --max-time 8 -H 'content-type: application/json' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["latest",false]}' "$rpc" 2>/dev/null)" || head=""
+  if read -r number timestamp < <(jq -r '.result | "\(.number) \(.timestamp)"' <<<"$head" 2>/dev/null) &&
+    [[ "$number" == 0x* && "$timestamp" == 0x* ]]; then
     probe_misses=0
+    chain_offset=$((timestamp - $(date +%s)))
+    keep_state
   elif ((++probe_misses >= 3)); then
-    step_log="$work/anvil.log"
-    die "Anvil stopped answering on $rpc (it deadlocks under load); its chain is lost, so start the stack again"
+    anvil_recover
   fi
+}
+# Anvil rewrites its state file in place, so a hang in the middle of a save leaves it cut short. At each answer the stack
+# keeps a copy of a save that ends its JSON, an APFS clone where the volume allows, which a restart falls back to.
+anvil_kept="$work/anvil-state.kept.json"
+ends_whole() { [[ -s "$1" && "$(tail -c 2 "$1" | tr -d '\n')" == *"}" ]]; }
+keep_state() {
+  ends_whole "$anvil_state" || return 0
+  { cp -c "$anvil_state" "$anvil_kept.tmp" 2>/dev/null || cp "$anvil_state" "$anvil_kept.tmp"; } || return 0
+  if ends_whole "$anvil_kept.tmp"; then mv "$anvil_kept.tmp" "$anvil_kept"; else rm -f "$anvil_kept.tmp"; fi
+}
+# Kills the hung Anvil and starts it again from its saved state, or the copy kept of an earlier save, with its clock as
+# far from this machine's as before. The engines and the console reconnect on their own; a state that does not load
+# stops the stack.
+anvil_recover() {
+  local restored="" saved latest="" target
+  step_log="$work/anvil.log"
+  step "Anvil stopped answering on $rpc (it deadlocks under load): restarting it from the state it saved"
+  kill -KILL "$anvil_pid" 2>/dev/null || true
+  wait "$anvil_pid" 2>/dev/null || true
+  for saved in "$anvil_state" "$anvil_kept"; do
+    if [[ -f "$saved" ]] && restored="$(jq -er '.best_block_number' "$saved" 2>/dev/null)"; then break; fi
+    restored=""
+  done
+  [[ -n "$restored" ]] ||
+    die "Anvil stopped answering on $rpc, and neither its saved state nor the copy kept of it loads; its chain is lost, so start the stack again"
+  if [[ "$saved" != "$anvil_state" ]]; then cp "$saved" "$anvil_state"; fi
+  start_anvil
+  poll 30 rpc_up || die "Anvil did not answer on $rpc after a restart from its saved state; start the stack again"
+  latest="$(cast block latest --field timestamp --rpc-url "$rpc" 2>>"$step_log")" || latest=""
+  if [[ -n "$chain_offset" && "$latest" =~ ^[0-9]+$ ]]; then
+    target=$(($(date +%s) + chain_offset))
+    if ((target > latest)) && ! { cast rpc evm_setNextBlockTimestamp "$target" --rpc-url "$rpc" && cast rpc evm_mine --rpc-url "$rpc"; } >>"$step_log" 2>&1; then
+      echo "    Could not move the restarted chain's clock to $target; it runs from its last saved block's time (see $step_log)" >&2
+    fi
+  fi
+  probe_misses=0
+  anvil_recoveries=$((anvil_recoveries + 1))
+  step "Anvil answers again from block $((restored)), the last it saved whole, and mines on from it (recovery $anvil_recoveries)"
+  # An engine reads the vault at the blocks of what it has already seen, whose state a save does not hold.
+  echo "    The engine serving now posts no further checkpoint, so withdrawals and claims wait, until another engine takes" \
+    "over, as at the next turn with ROTATION=1, or the stack starts again." >&2
 }
 
 # Stops the stack when any part of it exits.
@@ -1851,7 +1913,7 @@ while :; do
     if [[ "$second_engine" == 1 ]]; then second_engine_tick; fi
     if [[ -n "$second_pid" ]]; then alive "$second_pid" || { step_log="$work/second.log" && die "the second engine exited"; }; fi
   fi
-  if [[ "$second_engine" == 1 ]]; then anvil_probe; fi
+  anvil_probe
   alive "$console_pid" || { step_log="$work/console.log" && die "the console exited"; }
   # In the background, so a signal's trap runs at once.
   sleep 2 &
