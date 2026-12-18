@@ -7,6 +7,7 @@ import { Refusal } from "../engine/claim-refusal";
 import type { EntitlementProof } from "../engine/emissions";
 import { ACCOUNT } from "../engine/wallet-kit";
 import { MONKEY_UNIT } from "../format";
+import { formatStamp } from "../time";
 import { claimEmissions, emissionsPosition, entitlementLanded, inReview, releaseRefused, reviewLine } from "./emissions";
 import { connected } from "./live-kit";
 
@@ -27,7 +28,8 @@ describe("the MONKEY claim and the vault's review period", () => {
   it("reads no period from a node that names none, and waits with no time while the node cannot read it", () => {
     expect(emissionsPosition(accepted(undefined), vault, NOW)).toMatchObject({ checkpoint: "posted", claimable: 3n * MONKEY_UNIT });
     expect(emissionsPosition(accepted(null), vault, NOW)).toMatchObject({ checkpoint: "review", claimable: 0n, review: [{ amount: 3n * MONKEY_UNIT, from: null }] });
-    expect(reviewLine("3 MONKEY", null)).toMatch(/The time will appear here shortly\.$/);
+    expect(reviewLine("3 MONKEY", null)).toBe("3 MONKEY of this amount can be claimed once the review period of the snapshot that records it has ended. The time will appear here shortly.");
+    expect(reviewLine("3 MONKEY", NOW)).toBe(`3 MONKEY of this amount can be claimed from ${formatStamp(NOW * 1000)} UTC, when the review period of the snapshot that records it ends.`);
   });
 
   it("says no time is due for what has all been claimed", () => {

@@ -95,8 +95,9 @@ export function inReview(payableFrom: number | null | undefined): string {
 
 /** What a card says of `amount`, a part of what it shows, that the vault pays once the review period of its snapshot has passed, from `from` (Unix seconds). */
 export function reviewLine(amount: string, from: number | null): string {
-  const tail = "once the review period of the snapshot on which it is based has ended";
-  return from === null ? `${amount} of this amount can be claimed ${tail}. The time will appear here shortly.` : `${amount} of this amount can be claimed from ${formatStamp(from * 1000)} UTC, ${tail}.`;
+  return from === null
+    ? `${amount} of this amount can be claimed once the review period of the snapshot that records it has ended. The time will appear here shortly.`
+    : `${amount} of this amount can be claimed from ${formatStamp(from * 1000)} UTC, when the review period of the snapshot that records it ends.`;
 }
 
 /**
