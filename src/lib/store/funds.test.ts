@@ -109,7 +109,8 @@ describe("payoutsOf", () => {
 
   it("says where each approval stands at node time: paid, claimable until it expires, expired, or waiting", () => {
     const state: ConsoleState = {
-      ...base(), now: 1_000_000, paid: [1],
+      // From a node whose list names no payment times, so a signed payout is claimable until it expires.
+      ...base(), now: 1_000_000, paid: [1], payoutTimesNamed: false,
       approvals: [approved(4, 70), approved(3, 60), approved(2, 50), approved(1, 40), { type: "deposited", account: ME, amount: "10", cursor: "30:0", ts: 0 }],
       authorizations: [signed(1, 900), signed(2, 1_001), signed(3, 1_000)],
     };

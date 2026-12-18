@@ -23,6 +23,14 @@ export interface PayoutEntry {
   amount: string;
   withdrawal: SignedWithdrawal | null;
   /**
+   * From the vault's review period (monkey-trading/engine#1688), each in Unix seconds and null until the authorization is signed and the
+   * node has read its checkpoint's times: when the vault pays it, once the checkpoint's challenge window ends, and when the checkpoint is a
+   * day old, until which the payment counts against the vault's daily limit on payments against young checkpoints. Absent from a node that
+   * predates them.
+   */
+  payable_from?: number | null;
+  uncapped_from?: number | null;
+  /**
    * From the engine's daily turns (monkey-trading/engine#594): what the approval's next signature waits for; absent once a check covers it or while its authorization is usable.
    * `waits` is "boundary" (the default, for nodes that do not send it) with the boundary's time, "installation" with the last drawn turn only (monkey-trading/console#521),
    * or "check" (monkey-trading/console#535) with no turn: the covering checkpoint's seq, or null while none is due.

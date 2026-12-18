@@ -65,7 +65,7 @@ describe("approvals and paid payouts", () => {
     await checkPaid(paid.store);
     expect(paid.provider.calls.filter((c) => c.method === "eth_call")).toHaveLength(2);
     const unpaid = await connected({ paid: false });
-    unpaid.store.patch({ approvals: [approved(1, 40)], authorizations: [signed(1, 2_000_000_000)] });
+    unpaid.store.patch({ approvals: [approved(1, 40)], authorizations: [signed(1, 2_000_000_000)], payoutTimesNamed: false }); // a node that names no payment times
     await checkPaid(unpaid.store);
     expect(unpaid.store.getSnapshot()).toMatchObject({ paid: [], unpaid: [1] });
     expect(payoutsOf(unpaid.store.getSnapshot())[0]).toMatchObject({ read: true, status: { kind: "claimable" } });

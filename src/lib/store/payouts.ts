@@ -14,8 +14,9 @@ import { formatUsdc } from "../vault";
 import { abandoned, awaitsTrust, domainOf, errorText, notBusy, prompting, usableWallet } from "./signing";
 import { authorizationFor, keepLatest } from "./funds";
 import { earliestStart } from "./history-begins";
-import { checksKept, checksOf } from "./payout-checks";
-import type { ConsoleState, PayoutCheck } from "./state";
+import { checksKept, checksOf, type PayoutCheck } from "./payout-checks";
+import { pendingOf, refusedUntil, timesNamed, timesOf } from "./payout-times";
+import type { ConsoleState } from "./state";
 import type { ConsoleStore } from "./store";
 
 /** The most approvals one read of the account's history returns: the node's page limit. */
@@ -36,6 +37,8 @@ export type PayoutStatus =
   | { kind: "paid" }
   /** Signed and claimable on the vault until `expiresAt` (Unix seconds). */
   | { kind: "claimable"; withdrawal: SignedWithdrawal; expiresAt: number }
+  /** Signed, but the vault pays it only from `from` (Unix seconds; for its review period, null until the node reads it), as `pendingOf` says why. */
+  | { kind: "pending"; reason: "review"; from: number | null; expiresAt: number } | { kind: "pending"; reason: "limit"; from: number; expiresAt: number }
   /** Its last authorization expired unclaimed, at `expiresAt`; a fresh one can be asked for. */
   | { kind: "expired"; expiresAt: number }
   /** Not signed yet: a checkpoint covering the approval comes first, and the stream then delivers the authorization; `checkAtMs` is the boundary of the log check it also waits for, when the node names one. */
@@ -70,7 +73,8 @@ function statusOf(state: ConsoleState, nonce: number, approvedSeq: number, nowSe
   if (signed === null || held === 0) return { kind: "waiting" };
   if (held <= nowSeconds) return { kind: "expired", expiresAt: held };
   // One without its ML-DSA half, which the vault refuses, waits for an authorization that has it, or for its expiry and a renewal.
-  return claimable(signed) ? { kind: "claimable", withdrawal: signed, expiresAt: held } : { kind: "waiting" };
+  if (!claimable(signed)) return { kind: "waiting" };
+  return pendingOf(state.payoutTimes[nonce], signed, nowSeconds, state.payoutTimesNamed) ?? { kind: "claimable", withdrawal: signed, expiresAt: held };
 }
 
 /** Whether `authorization` comes after `than` in `keepLatest`'s order: a later signer epoch, or the same epoch and a later expiry. */
@@ -173,6 +177,7 @@ export async function loadPayouts(store: ConsoleStore): Promise<void> {
     const problem = !loaded ? "Your approved withdrawals are still loading." : after !== undefined ? "You have more approved withdrawals than can be shown on this page." : null;
     store.patch({
       authorizations,
+      payoutTimes: timesOf(state.payoutTimes, entries, mine), payoutTimesNamed: timesNamed(entries, state.payoutTimesNamed),
       payoutsRead: problem === null && seq !== null ? { seq, listed: entries.map((e) => e.nonce) } : state.payoutsRead,
       // A boundary the node names stands whether or not the answer is complete; only a complete one also says which approvals it leaves out.
       payoutChecks: checksKept(state.payoutChecks, entries, checksOf(entries, withListed(heldBefore)), problem === null),
@@ -180,8 +185,8 @@ export async function loadPayouts(store: ConsoleStore): Promise<void> {
     });
   } catch (error) {
     if (!current()) return;
-    // A node that predates the route has no list to read; its rows wait for the stream, as they do between checkpoints. A node not verified yet is the banner's to say, and the read runs again once it is.
-    store.patch({ payoutsProblem: (error instanceof EngineError && error.status === 404) || awaitsTrust(error) ? null : `Your approved withdrawals could not be loaded. ${asSentence(errorText(error))} ${READ_AGAIN}` });
+    // A node that predates the route has no list to read; its rows wait for the stream, as they do between checkpoints, and are offered as it signs them, with no payment time. A node not verified yet is the banner's to say, and the read runs again once it is.
+    store.patch(error instanceof EngineError && error.status === 404 ? { payoutTimesNamed: false, payoutsProblem: null } : { payoutsProblem: awaitsTrust(error) ? null : `Your approved withdrawals could not be loaded. ${asSentence(errorText(error))} ${READ_AGAIN}` });
   }
 }
 
@@ -245,6 +250,7 @@ export async function claim(store: ConsoleStore, nonce: number): Promise<void> {
   } catch (error) {
     if (abandoned(store, wallet, error)) return;
     store.notify("payouts", errorText(error));
+    refusedUntil(store, wallet.address, nonce, signed, error);
     // The vault may have paid it since it was read, such as on a claim from another device, so it is read again.
     const state = store.getSnapshot();
     if (state.wallet?.address === wallet.address) store.patch({ unpaid: state.unpaid.filter((n) => n !== nonce) });

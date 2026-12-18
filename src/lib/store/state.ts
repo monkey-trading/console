@@ -4,6 +4,9 @@ import { DEFAULT_TIMEFRAME, TIMEFRAMES, type Bar, type TimeframeId } from "../ba
 import type { AttestationStatus, FeedStatus } from "../engine/attestation";
 import type { SignatureChecks } from "../engine/client";
 import type { EntitlementProof } from "../engine/emissions";
+import { NO_HOLDS, type ClaimHolds } from "../engine/claim-standing";
+import type { PayoutCheck } from "./payout-checks";
+import type { PayoutTimes } from "./payout-times";
 import type { HistoryEvent, HouseView, ListingNotices, QueuedWithdrawal, Reject, SignedWithdrawal, MarketId, MarketQuote, MarketView } from "../engine/types";
 import type { StatusNotice } from "../engine/notice-types";
 import type { ServerRead } from "../engine/status-types";
@@ -32,16 +35,6 @@ export interface PayoutsRead {
   seq: number;
   /** The nonces of the unpaid approvals the list held. */
   listed: number[];
-}
-
-/** A log check an approval's next signature waits for (monkey-trading/console#280). */
-export interface PayoutCheck {
-  /** The time of the boundary it waits for, in milliseconds; null when it waits for an installation, which has no known time. */
-  atMs: number | null;
-  /** Whether it waits for a routine check within the turn in effect (monkey-trading/console#535), which has no time either; `atMs` is then null. */
-  routine?: true;
-  /** The signer epoch and expiry of the authorization held when the node named the check, which the node says is not usable; null when none was held. */
-  held: { epoch: number; expiresAt: number } | null;
 }
 
 /** Where the setup popup stands on this connection (monkey-trading/console#168, #199). */
@@ -179,6 +172,10 @@ export interface ConsoleState {
   payoutsRead: PayoutsRead | null;
   /** For each approval waiting on a log check (monkey-trading/console#280), the check the node's latest answer named, complete and loaded or not; absent when none waits. */
   payoutChecks: Record<number, PayoutCheck>;
+  /** For each payout with a signed authorization, when the vault pays it, by its nonce; absent when the node names no time. */
+  payoutTimes: Record<number, PayoutTimes>;
+  /** Whether the node's list of payouts names when the vault pays each (monkey-trading/console#637): null until a list with a payout in it is read. */
+  payoutTimesNamed: boolean | null;
   /** Why the last read of the node's payouts did not finish, written for the user; null when it did or the node has no such route. */
   payoutsProblem: string | null;
   /** Counts reads of the node's payouts, so an answer a later read has overtaken is dropped. */
@@ -191,6 +188,8 @@ export interface ConsoleState {
   unpaid: number[];
   /** The connected account's cumulative MONKEY entitlement with its proof, against the node's last posted root. */
   entitlement: EntitlementProof | null;
+  /** The proofs the claims hold from earlier snapshots, which the vault pays sooner than the node's latest (`ClaimHolds`). */
+  claimHolds: ClaimHolds;
   /** The vault's record of the connected account's MONKEY: what it has minted and its latest posted checkpoint seq. */
   emissionsVault: { claimed: bigint; latestSeq: number } | null;
   /** The account's exit proof and where the vault's exit stands. */
@@ -279,12 +278,15 @@ export function initialState(markets: MarketView[], house: HouseView, startMs: n
     approvalsBegins: null,
     payoutsRead: null,
     payoutChecks: {},
+    payoutTimes: {},
+    payoutTimesNamed: null,
     payoutsProblem: null,
     payoutsGeneration: 0,
     approvalsGeneration: 0,
     paid: [],
     unpaid: [],
     entitlement: null,
+    claimHolds: NO_HOLDS,
     emissionsVault: null,
     prompt: null,
     promptAt: null,

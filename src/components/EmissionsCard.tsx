@@ -6,7 +6,7 @@ import { useId } from "react";
 
 import { failureText, formatMonkey } from "@/lib/format";
 import type { Pending, PendingEmission } from "@/lib/monkey/pending";
-import { emissionsPosition } from "@/lib/store/emissions";
+import { emissionsPosition, reviewLine } from "@/lib/store/emissions";
 import { describeBoost } from "@/lib/tier-view";
 
 import { useConsole } from "./ConsoleProvider";
@@ -30,7 +30,8 @@ export function EmissionsCard({ claim, pending = { kind: "none" } }: { claim: ()
   const readOnly = useReadOnlyNote(useId(), "Claiming MONKEY");
   const gate = useSignGate(useId());
   const proof = state.entitlement;
-  const position = emissionsPosition(proof, state.emissionsVault);
+  // On the node's clock, so a claim is offered once the vault's review period for its snapshot has passed, with the proof held from an earlier snapshot while the latest is under review.
+  const position = emissionsPosition(proof, state.emissionsVault, Math.floor(state.now / 1000), state.claimHolds.emissions);
   const { wallet: figures } = usePanelState();
   // The page's last read of the vault's record, for the account it names.
   const record = state.wallet !== null && figures.address === state.wallet.address ? figures.record : null;
@@ -98,13 +99,14 @@ export function EmissionsCard({ claim, pending = { kind: "none" } }: { claim: ()
               {!readOnly.readOnly && gate.note}
             </>
           )}
+          {position.review.map((part) => <p key={`${part.from}:${part.amount}`} className="mt-2 text-fg-3">{reviewLine(formatMonkey(part.amount), part.from)}</p>)}
           {position.awaiting > 0n && (
             <p className="mt-2 text-fg-3">{formatMonkey(position.awaiting)} of this amount can be claimed once the vault has recorded the next snapshot.</p>
           )}
           {position.claimed !== null && position.checkpoint === "waiting" && position.accrued > position.claimed && (
             <p className="mt-2 text-fg-3">The rest of your MONKEY can be claimed once the vault has recorded the next snapshot. This page checks for it automatically.</p>
           )}
-          {position.claimed !== null && position.checkpoint === "posted" && position.claimable === 0n && position.accrued > 0n && (
+          {position.claimed !== null && position.checkpoint === "posted" && position.claimable === 0n && position.review.length === 0 && position.accrued > 0n && (
             <p className="mt-2 text-fg-3">You have claimed all the MONKEY you have earned.</p>
           )}
         </div>

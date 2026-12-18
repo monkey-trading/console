@@ -12,6 +12,7 @@ import { MONKEY_UNIT } from "../format";
 import { checkEmissionsClaimed, claimEmissions, emissionsPosition, WAITING_ON_VAULT } from "./emissions";
 import { connected } from "./live-kit";
 
+const NOW = 1_800_000_000;
 const MINTER_ABI = parseAbi(["function claimEmissions(address account, uint256 entitled, uint64 checkpointSeq, bytes32[] siblings) returns (uint256)"]);
 
 const proof = (entitled: bigint, seq = 40): EntitlementProof => ({
@@ -20,26 +21,26 @@ const proof = (entitled: bigint, seq = 40): EntitlementProof => ({
 
 describe("emissionsPosition", () => {
   it("names nothing claimable before the node holds a proof, whatever the vault record says", () => {
-    expect(emissionsPosition(null, null)).toEqual({ accrued: 0n, awaiting: 0n, claimed: null, checkpoint: "unknown", claimable: 0n });
-    expect(emissionsPosition(null, { claimed: 5n, latestSeq: 40 })).toEqual({ accrued: 0n, awaiting: 0n, claimed: 5n, checkpoint: "unknown", claimable: 0n });
+    expect(emissionsPosition(null, null, NOW)).toEqual({ accrued: 0n, awaiting: 0n, claimed: null, checkpoint: "unknown", claimable: 0n, review: [] });
+    expect(emissionsPosition(null, { claimed: 5n, latestSeq: 40 }, NOW)).toEqual({ accrued: 0n, awaiting: 0n, claimed: 5n, checkpoint: "unknown", claimable: 0n, review: [] });
   });
 
   it("reports the checkpoint waiting until the vault posts one at the proof's seq", () => {
     const at = proof(5n * MONKEY_UNIT);
-    expect(emissionsPosition(at, null).checkpoint).toBe("unknown");
-    expect(emissionsPosition(at, { claimed: 0n, latestSeq: 39 })).toEqual({ accrued: 5n * MONKEY_UNIT, awaiting: 0n, claimed: 0n, checkpoint: "waiting", claimable: 0n });
-    expect(emissionsPosition(at, { claimed: 2n * MONKEY_UNIT, latestSeq: 40 }).checkpoint).toBe("posted");
+    expect(emissionsPosition(at, null, NOW).checkpoint).toBe("unknown");
+    expect(emissionsPosition(at, { claimed: 0n, latestSeq: 39 }, NOW)).toEqual({ accrued: 5n * MONKEY_UNIT, awaiting: 0n, claimed: 0n, checkpoint: "waiting", claimable: 0n, review: [] });
+    expect(emissionsPosition(at, { claimed: 2n * MONKEY_UNIT, latestSeq: 40 }, NOW).checkpoint).toBe("posted");
   });
 
   it("treats a checkpoint at or past the proof's seq as claimable, since the vault keeps the root of each one", () => {
     const at = proof(5n * MONKEY_UNIT);
-    expect(emissionsPosition(at, { claimed: 2n * MONKEY_UNIT, latestSeq: 40 }).claimable).toBe(3n * MONKEY_UNIT);
+    expect(emissionsPosition(at, { claimed: 2n * MONKEY_UNIT, latestSeq: 40 }, NOW).claimable).toBe(3n * MONKEY_UNIT);
     // A newer checkpoint has posted: the proof still claims.
-    expect(emissionsPosition(at, { claimed: 0n, latestSeq: 41 })).toEqual({ accrued: 5n * MONKEY_UNIT, awaiting: 0n, claimed: 0n, checkpoint: "posted", claimable: 5n * MONKEY_UNIT });
+    expect(emissionsPosition(at, { claimed: 0n, latestSeq: 41 }, NOW)).toEqual({ accrued: 5n * MONKEY_UNIT, awaiting: 0n, claimed: 0n, checkpoint: "posted", claimable: 5n * MONKEY_UNIT, review: [] });
     // The vault caught up: nothing is due.
-    expect(emissionsPosition(at, { claimed: 5n * MONKEY_UNIT, latestSeq: 40 }).claimable).toBe(0n);
+    expect(emissionsPosition(at, { claimed: 5n * MONKEY_UNIT, latestSeq: 40 }, NOW).claimable).toBe(0n);
     // The vault record cannot run ahead of what it minted.
-    expect(emissionsPosition(at, { claimed: 6n * MONKEY_UNIT, latestSeq: 40 }).claimable).toBe(0n);
+    expect(emissionsPosition(at, { claimed: 6n * MONKEY_UNIT, latestSeq: 40 }, NOW).claimable).toBe(0n);
   });
 });
 
@@ -47,27 +48,27 @@ describe("emissionsPosition against a node that says what is newest", () => {
   const lagging = { ...proof(5n * MONKEY_UNIT), accepted_seq: 40, newest_seq: 44, newest_entitled: (8n * MONKEY_UNIT).toString(), claimable: true };
 
   it("accrues what the newest checkpoint names, and claims only what the proof pays, while the vault lags", () => {
-    expect(emissionsPosition(lagging, { claimed: 2n * MONKEY_UNIT, latestSeq: 40 })).toEqual({
-      accrued: 8n * MONKEY_UNIT, awaiting: 3n * MONKEY_UNIT, claimed: 2n * MONKEY_UNIT, checkpoint: "posted", claimable: 3n * MONKEY_UNIT,
-    });
+    expect(emissionsPosition(lagging, { claimed: 2n * MONKEY_UNIT, latestSeq: 40 }, NOW)).toEqual({
+      accrued: 8n * MONKEY_UNIT, awaiting: 3n * MONKEY_UNIT, claimed: 2n * MONKEY_UNIT, checkpoint: "posted", claimable: 3n * MONKEY_UNIT, review: [],
+   });
   });
 
   it("has nothing awaiting once the vault has caught up to the newest checkpoint", () => {
     const caughtUp = { ...proof(8n * MONKEY_UNIT, 44), accepted_seq: 44, newest_seq: 44, newest_entitled: (8n * MONKEY_UNIT).toString(), claimable: true };
-    expect(emissionsPosition(caughtUp, { claimed: 5n * MONKEY_UNIT, latestSeq: 44 })).toEqual({
-      accrued: 8n * MONKEY_UNIT, awaiting: 0n, claimed: 5n * MONKEY_UNIT, checkpoint: "posted", claimable: 3n * MONKEY_UNIT,
-    });
+    expect(emissionsPosition(caughtUp, { claimed: 5n * MONKEY_UNIT, latestSeq: 44 }, NOW)).toEqual({
+      accrued: 8n * MONKEY_UNIT, awaiting: 0n, claimed: 5n * MONKEY_UNIT, checkpoint: "posted", claimable: 3n * MONKEY_UNIT, review: [],
+   });
   });
 
   it("keeps accrued where it was when an answer moves back to the older checkpoint the vault has reached", () => {
     const newest = { ...proof(8n * MONKEY_UNIT, 44), accepted_seq: null, newest_seq: 44, newest_entitled: (8n * MONKEY_UNIT).toString(), claimable: false };
     const back = carryAccrued(newest, lagging);
-    expect(emissionsPosition(newest, { claimed: 0n, latestSeq: 40 }).accrued).toBe(8n * MONKEY_UNIT);
-    expect(emissionsPosition(back, { claimed: 0n, latestSeq: 40 })).toMatchObject({ accrued: 8n * MONKEY_UNIT, checkpoint: "posted", claimable: 5n * MONKEY_UNIT });
+    expect(emissionsPosition(newest, { claimed: 0n, latestSeq: 40 }, NOW).accrued).toBe(8n * MONKEY_UNIT);
+    expect(emissionsPosition(back, { claimed: 0n, latestSeq: 40 }, NOW)).toMatchObject({ accrued: 8n * MONKEY_UNIT, checkpoint: "posted", claimable: 5n * MONKEY_UNIT, review: [] });
   });
 
   it("reads a node without the fields as it always has", () => {
-    expect(emissionsPosition(proof(5n * MONKEY_UNIT), { claimed: 2n * MONKEY_UNIT, latestSeq: 40 })).toMatchObject({ accrued: 5n * MONKEY_UNIT, awaiting: 0n, claimable: 3n * MONKEY_UNIT });
+    expect(emissionsPosition(proof(5n * MONKEY_UNIT), { claimed: 2n * MONKEY_UNIT, latestSeq: 40 }, NOW)).toMatchObject({ accrued: 5n * MONKEY_UNIT, awaiting: 0n, claimable: 3n * MONKEY_UNIT });
   });
 });
 

@@ -10,6 +10,7 @@
 import { useId, useSyncExternalStore } from "react";
 
 import { claimDistribution, distributionPosition } from "@/lib/monkey/actions";
+import { dailyLimit, reviewLine } from "@/lib/store/emissions";
 import { usdcFixed } from "@/lib/monkey/figures";
 import { pendingDistribution } from "@/lib/monkey/pending";
 import type { EpochReads, EpochsState } from "@/lib/staking/epoch-reads";
@@ -45,13 +46,17 @@ export function DistributionClaim({ epochs = null }: { epochs?: EpochReads | nul
   const wallet = useConsoleSelect((state) => state.wallet);
   const decided = useConsoleSelect((state) => state.walletDecided);
   const busy = useConsoleSelect((state) => state.busy);
+  // The node's clock, so a claim is offered once the vault's review period, or its daily limit on a refused claim, has passed.
+  const nowSeconds = useConsoleSelect((state) => Math.floor(state.now / 1000));
+  // The proof held from an earlier snapshot, which the vault pays sooner than the node's latest.
+  const holds = useConsoleSelect((state) => state.claimHolds);
   const gate = useSignGate(useId());
   const readOnly = wallet?.readOnly === true;
   // The figures are for the account they name: while another account's are on screen, none show.
   const mine = wallet !== null && figures.address === wallet.address;
   const proof = mine ? figures.proof.value : null;
-  const held = mine ? figures.position.value : null;
-  const position = distributionPosition(proof, held);
+  const record = mine ? figures.position.value : null;
+  const position = distributionPosition(proof, record, nowSeconds, holds);
   // The closed epochs are checked as they are read, so each stakers' part is whole base units.
   const toStakers = (epoch: number) => {
     const close = closes?.epochs.find((entry) => entry.epoch === epoch);
@@ -60,7 +65,7 @@ export function DistributionClaim({ epochs = null }: { epochs?: EpochReads | nul
   const pending = pendingDistribution(overview, figures.position, unmirroredTotal, toStakers);
   // Not read yet: no wallet the page load may still connect, the node's proof, or, beside a proof, the vault's record that decides the claim.
   const readingProof = wallet !== null && (!mine || figures.proof.status === "loading");
-  const readingRecord = mine && !readOnly && proof !== null && held === null && figures.position.status === "loading";
+  const readingRecord = mine && !readOnly && proof !== null && record === null && figures.position.status === "loading";
   const reading = (wallet === null && !decided) || readingProof || readingRecord;
   return (
     <Card
@@ -90,6 +95,7 @@ export function DistributionClaim({ epochs = null }: { epochs?: EpochReads | nul
           {position.claimable > 0n && <Row label="Claimable">{formatUsdc(usdcFixed(position.claimable))}</Row>}
         </dl>
       )}
+      {mine && !readOnly && !reading && position.review.map((part) => <p key={`${part.from}:${part.amount}`} className={NOTE}>{reviewLine(formatUsdc(usdcFixed(part.amount)), part.from)}</p>)}
       {!reading && proof !== null && position.awaiting > 0n && <p className={NOTE}>{formatUsdc(usdcFixed(position.awaiting))} of this amount can be claimed once the vault has recorded the next snapshot.</p>}
       {mine && !reading && <ReadNote read={figures.proof} />}
       {mine && figures.position.status === "failed" && <ReadNote read={figures.position} />}
@@ -103,9 +109,10 @@ export function DistributionClaim({ epochs = null }: { epochs?: EpochReads | nul
         </div>
       )}
       <Notice surface="distribution" />
-      {mine && !readOnly && proof !== null && held === null && figures.position.status === "failed" && <p className={NOTE}>The amount you have claimed could not be checked. The app will try again automatically.</p>}
+      {mine && !readOnly && proof !== null && record === null && figures.position.status === "failed" && <p className={NOTE}>The amount you have claimed could not be checked. The app will try again automatically.</p>}
       {mine && !readOnly && position.claimed !== null && position.checkpoint === "waiting" && position.accrued > position.claimed && <p className={NOTE}>The rest of your distribution can be claimed once the vault has recorded the next snapshot. This page checks for it automatically.</p>}
-      {mine && !readOnly && position.claimed !== null && position.checkpoint === "posted" && position.claimable === 0n && position.accrued > 0n && <p className={NOTE}>You have claimed all the USDC distributed to you.</p>}
+      {mine && !readOnly && position.limitedUntil !== null && <p className={NOTE}>{dailyLimit(position.limitedUntil)}</p>}
+      {mine && !readOnly && position.claimed !== null && position.checkpoint === "posted" && position.claimable === 0n && position.review.length === 0 && position.limitedUntil === null && position.accrued > 0n && <p className={NOTE}>You have claimed all the USDC distributed to you.</p>}
     </Card>
   );
 }

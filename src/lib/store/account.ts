@@ -1,6 +1,6 @@
 /** The connected account's reads: eligibility, its withdrawal queue and history, and its state. */
 
-import { carryAccrued } from "../engine/claim-standing";
+import { entitlementLanded } from "./emissions";
 import { EngineError } from "../engine/client";
 import { UntrustedError } from "../engine/trust-errors";
 import { asSentence } from "../format";
@@ -78,7 +78,7 @@ export async function loadAccount(store: ConsoleStore, withHistory: boolean): Pr
     commitSettled(store, wallet.address, decided);
     // A selection restored from the browser changes the account as a choice does: what was read for the other is dropped first.
     if (settled !== store.getSnapshot().subAccounts.acting) applyActing(store, settled, carried);
-    store.patch({ subAccounts: { acting: settled, owned, read: decided.restorable || store.getSnapshot().subAccounts.read }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account: account === null ? null : { ...account, readSerial: serial }, entitlement: entitlement === null ? null : carryAccrued(store.getSnapshot().entitlement, entitlement) });
+    store.patch({ subAccounts: { acting: settled, owned, read: decided.restorable || store.getSnapshot().subAccounts.read }, eligibility: eligibility.class, queue: queue.queue, accountRead: true, mainAccount, account: account === null ? null : { ...account, readSerial: serial }, ...(entitlement === null ? { entitlement: null } : entitlementLanded(store.getSnapshot(), entitlement)) });
     if (account !== null) store.bets.release(readFor, serial);
     decideSetup(store, keyAtRead);
     if (withHistory || (store.getSnapshot().history.length === 0 && quiet?.resting(emptyHistory) !== true)) {

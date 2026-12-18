@@ -9,8 +9,11 @@ import type { StakingWallet } from "../engine/staking";
 import type { Progress, Wallet } from "../engine/wallet";
 import { monkeyExact } from "./figures";
 import { abandoned, errorText, notBusy, prompting, usableWallet } from "../store/signing";
-import { checkpointOf } from "../engine/claim-standing";
-import { claimEmissions, emissionsPosition, WAITING_ON_VAULT } from "../store/emissions";
+import { checkpointOf, claimProof, heldProof, NO_HOLDS, type ClaimHolds } from "../engine/claim-standing";
+import type { DistributionProof } from "../engine/stats-types";
+import { claimEmissions, dailyLimit, emissionsPosition, inReview, releaseRefused, WAITING_ON_VAULT, type EmissionsPosition } from "../store/emissions";
+import { Refusal } from "../engine/claim-refusal";
+import type { ConsoleStore } from "../store/store";
 import type { NoticeSurface } from "../store/state";
 import type { DelegationReads } from "../staking/delegation-reads";
 import type { MemberVoteReads } from "../staking/member-vote-reads";
@@ -205,12 +208,36 @@ export function claimDistribution(panel: MonkeyPanel): Promise<boolean> {
         store.notify("distribution", "There is currently no distribution to claim for this account.", "info");
         return false;
       }
-      if (checkpointOf(proof, position.latestSeq) === "posted") {
-        const due = BigInt(proof.entitled) - position.distributionsClaimed;
+      distributionLanded(store, proof, position.distributionsClaimed);
+      const nowSeconds = Math.floor(store.getSnapshot().now / 1000);
+      const holds = store.getSnapshot().claimHolds;
+      // A claim the vault refused for its daily limit waits, with its proof, until that proof's snapshot is a day old: a later proof can be as young.
+      const limited = limitedUntil(holds, nowSeconds);
+      if (limited !== null) {
+        store.notify("distribution", dailyLimit(limited), "info");
+        return false;
+      }
+      // The node's proof once the vault pays it, else the one held from an earlier snapshot, which pays sooner.
+      const sent = claimProof(proof, holds.distribution, position.distributionsClaimed, nowSeconds, limitNames(holds));
+      const standing = checkpointOf(sent, position.latestSeq, nowSeconds);
+      if (standing === "review") {
+        store.notify("distribution", inReview(sent.payable_from), "info");
+        return false;
+      }
+      if (standing === "posted") {
+        const due = BigInt(sent.entitled) - position.distributionsClaimed;
         if (due <= 0n) return false; // the panel already says all of it is claimed
         // Checked last: the verdict may have ended while the reads above waited on the wallet.
         if (usableWallet(store, "claim the USDC distribution", "distribution") === null) return false;
-        await staking.claimDistribution(proof, progress);
+        try {
+          await staking.claimDistribution(sent, progress);
+        } catch (error) {
+          // The vault pays the same proof once its checkpoint is a day old, whatever the limit, so it is held for then.
+          if (error instanceof Refusal && error.reason === "YoungCheckpointCapReached" && typeof error.at === "number" && store.liveWallet === wallet) {
+            store.patch({ claimHolds: { ...store.getSnapshot().claimHolds, distribution: sent, limit: { seq: sent.seq, until: error.at } } });
+          } else releaseRefused(store, wallet, "distribution", error);
+          throw error;
+        }
         return true;
       }
       if (proof.claimable !== undefined || attempt >= CLAIM_ATTEMPTS) {
@@ -221,9 +248,30 @@ export function claimDistribution(panel: MonkeyPanel): Promise<boolean> {
   });
 }
 
-/** What a USDC distribution claim stands at, from the proof and the vault's record; the MONKEY claim's states apply unchanged. */
-export function distributionPosition(proof: Parameters<typeof emissionsPosition>[0], position: { distributionsClaimed: bigint; latestSeq: number } | null) {
-  return emissionsPosition(proof, position === null ? null : { claimed: position.distributionsClaimed, latestSeq: position.latestSeq });
+/** The distribution proof the node answered with, into the proof the claim holds (`heldProof`), against what the vault has paid, `claimed`, unknown while null. */
+export function distributionLanded(store: ConsoleStore, proof: DistributionProof, claimed: bigint | null): void {
+  const holds = store.getSnapshot().claimHolds;
+  const distribution = heldProof(holds.distribution, proof, claimed);
+  if (distribution !== holds.distribution) store.patch({ claimHolds: { ...holds, distribution, limit: holds.limit?.seq === distribution?.seq ? holds.limit : null } });
+}
+
+/** Whether the vault's daily limit named the held distribution proof, which it pays once that snapshot is a day old while a younger proof still counts against the limit. */
+const limitNames = (holds: ClaimHolds): boolean => holds.limit !== null && holds.distribution?.seq === holds.limit.seq;
+
+/** Until when, in Unix seconds, the vault's daily limit holds the distribution claim it refused, at node time `nowSeconds`; null when it does not. */
+function limitedUntil(holds: ClaimHolds, nowSeconds: number): number | null {
+  return limitNames(holds) && holds.limit !== null && nowSeconds < holds.limit.until ? holds.limit.until : null;
+}
+
+/**
+ * What a USDC distribution claim stands at, from the node's proof, the proof the claim holds and the vault's record; the MONKEY claim's
+ * states apply unchanged, and a claim the vault refused for its daily limit offers nothing until `limitedUntil`.
+ */
+export function distributionPosition(proof: DistributionProof | null, position: { distributionsClaimed: bigint; latestSeq: number } | null, nowSeconds: number, holds: ClaimHolds = NO_HOLDS): EmissionsPosition & { limitedUntil: number | null } {
+  const vault = position === null ? null : { claimed: position.distributionsClaimed, latestSeq: position.latestSeq };
+  const standing = emissionsPosition(proof, vault, nowSeconds, holds.distribution, limitNames(holds));
+  const limited = proof === null || holds.distribution?.account.toLowerCase() !== proof.account.toLowerCase() ? null : limitedUntil(holds, nowSeconds);
+  return limited === null ? { ...standing, limitedUntil: null } : { ...standing, claimable: 0n, review: [], limitedUntil: limited };
 }
 
 /**

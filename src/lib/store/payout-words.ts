@@ -1,6 +1,7 @@
-/** What a payout row says while its authorization is not signed yet. */
+/** What a payout row says while its authorization is not signed yet, or is signed and waits for the vault to pay it. */
 
 import { formatStamp } from "../time";
+import type { PayoutStatus } from "./payouts";
 
 /**
  * With the boundary of the log check the node names (monkey-trading/console#280), the check's time; a boundary already past says the
@@ -12,4 +13,20 @@ export function waitingWords(checkAtMs: number | undefined, nowMs: number, insta
   if (checkAtMs === undefined) return "You can claim the withdrawal here once the vault has recorded the next snapshot.";
   const when = nowMs > 0 && checkAtMs <= nowMs ? `The withdrawal is waiting for a check of the server's records that was due at ${formatStamp(checkAtMs)} UTC and has not yet been completed` : `The withdrawal is waiting for the next check of the server's records, which is due at ${formatStamp(checkAtMs)} UTC`;
   return `${when}. You can claim the withdrawal here once the vault has recorded the next snapshot and another operator's server has independently checked the records.`;
+}
+
+/**
+ * While a signed withdrawal waits for the vault (monkey-trading/console#637): the review period of the snapshot that approved it, until
+ * `from`, or the vault's daily limit on payments against snapshots less than a day old, until `from`, with the approval's expiry when the wait outlasts
+ * it. The review period's `from` is null while its end is not yet known. Times are Unix seconds.
+ */
+export function pendingWords(status: Extract<PayoutStatus, { kind: "pending" }>): string {
+  const { from, expiresAt } = status;
+  if (status.reason === "review") {
+    return from === null
+      ? "The vault pays a withdrawal once the review period of the snapshot that approved it has ended. The time from which you can claim the withdrawal will appear here shortly."
+      : `The vault pays a withdrawal once the review period of the snapshot that approved it has ended. You can claim the withdrawal from ${formatStamp(from * 1000)} UTC.`;
+  }
+  const renew = status.from >= expiresAt ? ` Its approval expires at ${formatStamp(expiresAt * 1000)} UTC, so select Renew the claim then to request a new one.` : "";
+  return `The vault has reached its daily limit on payments against snapshots less than a day old. You can claim the withdrawal from ${formatStamp(status.from * 1000)} UTC.${renew}`;
 }

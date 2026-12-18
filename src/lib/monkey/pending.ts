@@ -5,7 +5,7 @@
  * card says what the page knows, and nothing it does not.
  */
 
-import { carryAccrued } from "../engine/claim-standing";
+import { entitlementLanded } from "../store/emissions";
 import type { EntitlementProof } from "../engine/emissions";
 import type { StakingPosition } from "../engine/staking";
 import type { ActivityPage, DistributionProof, MonkeyView } from "../engine/stats-types";
@@ -137,7 +137,7 @@ export async function readEntitlement(store: ConsoleStore, open: () => boolean, 
   try {
     const proof = await store.deps.client.emissions(address);
     if (open() && store.liveWallet?.address === address) pace.record(address, proof === null);
-    if (open() && store.liveWallet?.address === address && proof !== null) store.patch({ entitlement: carryAccrued(store.getSnapshot().entitlement, proof) });
+    if (open() && store.liveWallet?.address === address && proof !== null) store.patch(entitlementLanded(store.getSnapshot(), proof));
   } catch {
     // Not a verdict: the card keeps what it knew.
   }
