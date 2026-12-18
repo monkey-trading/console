@@ -4,7 +4,7 @@ import { DEFAULT_TIMEFRAME, TIMEFRAMES, type Bar, type TimeframeId } from "../ba
 import type { AttestationStatus, FeedStatus } from "../engine/attestation";
 import type { SignatureChecks } from "../engine/client";
 import type { EntitlementProof } from "../engine/emissions";
-import type { DistributionProof } from "../engine/stats-types";
+import { NO_HOLDS, type ClaimHolds } from "../engine/claim-standing";
 import type { PayoutCheck } from "./payout-checks";
 import type { PayoutTimes } from "./payout-times";
 import type { HistoryEvent, HouseView, ListingNotices, QueuedWithdrawal, Reject, SignedWithdrawal, MarketId, MarketQuote, MarketView } from "../engine/types";
@@ -174,6 +174,8 @@ export interface ConsoleState {
   payoutChecks: Record<number, PayoutCheck>;
   /** For each payout with a signed authorization, when the vault pays it, by its nonce; absent when the node names no time. */
   payoutTimes: Record<number, PayoutTimes>;
+  /** Whether the node's list of payouts names when the vault pays each (monkey-trading/console#637): null until a list with a payout in it is read. */
+  payoutTimesNamed: boolean | null;
   /** Why the last read of the node's payouts did not finish, written for the user; null when it did or the node has no such route. */
   payoutsProblem: string | null;
   /** Counts reads of the node's payouts, so an answer a later read has overtaken is dropped. */
@@ -186,8 +188,8 @@ export interface ConsoleState {
   unpaid: number[];
   /** The connected account's cumulative MONKEY entitlement with its proof, against the node's last posted root. */
   entitlement: EntitlementProof | null;
-  /** A distribution proof the vault refused for its daily limit, kept to claim with from `from` (Unix seconds), when the limit no longer holds it. */
-  distributionHeld: { proof: DistributionProof; from: number } | null;
+  /** The proofs the claims hold from earlier snapshots, which the vault pays sooner than the node's latest (`ClaimHolds`). */
+  claimHolds: ClaimHolds;
   /** The vault's record of the connected account's MONKEY: what it has minted and its latest posted checkpoint seq. */
   emissionsVault: { claimed: bigint; latestSeq: number } | null;
   /** The account's exit proof and where the vault's exit stands. */
@@ -277,13 +279,14 @@ export function initialState(markets: MarketView[], house: HouseView, startMs: n
     payoutsRead: null,
     payoutChecks: {},
     payoutTimes: {},
+    payoutTimesNamed: null,
     payoutsProblem: null,
     payoutsGeneration: 0,
     approvalsGeneration: 0,
     paid: [],
     unpaid: [],
     entitlement: null,
-    distributionHeld: null,
+    claimHolds: NO_HOLDS,
     emissionsVault: null,
     prompt: null,
     promptAt: null,

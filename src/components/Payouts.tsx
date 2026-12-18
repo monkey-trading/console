@@ -31,15 +31,21 @@ export function Payouts() {
   // A new approval reaches the recent history first; it prompts a fresh read of every approval and of the node's payouts.
   const latest = state.history.find((e) => e.type === "withdrawal_approved")?.cursor ?? "";
   const unread = unreadPayouts(state).join(",");
-  // A new authorization, as the stream brings one, proves against its own snapshot, whose payment times the node's list gives.
+  // A new authorization, as the stream brings one, proves against its own snapshot, whose payment times only the node's payouts give.
   const authorized = state.authorizations.map((w) => `${w.nonce}:${w.authorization?.checkpoint_seq ?? ""}`).join(",");
+  const seenAuthorized = useRef(authorized);
   // A wallet reattaches on page load before the node has attested: the reads wait for it, then run.
   const trusted = readBlock(state.attestation, state.stream) === null;
   useEffect(() => {
     if (address === undefined || !trusted) return;
     void loadApprovals(store);
     void loadPayouts(store);
-  }, [store, address, latest, authorized, trusted]);
+  }, [store, address, latest, trusted]);
+  useEffect(() => {
+    if (authorized === seenAuthorized.current) return;
+    seenAuthorized.current = authorized;
+    if (address !== undefined && trusted) void loadPayouts(store);
+  }, [store, address, authorized, trusted]);
   // An unsigned approval waits for a log check at a boundary the node names: its payouts are read again just after it, and while the node still names it, so the row never keeps saying a past boundary is next.
   // One waiting for an operator's installation has no time, so it is read at the slow pace.
   const checkAt = earliestCheck(payouts);
@@ -110,7 +116,7 @@ function PayoutRow({ payout, nowMs, idle, signs, describedBy, problem, act }: { 
           <button type="button" aria-disabled={!idle || !signs} aria-describedby={describedBy} onClick={() => signs && act(() => claim(store, nonce))} className={BUTTON}>Claim {amount} from the vault</button>
         </>
       )}
-      {status.kind === "pending" && <p className="mt-2 text-fg-3">{pendingWords(status.reason, status.from, status.expiresAt)}</p>}
+      {status.kind === "pending" && <p className="mt-2 text-fg-3">{pendingWords(status)}</p>}
       {status.kind === "expired" && (
         <>
           <p className="mt-2 text-fg-3">The approval for this withdrawal expired at {formatStamp(status.expiresAt * 1000)} UTC{payout.read ? " before it was claimed" : ""}. Select Renew the claim to request a new approval from the server.</p>
@@ -121,7 +127,7 @@ function PayoutRow({ payout, nowMs, idle, signs, describedBy, problem, act }: { 
         <p className="mt-2 text-fg-3">{signs ? "Checking the vault…" : "The vault cannot be checked for the withdrawal while you are viewing this account in read-only mode."}</p>
       )}
       {status.kind === "waiting" && (payout.read || status.checkAtMs !== undefined || status.installation === true || status.routine === true) && <p className="mt-2 text-fg-3">{waitingWords(status.checkAtMs, nowMs, status.installation === true, status.routine === true)}</p>}
-      {problem !== null && (status.kind === "waiting" || status.kind === "expired") && <p className="mt-2 text-fg-3">{problem}</p>}
+      {problem !== null && (status.kind === "waiting" || status.kind === "expired" || (status.kind === "pending" && status.from === null)) && <p className="mt-2 text-fg-3">{problem}</p>}
     </li>
   );
 }

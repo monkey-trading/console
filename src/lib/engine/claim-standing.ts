@@ -5,7 +5,8 @@
  * gives only the proof's own `entitled`.
  */
 
-import type { ClaimStanding } from "./emissions";
+import type { ClaimStanding, EntitlementProof } from "./emissions";
+import type { DistributionProof } from "./stats-types";
 
 /** The parts of an answer the figures below read. */
 interface ClaimAnswer extends ClaimStanding {
@@ -42,14 +43,65 @@ export type Checkpoint = "unknown" | "waiting" | "review" | "posted";
 /**
  * Whether a claim with `proof` can land at `nowSeconds`, the node's clock. The node's `claimable` decides it, since it states
  * whether the proof is against a checkpoint the vault accepted and a later checkpoint never
- * unsettles that, and its `payable_from` when the vault pays against that checkpoint. A node that predates the fields gives no answer, and then the proof's `seq`
- * is compared with the vault's latest posted one, `null` while that is unread. Without `nowSeconds` the review period is not read.
+ * unsettles that, and its `payable_from` when the vault pays against that checkpoint, `null` while the node cannot read it. A node that
+ * predates the fields gives no answer, and then the proof's `seq` is compared with the vault's latest posted one, `null` while that is unread.
  */
-export function checkpointOf(proof: ClaimStanding & { seq: number }, vaultLatestSeq: number | null, nowSeconds?: number): Checkpoint {
+export function checkpointOf(proof: ClaimStanding & { seq: number }, vaultLatestSeq: number | null, nowSeconds: number): Checkpoint {
   if (proof.claimable !== undefined) {
     if (!proof.claimable) return "waiting";
-    return nowSeconds !== undefined && typeof proof.payable_from === "number" && nowSeconds < proof.payable_from ? "review" : "posted";
+    return proof.payable_from === null || (typeof proof.payable_from === "number" && nowSeconds < proof.payable_from) ? "review" : "posted";
   }
   if (vaultLatestSeq === null) return "unknown";
   return proof.seq <= vaultLatestSeq ? "posted" : "waiting";
+}
+
+/** A claim the vault refused for its daily limit on payments against snapshots less than a day old: its proof's checkpoint, and when that is a day old (Unix seconds). */
+export interface ClaimLimit {
+  seq: number;
+  until: number;
+}
+
+/**
+ * The proofs the connected account's claims hold (monkey-trading/console#637). The node answers with a proof at each snapshot the vault
+ * accepts, and while snapshots post more often than the vault's review period lasts, its newest proof is always under review; the vault
+ * pays a proof at any snapshot of its signing key, so the earliest proof that still pays more than the account has claimed is held.
+ */
+export interface ClaimHolds {
+  emissions: EntitlementProof | null;
+  distribution: DistributionProof | null;
+  /** The distribution claim the vault refused for its daily limit, whose proof is the one held. */
+  limit: ClaimLimit | null;
+}
+
+export const NO_HOLDS: ClaimHolds = { emissions: null, distribution: null, limit: null };
+
+type Held = ClaimAnswer & { seq: number };
+
+/** Whether `held` is a proof of `account` that still pays more than `claimed`, unknown while null. */
+function owed(held: Held | null, account: string, claimed: bigint | null): held is Held {
+  return held !== null && held.account.toLowerCase() === account.toLowerCase() && (claimed === null || BigInt(held.entitled) > claimed);
+}
+
+/**
+ * The proof to hold once the node has answered with `answer`: the one held while it is at an earlier snapshot and pays more than
+ * `claimed`, else `answer` once the vault has accepted its snapshot. An answer at a snapshot the vault has not accepted, as while a node
+ * starts, keeps the hold; a proof the vault no longer takes, as under a new signing key, is dropped by the claim it fails.
+ */
+export function heldProof<T extends Held>(held: T | null, answer: T, claimed: bigint | null): T | null {
+  const kept = owed(held, answer.account, claimed);
+  if (answer.claimable !== true) return kept ? held : null;
+  return kept && held.seq < answer.seq ? held : answer;
+}
+
+/** The proof a claim offers and sends at `nowSeconds`: the node's `latest` once the vault pays it, since it proves the most, else a `held` one that pays sooner. */
+export function claimProof<T extends Held>(latest: T, held: T | null, claimed: bigint | null, nowSeconds: number): T {
+  return owed(held, latest.account, claimed) && held.seq < latest.seq && checkpointOf(latest, null, nowSeconds) !== "posted" ? held : latest;
+}
+
+/** The holds `carried` from the node the session moved away from, under those the next node's answers gave, `current`: the earlier proof of each stays held. */
+export function mergeHolds(carried: ClaimHolds, current: ClaimHolds): ClaimHolds {
+  const emissions = current.emissions === null ? carried.emissions : heldProof(carried.emissions, current.emissions, null);
+  const distribution = current.distribution === null ? carried.distribution : heldProof(carried.distribution, current.distribution, null);
+  const limit = [current.limit, carried.limit].find((held) => held !== null && held.seq === distribution?.seq) ?? null;
+  return { emissions, distribution, limit };
 }

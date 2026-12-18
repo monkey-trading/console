@@ -2,14 +2,22 @@
 
 import { toFunctionSelector } from "viem";
 
+import { formatStamp } from "../time";
 import { declinedByUser, isRevert } from "./provider-errors";
 
-/**
- * A contract's refusal in plain words, naming the custom error it was and, for a refusal that says when the payment can be made
- * (`ChallengeWindowOpen` and `YoungCheckpointCapReached`, monkey-trading/engine#1688), that time in Unix seconds.
- */
+/** A contract's refusal in plain words, naming the custom error it was. */
 export class Refusal extends Error {
-  constructor(message: string, readonly reason: string, readonly payableFrom: number | null, options: { cause: unknown }) {
+  constructor(
+    message: string,
+    readonly reason: RefusalReason,
+    /**
+     * For a refusal that names when the vault pays (`ChallengeWindowOpen`, from the end of the snapshot's review period, and
+     * `YoungCheckpointCapReached`, from when the snapshot is a day old, monkey-trading/engine#1688), that time in Unix seconds, null when
+     * the revert data does not carry it; undefined for every other refusal.
+     */
+    readonly at: number | null | undefined,
+    options: { cause: unknown },
+  ) {
     super(message, options);
   }
 }
@@ -25,13 +33,13 @@ const REFUSALS = [
   ["NothingToClaim(uint256,uint256)", "Your claim was not sent, because the vault has already paid everything your proof covers."],
   ["InvalidEntitlementProof()", "Your claim was not sent, because the vault did not accept the proof provided by the server. Please try again shortly."],
   ["ExitActive()", "Your claim was not sent, because the vault's exit has started and normal claims have ended. A staking distribution can still be registered through the vault's exit on the Funding page."],
-  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot on which your proof is based. The distribution shows the time from which it can be claimed."],
-  ["YoungCheckpointCapReached(uint64,uint256)", "Your claim was not sent, because the vault has reached its daily limit on payments against snapshots less than a day old. The distribution shows the time from which it can be claimed."],
+  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot on which your proof is based."],
+  ["YoungCheckpointCapReached(uint64,uint256)", "Your claim was not sent, because the vault has reached its daily limit on payments against snapshots less than a day old."],
 ] as const;
 
 /** What a refusal table holds once each error has its selector. */
-type Table = { name: string; text: string; selector: string }[];
-const tableOf = (refusals: readonly (readonly [string, string])[]): Table => refusals.map(([signature, text]) => ({ name: signature.slice(0, signature.indexOf("(")), text, selector: toFunctionSelector(`function ${signature}`).slice(2).toLowerCase() }));
+type Table = { name: RefusalReason; text: string; selector: string }[];
+const tableOf = (refusals: readonly (readonly [string, string])[]): Table => refusals.map(([signature, text]) => ({ name: signature.slice(0, signature.indexOf("(")) as RefusalReason, text, selector: toFunctionSelector(`function ${signature}`).slice(2).toLowerCase() }));
 const SELECTORS = tableOf(REFUSALS);
 
 /**
@@ -40,7 +48,7 @@ const SELECTORS = tableOf(REFUSALS);
  */
 const EMISSIONS_REFUSALS = [
   ...REFUSALS.slice(0, 3),
-  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot on which your proof is based. Please try again once the time shown for the claim has passed."],
+  REFUSALS[6],
   ["VaultNotSet()", "Your claim was not sent, because MONKEY claims have not yet been opened. Please try again once they have."],
   ["NothingToClaim(uint256,uint256)", "Your claim was not sent, because you have already claimed everything your proof covers."],
   ["InvalidEntitlementProof()", "Your claim was not sent, because the proof provided by the server was not accepted. Please try again shortly."],
@@ -60,8 +68,8 @@ const WITHDRAWAL_REFUSALS = [
   ["WithdrawalsPaused()", "Your claim was not sent, because withdrawals are currently paused at the vault. Please try again once the pause has ended."],
   ["NoSigner()", "Your claim was not sent, because the vault currently has no signing key and accepts no claims. Please try again once a new signing key has been installed."],
   ["ExitActive()", "Your claim was not sent, because the vault's exit has started and normal claims have ended. Register the withdrawal through the vault's exit on the Funding page instead."],
-  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot that approved this withdrawal. The withdrawal shows the time from which it can be claimed."],
-  ["YoungCheckpointCapReached(uint64,uint256)", "Your claim was not sent, because the vault has reached its daily limit on payments against snapshots less than a day old. The withdrawal shows the time from which it can be claimed."],
+  ["ChallengeWindowOpen(uint64,uint256)", "Your claim was not sent, because the vault is still within its review period for the snapshot that approved this withdrawal."],
+  REFUSALS[7],
 ] as const;
 const WITHDRAWAL_SELECTORS = tableOf(WITHDRAWAL_REFUSALS);
 
@@ -75,6 +83,10 @@ const VOTE_REFUSALS = [
   ["UnknownProposal(uint256)", "Your vote was not sent, because no proposal with this number exists."],
 ] as const;
 const VOTE_SELECTORS = tableOf(VOTE_REFUSALS);
+
+/** The name of a custom error the tables above word, such as `ChallengeWindowOpen`. */
+type NameOf<S> = S extends `${infer N}(${string}` ? N : never;
+export type RefusalReason = NameOf<(typeof REFUSALS | typeof EMISSIONS_REFUSALS | typeof WITHDRAWAL_REFUSALS | typeof VOTE_REFUSALS)[number][0]>;
 const VOTE_GENERIC = "Your vote was rejected and has not been recorded. Please try again shortly.";
 
 /** The vault's refusal of a withdrawal's claim for any revert whose error is not named above. */
@@ -113,7 +125,9 @@ function refusal(error: unknown, table: Table, generic: string): unknown {
   const carried = texts(raw).join(" ").toLowerCase();
   const known = table.find(({ name, selector }) => carried.includes(selector) || carried.includes(name.toLowerCase()));
   if (known === undefined) return new Error(generic, { cause: error });
-  return new Refusal(known.text, known.name, TIMED.has(known.name) ? timeIn(carried, known.selector) : null, { cause: error });
+  if (!TIMED.has(known.name)) return new Refusal(known.text, known.name, undefined, { cause: error });
+  const at = timeIn(carried, known.selector);
+  return new Refusal(`${known.text} ${at === null ? "Please try again shortly." : `It can be claimed from ${formatStamp(at * 1000)} UTC.`}`, known.name, at, { cause: error });
 }
 
 /**

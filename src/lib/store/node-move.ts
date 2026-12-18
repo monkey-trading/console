@@ -14,7 +14,9 @@
 
 import { subscribeConfirmed } from "../engine/client";
 import type { OperatorFollower } from "../engine/operator-follow";
+import { mergeHolds } from "../engine/claim-standing";
 import { connectWallet } from "./actions";
+import { mergeTimes } from "./payout-times";
 import { installKey } from "./session";
 import type { Notices, NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
@@ -32,7 +34,7 @@ export function carriedNotices(notices: Notices): Notices {
 export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise<void> {
   const wallet = old.liveWallet;
   const key = old.sessionKey;
-  const { sessionExpiresAt, setup, subAccounts } = old.getSnapshot();
+  const { sessionExpiresAt, setup, subAccounts, claimHolds, payoutTimes } = old.getSnapshot();
   old.movedAway = true;
   // What the old stream showed that no chain point confirmed goes before anything moves, as a withdrawal takes it: no read of the next node takes it back.
   const unconfirmed = old.deps.client.unconfirmed?.();
@@ -58,6 +60,9 @@ export async function moveToNode(old: ConsoleStore, next: ConsoleStore): Promise
   for (const held of old.subKeys.entries()) next.subKeys.install(held.account, held.signer, held.expiresAt);
   next.subKeys.selection = subAccounts.acting;
   await connectWallet(next, wallet.topic !== undefined ? "walletconnect" : "injected", true, wallet);
+  // The proofs the claims hold and the times the vault named stay good under the same signing key, while the next node answers with younger proofs.
+  const { claimHolds: answered, payoutTimes: listed } = next.getSnapshot();
+  if (next.liveWallet === wallet) next.patch({ claimHolds: mergeHolds(claimHolds, answered), payoutTimes: mergeTimes(payoutTimes, listed) });
 }
 
 /**

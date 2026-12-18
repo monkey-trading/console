@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NO_HOLDS } from "../engine/claim-standing";
 import { SIM_EPOCH_MS } from "../mock";
 import { EPOCH_MS } from "../mock/monkey-state";
 import { WAITING_ON_VAULT } from "../store/emissions";
@@ -43,6 +44,7 @@ describe("claimDistribution on the node's word", () => {
       const proof = await real(address);
       return proof === null ? null : { ...proof, accepted_seq: null, claimable: false };
     };
+    store.patch({ claimHolds: NO_HOLDS }); // no proof is held from an earlier snapshot, so the node's word alone decides
     const claims = vi.spyOn(node.controls, "claimDistribution");
     expect(await claimDistribution(panel)).toBe(false);
     expect(claims).not.toHaveBeenCalled();
@@ -63,6 +65,7 @@ describe("claimDistribution on the node's word", () => {
       if (proof === null) return null;
       return { account: proof.account, root: proof.root, entitled: proof.entitled, siblings: proof.siblings, seq: proof.seq + 1 };
     };
+    store.patch({ claimHolds: NO_HOLDS }); // no proof is held from an earlier snapshot, so the node's word alone decides
     const claims = vi.spyOn(node.controls, "claimDistribution");
     expect(await claimDistribution(panel)).toBe(false);
     expect(claims).not.toHaveBeenCalled();

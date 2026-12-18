@@ -2,6 +2,7 @@ import { encodeAbiParameters, toFunctionSelector } from "viem";
 import { describe, expect, it } from "vitest";
 
 import { claimFailure, emissionsFailure, Refusal, withdrawalFailure } from "./claim-refusal";
+import { formatStamp } from "../time";
 import { walletError } from "./provider-errors";
 
 const revert = (message: string, extra: object = {}) => walletError(Object.assign(new Error(message), { code: 3 }, extra), "claim your MONKEY emissions");
@@ -109,13 +110,16 @@ describe("the vault's timed refusals (monkey-trading/console#637)", () => {
   ] as const)("names %#'s %s in plain words with the time it gives", (failure, signature, words) => {
     const error = failure(revert(timed(signature, 1_800_000_600n)));
     expect(error).toBeInstanceOf(Refusal);
-    expect(error).toMatchObject({ reason: signature.slice(0, signature.indexOf("(")), payableFrom: 1_800_000_600 });
+    expect(error).toMatchObject({ reason: signature.slice(0, signature.indexOf("(")), at: 1_800_000_600 });
     expect((error as Error).message).toContain(words);
+    expect((error as Error).message).toContain(`It can be claimed from ${formatStamp(1_800_000_600_000)} UTC.`);
     expect((error as Error).message).not.toMatch(/0x|reverted/);
   });
 
   it("names the refusal without a time when the wallet gives only its name, and gives an untimed refusal no time", () => {
-    expect(withdrawalFailure(revert("execution reverted: YoungCheckpointCapReached"))).toMatchObject({ reason: "YoungCheckpointCapReached", payableFrom: null });
-    expect(withdrawalFailure(revert(`execution reverted: custom error ${selector("NoSigner()")}`))).toMatchObject({ reason: "NoSigner", payableFrom: null });
+    const untimed = withdrawalFailure(revert("execution reverted: YoungCheckpointCapReached"));
+    expect(untimed).toMatchObject({ reason: "YoungCheckpointCapReached", at: null });
+    expect((untimed as Error).message).toMatch(/less than a day old\. Please try again shortly\.$/);
+    expect(withdrawalFailure(revert(`execution reverted: custom error ${selector("NoSigner()")}`))).toMatchObject({ reason: "NoSigner", at: undefined });
   });
 });

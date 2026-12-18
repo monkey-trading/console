@@ -9,6 +9,7 @@ import { decodeFunctionResult, encodeFunctionData, getTypesForEIP712Domain, isHe
 
 import { fixedFromWire, type Fixed } from "../fixed";
 import { isWholeUsdc, USDC_UNIT } from "../vault";
+import { preflight } from "./claim-preflight";
 import { withdrawalFailure } from "./claim-refusal";
 import type { EntitlementProof } from "./emissions";
 import type { TypedRequest } from "./eip712";
@@ -115,7 +116,7 @@ export class ProviderWallet implements Wallet {
     private readonly deps: ProviderWalletDeps,
   ) {
     this.provider = serialized(provider);
-    this.staking = new ProviderStaking(address, chain, this.provider, { send: (to, data, action, progress) => this.send(to, data, action, progress), ensureChain: () => this.ensureChain() });
+    this.staking = new ProviderStaking(address, chain, this.provider, { send: (to, data, action, progress) => this.send(to, data, action, progress), claim: (to, data, action, progress) => this.send(to, data, action, progress, true), ensureChain: () => this.ensureChain() });
     this.governance = new ProviderGovernance(chain.chainId, this.provider, (to, data, action, progress) => this.send(to, data, action, progress));
     this.chainReads = new ProviderDeployment(chain, this.provider);
     this.exit = new ProviderExit(address, chain, this.provider, (data, action, progress) => this.send(chain.vault, data, action, progress));
@@ -163,7 +164,7 @@ export class ProviderWallet implements Wallet {
 
   /** Claims this account's MONKEY emissions for what the proof entitles it to; error cases as `claim`. */
   async claimEmissions(proof: EntitlementProof, progress: Progress = () => undefined): Promise<string> {
-    return claimEmissionsTx(this.address, this.chain.minter ?? null, (to, data, action, p) => this.send(to, data, action, p), proof, progress);
+    return claimEmissionsTx(this.address, this.chain.minter ?? null, (to, data, action, p) => this.send(to, data, action, p, true), proof, progress);
   }
 
   /** The minter's record of this account's MONKEY and the vault's latest checkpoint; a background read, refused when the wallet sits on another chain. */
@@ -232,7 +233,7 @@ export class ProviderWallet implements Wallet {
     if (!mine) throw new Error("This withdrawal is for a different account or app.");
     const data = withdrawCalldata(withdrawal, hexOf(this.address), usdcUnits(fixedFromWire(withdrawal.amount)), hexOf(withdrawal.signature), withdrawal.authorization.siblings.map(hexOf));
     await this.ensureChain();
-    return this.send(this.chain.vault, data, "claim the withdrawal", progress).catch((error: unknown) => { throw withdrawalFailure(error); });
+    return this.send(this.chain.vault, data, "claim the withdrawal", progress, true).catch((error: unknown) => { throw withdrawalFailure(error); });
   }
 
   /** Ends the wallet's connection where it has one to end. */
@@ -264,13 +265,15 @@ export class ProviderWallet implements Wallet {
    * return receipts is refused before anything is sent, so the console never leaves a sent
    * transaction unconfirmed for want of the read.
    */
-  private async send(to: string, data: Hex, action: string, progress: Progress): Promise<string> {
+  private async send(to: string, data: Hex, action: string, progress: Progress, check = false): Promise<string> {
     try {
       await withinMs(this.provider, { method: "eth_getTransactionReceipt", params: [NO_TRANSACTION] }, WALLET_READ_MS);
     } catch (error) {
       throw walletError(error, `check transactions, so it was not asked to ${action}`);
     }
     await this.ensureChain();
+    // A claim, `check`, that the contract would refuse is refused before the wallet is asked, so its gas is never spent.
+    if (check) await preflight(this.provider, this.address, to, data);
     progress(`Confirm the request in your wallet to ${action}.`);
     let hash: string;
     try {

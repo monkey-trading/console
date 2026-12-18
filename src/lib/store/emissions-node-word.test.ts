@@ -9,6 +9,7 @@ import { MONKEY_UNIT } from "../format";
 import { claimEmissions, emissionsPosition, WAITING_ON_VAULT } from "./emissions";
 import { connected } from "./live-kit";
 
+const NOW = 1_800_000_000;
 const MINTER_ABI = parseAbi(["function claimEmissions(address account, uint256 entitled, uint64 checkpointSeq, bytes32[] siblings) returns (uint256)"]);
 
 const proof = (entitled: bigint, seq = 40): EntitlementProof => ({
@@ -65,11 +66,11 @@ describe("emissionsPosition on the node's word", () => {
 
   it("keeps the claim offered as newer proofs arrive while the wallet's read stays at an older seq", () => {
     const vault = { claimed: 2n * MONKEY_UNIT, latestSeq: 40 };
-    for (const seq of [40, 41, 45, 46]) expect(emissionsPosition(at(seq), vault)).toMatchObject({ checkpoint: "posted", claimable: 3n * MONKEY_UNIT });
+    for (const seq of [40, 41, 45, 46]) expect(emissionsPosition(at(seq), vault, NOW)).toMatchObject({ checkpoint: "posted", claimable: 3n * MONKEY_UNIT, review: [] });
   });
 
   it("waits on a not claimable answer whatever the vault's seq reads, and offers nothing before the vault's minted figure is read", () => {
-    expect(emissionsPosition({ ...at(40), claimable: false }, { claimed: 0n, latestSeq: 99 })).toMatchObject({ checkpoint: "waiting", claimable: 0n });
-    expect(emissionsPosition(at(40), null)).toMatchObject({ checkpoint: "posted", claimed: null, claimable: 0n });
+    expect(emissionsPosition({ ...at(40), claimable: false }, { claimed: 0n, latestSeq: 99 }, NOW)).toMatchObject({ checkpoint: "waiting", claimable: 0n, review: [] });
+    expect(emissionsPosition(at(40), null, NOW)).toMatchObject({ checkpoint: "posted", claimed: null, claimable: 0n });
   });
 });

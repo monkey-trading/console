@@ -68,14 +68,12 @@ function rig(world: World, chain: WalletChain = CHAIN, token: string = TOKEN, ta
       }
     },
   };
-  const staking = new ProviderStaking(ME, chain, provider, {
-    ensureChain: async () => {},
-    send: async (to, data) => {
-      const decoded = decodeFunctionData({ abi: ABI, data });
-      sent.push({ to, name: decoded.functionName, args: decoded.args ?? [] });
-      return "0xhash";
-    },
-  });
+  const send = async (to: string, data: `0x${string}`) => {
+    const decoded = decodeFunctionData({ abi: ABI, data });
+    sent.push({ to, name: decoded.functionName, args: decoded.args ?? [] });
+    return "0xhash";
+  };
+  const staking = new ProviderStaking(ME, chain, provider, { ensureChain: async () => {}, send, claim: send });
   return { staking, order, sent };
 }
 

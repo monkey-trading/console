@@ -46,6 +46,8 @@ const MINTER = parseAbi(["function monkey() view returns (address)"]);
 /** How the wallet sends a transaction and waits for it to mine, and puts itself on the deployment's chain. */
 export interface StakingTransport {
   send(to: string, data: Hex, action: string, progress: Progress): Promise<string>;
+  /** `send` for a claim, which is first called on the chain so a refusal costs no gas. */
+  claim(to: string, data: Hex, action: string, progress: Progress): Promise<string>;
   ensureChain(): Promise<void>;
 }
 
@@ -192,7 +194,7 @@ export class ProviderStaking implements StakingWallet {
     const entitled = BigInt(proof.entitled);
     if (entitled <= 0n) throw new Error("There is no distribution to claim.");
     const data = encodeFunctionData({ abi: VAULT, functionName: "claimDistribution", args: [hexOf(this.address), entitled, BigInt(proof.seq), proof.siblings.map(hexOf)] });
-    return this.transport.send(this.chain.vault, data, "claim your USDC distribution", progress).catch((error: unknown) => {
+    return this.transport.claim(this.chain.vault, data, "claim your USDC distribution", progress).catch((error: unknown) => {
       throw claimFailure(error);
     });
   }

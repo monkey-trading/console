@@ -33,7 +33,7 @@ describe("a read a wallet never answers", () => {
 
   it.each<[string, (provider: Eip1193Provider) => Promise<unknown>]>([
     ["the vault's read for the operator registry", (provider) => new ProviderDeployment(CHAIN, provider).vault()],
-    ["the staking position", (provider) => new ProviderStaking(ACCOUNT, CHAIN, provider, { ensureChain: async () => undefined, send: async () => "0x" }).position()],
+    ["the staking position", (provider) => new ProviderStaking(ACCOUNT, CHAIN, provider, { ensureChain: async () => undefined, send: async () => "0x", claim: async () => "0x" }).position()],
     ["the MONKEY record", (provider) => emissionsClaimedRead(ACCOUNT, CHAIN, provider)],
     ["a payout's record", (provider) => wallet(provider).claimed(1)],
   ])("gives up %s, and frees the exit read behind it", async (_name, read) => {
