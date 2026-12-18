@@ -1423,14 +1423,71 @@ done
 [[ -n "$staking_applied" ]] || die "the node did not sequence init-staking (see $step_log)"
 
 # The engine lists each binary underlying's daily and weekly bets once the operator sets its volatility level, which the
-# volatility worker keeps set, signing as the operator. Only the one-engine stack keeps the dev operator key in effect: the
-# two-engine options hand the operator's office to other keys, so they run no worker and list no bets.
-if ((binary_underlyings > 0)) && [[ "$second_engine" == 0 ]]; then
-  step "Run the volatility worker, which sets each binary underlying's level from Deribit's public volatility index"
-  "$engine" admin --config "$work/node.toml" --node "$api" --pin "$tls_pin" --key-file "$work/operator.key" \
-    --pq-key-file "$engine_dir/config/dev-operator-pq.json" --pq-passphrase-file "$work/operator-pq.pass" \
-    sync-binary-vol --watch </dev/null >"$work/binary-vol.log" 2>&1 &
+# volatility worker keeps set, signing with the operator's admin key pair. The one-engine stack keeps the dev operator key
+# in effect. The two-engine options pass the operator's office from one candidate's admin key pair to another's, at a
+# handover, at each turn and at a promotion, so the stack runs the worker with the pair the serving engine has in effect,
+# against that engine, and starts it again whenever either changes. A level the outgoing pair signs as the office passes
+# is refused, and the worker under the next pair sets it again.
+vol_signer=""
+# The engines, and each candidate's admin key pair with the config that names it, by index.
+vol_apis=("$api")
+vol_admins=("$(address "$(hex_bytes 42 32)")")
+vol_keys=("$work/operator.key")
+vol_pq_files=("$operator_pq_file")
+vol_passes=("$work/operator-pq.pass")
+vol_configs=("$work/node.toml")
+if [[ "$second_engine" == 1 ]]; then
+  printf '%s\n' "${second_admin_key#0x}" >"$work/second-admin.key"
+  vol_apis+=("$second_api")
+  vol_admins+=("$(address "$second_admin_key")")
+  vol_keys+=("$work/second-admin.key")
+  vol_pq_files+=("$second_admin_pq_file")
+  vol_passes+=("$work/admin-pq.pass")
+  vol_configs+=("$work/second.toml")
+fi
+if [[ "$rotation" == 1 ]]; then
+  printf '%s\n' "${third_candidate_key#0x}" >"$work/third-admin.key"
+  vol_apis+=("$third_api")
+  vol_admins+=("$third_candidate")
+  vol_keys+=("$work/third-admin.key")
+  vol_pq_files+=("$third_admin_pq_file")
+  vol_passes+=("$work/admin-pq.pass")
+  vol_configs+=("$work/third.toml")
+fi
+# Starts the worker again, continuing its log, when the engine that serves or the admin key pair it has in effect is not
+# the one the worker signs with. It reads only the engines, as the chain may deadlock under polling.
+vol_tick() {
+  local i serving="" admin signer="" pin
+  for i in "${!vol_apis[@]}"; do
+    if [[ "$(curl -sk --max-time 2 "${vol_apis[$i]}/v1/health" 2>/dev/null)" == ok ]]; then
+      serving="$i"
+      break
+    fi
+  done
+  [[ -n "$serving" ]] || return 0
+  admin="$(curl -sk --max-time 2 "${vol_apis[$serving]}/v1/operator" 2>/dev/null | jq -r '.operator // empty' 2>/dev/null)" || admin=""
+  for i in "${!vol_admins[@]}"; do
+    if [[ -n "$admin" && "$(lower "${vol_admins[$i]}")" == "$(lower "$admin")" ]]; then signer="$serving $i"; fi
+  done
+  [[ -n "$signer" && "$signer" != "$vol_signer" ]] || return 0
+  pin="$(curl -sk --max-time 2 "${vol_apis[$serving]}/v1/attestation" 2>/dev/null | jq -r '.tls_public_key_sha256 // empty' 2>/dev/null)" || pin=""
+  [[ -n "$pin" ]] || return 0
+  if [[ -n "$vol_pid" ]]; then stop_pid "$vol_pid" 5; fi
+  i="${signer#* }"
+  echo "==> $(date -u '+%H:%M:%S') Signing with $admin's admin key pair at ${vol_apis[$serving]}" >>"$work/binary-vol.log"
+  "$engine" admin --config "${vol_configs[$i]}" --node "${vol_apis[$serving]}" --pin "$pin" --key-file "${vol_keys[$i]}" \
+    --pq-key-file "${vol_pq_files[$i]}" --pq-passphrase-file "${vol_passes[$i]}" \
+    sync-binary-vol --watch </dev/null >>"$work/binary-vol.log" 2>&1 &
   vol_pid=$!
+  vol_signer="$signer"
+}
+if ((binary_underlyings > 0)); then
+  step "Run the volatility worker, which sets each binary underlying's level from Deribit's public volatility index"
+  vol_started() {
+    vol_tick
+    [[ -n "$vol_pid" ]]
+  }
+  poll 60 vol_started || die "the volatility worker did not start: the serving engine's admin key pair in effect is none of the stack's"
   bets_listed() {
     alive "$vol_pid" || { step_log="$work/binary-vol.log" && die "the volatility worker exited"; }
     curl -sk --max-time 5 "$api/v1/binaries" 2>/dev/null | jq -e '[.. | objects | select(has("strike"))] | length > 0' >/dev/null 2>&1
@@ -1503,11 +1560,13 @@ if [[ "$min_sources" == 1 ]]; then
                    MIN_SOURCES=1: a market the stack's feeds quote from fewer sources than the genesis requires takes its
                    price from one. Priced from a single source: ${single_source:-none}."
 fi
-if [[ -n "$vol_pid" ]]; then
+if [[ -n "$vol_pid" && "$second_engine" == 1 ]]; then
+  bets_line="The volatility worker sets each underlying's level from Deribit's public volatility index, signing with
+                   the admin key pair the serving engine has in effect and starting again at each handover, turn and
+                   promotion, so the Bets page lists the daily and weekly questions (its log: $work/binary-vol.log)."
+elif [[ -n "$vol_pid" ]]; then
   bets_line="The volatility worker sets each underlying's level from Deribit's public volatility index, so the Bets
                    page lists the daily and weekly questions (its log: $work/binary-vol.log)."
-elif ((binary_underlyings > 0)); then
-  bets_line="None: the two-engine options run no volatility worker, so no question is listed."
 else
   bets_line="None: the genesis names no binary underlying."
 fi
@@ -1959,7 +2018,10 @@ anvil_recover() {
 while :; do
   alive "$anvil_pid" || { step_log="$work/anvil.log" && die "Anvil exited"; }
   alive "$access_pid" || { step_log="$work/access-source.log" && die "the access source exited"; }
-  if [[ -n "$vol_pid" ]]; then alive "$vol_pid" || { step_log="$work/binary-vol.log" && die "the volatility worker exited"; }; fi
+  if [[ -n "$vol_pid" ]]; then
+    alive "$vol_pid" || { step_log="$work/binary-vol.log" && die "the volatility worker exited"; }
+    if ((${#vol_apis[@]} > 1)); then vol_tick; fi
+  fi
   if [[ -n "$proxy_pid" ]]; then alive "$proxy_pid" || { step_log="$work/proxy.log" && die "the TLS proxy exited"; }; fi
   if [[ "$rotation" == 1 ]]; then
     rotation_tick
