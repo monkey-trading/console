@@ -198,11 +198,16 @@ monkey_period_budget=190258000000000000000000
 vault_exit_period=2592000
 vault_claim_window=2592000
 vault_stale_after=2592000
-# How far a checkpoint's stamp, the engine's time, may lie from its block's time (the vault's `stampTolerance_`): fifteen
-# minutes, as the launch deployment has it, or its file's value with the launch values. The options with a second engine
-# move the chain's clock days ahead of the engines' (a handover's seven-day notice, the rotation set's eight days, rotation's
-# chain started nine days back), so they take the contract's 30-day maximum, or the vault would refuse their checkpoints.
-launch_stamp_tolerance=900
+# The vault's checkpoint terms (`CheckpointStore.Terms`), each launch value read from the engine's deployment inputs
+# below. `stampTolerance`: how far a checkpoint's stamp, the engine's time, may lie from its block's time, the launch
+# value but in the options with a second engine, which move the chain's clock days ahead of the engines' (a handover's
+# seven-day notice, the rotation set's eight days, rotation's chain started nine days back) and so take the contract's
+# 30-day maximum, or the vault would refuse their checkpoints. `challengeWindow`, `youngCapBps` and `youngFor`: nothing
+# proven against a checkpoint pays until its window has passed, and withdrawals and distribution claims against
+# checkpoints younger than `youngFor` take at most `youngCapBps` of the vault's USDC a day. A development stack waits
+# 30 s, at the launch cap, and counts a checkpoint young for 60 s, so the cap never holds a wallet's withdrawal for a day.
+vault_challenge_window=30
+vault_young_for=60
 # The two-engine option's registry, in development values within the bounds given at its deployment: an
 # election epoch of a minute, a one-minute finality margin, a 1 MONKEY self-bond (a
 # larger one would take a share of every distribution), and the seven-day notice the contract fixes.
@@ -353,9 +358,9 @@ if [[ "$launch" == auto ]]; then
   launch=0
   if [[ "$(basename "$genesis_file")" == production-genesis.toml ]]; then launch=1; fi
 fi
+deployment="$engine_dir/ops/runbooks/production-deployment.toml"
+[[ -f "$deployment" ]] || die "$deployment is missing: the vault's launch terms need an engine checkout with the deployment inputs"
 if [[ "$launch" == 1 ]]; then
-  deployment="$engine_dir/ops/runbooks/production-deployment.toml"
-  [[ -f "$deployment" ]] || die "$deployment is missing: the launch values need an engine checkout with the deployment inputs"
   # The launch genesis starts the house with nothing. The stack's own floor and the funding below follow.
   house_usdc=0
   staking_floor_usdc=$staking_floor_launch_usdc
@@ -721,13 +726,16 @@ Path(work, "genesis-summary").write_text(
     f"{len(markets)} markets, house cap floors summing to {cap_floor:,.0f} USD "
     f"(total floor {Decimal(genesis['params'].get('house_total_cap_floor', '0')):,.0f} USD), "
     f"{len(genesis.get('close_spread_ceilings', []))} close-spread ceilings, {len(crypto)} crypto markets on live venues\n")
-# The launch deployment's values, for a launch genesis: the minter's and the vault's constructor values (the node refuses
-# an emissions budget or staking epoch other than the contracts hold) and the ones the stack shortens.
+# The launch deployment's values: the vault's checkpoint terms, which the summary compares the stack's with, and, for a
+# launch genesis, the minter's and the vault's other constructor values (the node refuses an emissions budget or staking
+# epoch other than the contracts hold) and the ones the stack shortens.
+d = tomllib.loads(Path(deployment).read_text())
+terms = ("stamp_tolerance", "challenge_window", "young_cap_bps", "young_for")
+assert all(t in d["vault"] for t in terms), "the engine's deployment inputs name no checkpoint terms: update the engine checkout"
+Path(work, "launch-terms").write_text(" ".join(str(d["vault"][t]) for t in terms) + "\n")
 if launch == "1":
-    d = tomllib.loads(Path(deployment).read_text())
     Path(work, "launch-values").write_text(" ".join(str(v) for v in (
         d["minter"]["period_budget"], d["vault"]["exit_period"], d["vault"]["claim_window"], d["vault"]["stale_after"],
-        d["vault"]["stamp_tolerance"],
         d["timelock"]["min_delay"], d["staking"]["epoch"], d["staking"]["cooldown"], d["init_staking"]["liquidity_floor"],
         d["start"])) + "\n")
 heartbeat = re.fullmatch(r"(\d+)(ms|s)", cfg["api"]["heartbeat_interval"])
@@ -741,12 +749,27 @@ print(cfg["custody"]["vault"].lower(), evm["usdc"].lower(), evm["minter"].lower(
 PY
 read -r vault usdc minter heartbeat_ms venue_markets binary_underlyings <"$work/config-values"
 genesis_summary="$(<"$work/genesis-summary")"
+read -r launch_stamp_tolerance launch_challenge_window launch_young_cap_bps launch_young_for <"$work/launch-terms"
+vault_young_cap_bps=$launch_young_cap_bps
 if [[ "$launch" == 1 ]]; then
-  read -r monkey_period_budget vault_exit_period vault_claim_window vault_stale_after launch_stamp_tolerance \
+  read -r monkey_period_budget vault_exit_period vault_claim_window vault_stale_after \
     launch_timelock_delay launch_epoch launch_cooldown launch_floor launch_start <"$work/launch-values"
+  vault_challenge_window=$launch_challenge_window
+  vault_young_for=$launch_young_for
 fi
 vault_stamp_tolerance=$launch_stamp_tolerance
 if [[ "$second_engine" == 1 ]]; then vault_stamp_tolerance=2592000; fi
+# The checkpoint store's bounds on its terms, and the vault's on its exit period, so the deploy refuses none of them.
+((vault_stamp_tolerance >= 60 && vault_stamp_tolerance <= 2592000)) ||
+  die "the vault's stamp tolerance, $vault_stamp_tolerance s, is outside the checkpoint store's 60 s to 30 days"
+((vault_challenge_window >= 1 && vault_challenge_window <= 43200)) ||
+  die "the vault's challenge window, $vault_challenge_window s, is outside the checkpoint store's 1 s to 12 hours"
+((vault_young_cap_bps >= 1 && vault_young_cap_bps <= 10000)) ||
+  die "the vault's cap on young checkpoints, $vault_young_cap_bps bps, is outside the checkpoint store's 1 to 10,000 bps"
+((vault_young_for > vault_challenge_window && vault_young_for <= 604800)) ||
+  die "the vault's young period, $vault_young_for s, must be longer than its challenge window, $vault_challenge_window s, and at most 7 days"
+((vault_exit_period > vault_challenge_window)) ||
+  die "the vault's exit period, $vault_exit_period s, is not past its challenge window, $vault_challenge_window s"
 
 if [[ "$second_engine" == 1 ]]; then
   step "Write the engines' configs"
@@ -843,7 +866,8 @@ mock_pq_id="$(deploy_pq_key "$pq_deployer_key" "$(mock_enclave_pq_key)" 2>>"$ste
 popd >/dev/null
 deployed_vault="$(create --private-key "$deployer_key" src/Vault.sol:Vault \
   --constructor-args "$deployed_usdc" "$enclave" "$mock_pq_id" "$pq_verifier" "$governance" "$governance" \
-  "$vault_exit_period" "$vault_claim_window" "$vault_stale_after" "$vault_stamp_tolerance")"
+  "$vault_exit_period" "$vault_claim_window" "$vault_stale_after" \
+  "($vault_stamp_tolerance,$vault_challenge_window,$vault_young_cap_bps,$vault_young_for)")"
 # The minter deploys the MONKEY token, which only it mints, and mints it against the vault's checkpoints
 # once the timelock names the vault. It takes the emission schedule's start, in seconds, which the node holds the
 # operator's signed `init-emissions` to: a whole minute ten minutes ahead, past the rest of the start-up, since the
@@ -1611,27 +1635,41 @@ if [[ "$launch" == 1 ]]; then
   genesis_label="$genesis_file (with the launch deployment's values from $deployment)"
   staking_values="From $deployment, unchanged: the MONKEY period budget (${monkey_period_budget%000000000000000000} MONKEY), the
                    vault's exit period ($((vault_exit_period / 86400)) days), claim window ($((vault_claim_window / 86400)) days) and
-                   deposit staleness ($((vault_stale_after / 86400)) day).
+                   deposit staleness ($((vault_stale_after / 86400)) day), and its checkpoint terms: a stamp tolerance of
+                   $((launch_stamp_tolerance / 60)) minutes, a $((vault_challenge_window / 60))-minute wait before it pays against a checkpoint, and a daily
+                   limit of $((vault_young_cap_bps / 100))% of its USDC on payments against checkpoints younger than $((vault_young_for / 3600)) hours (interim values).
                    Shortened to be watchable: the staking epoch ($((staking_epoch_secs / 60)) minutes from $staking_start, not $((launch_epoch / 86400)) day
                    from $launch_start), the unstake cooldown ($((staking_cooldown_secs / 60)) minutes, not $((launch_cooldown / 86400)) days), the
                    liquidity floor ($staking_floor_usdc USDC, not $launch_floor), the timelock's delay (1 second, not
                    $((launch_timelock_delay / 86400)) days), and the start of emissions (about ten minutes after the contracts deploy) and of staking (the next minute). The house starts with no
                    capital, as at launch: \`dev-local-stack-ctl.sh fund-house\` or clients' losses fill it."
 fi
+if [[ "$vault_challenge_window" != "$launch_challenge_window" || "$vault_young_for" != "$launch_young_for" ]]; then
+  staking_values="$staking_values
+                   The vault pays a withdrawal or a claim $vault_challenge_window s after the checkpoint it proves against is posted,
+                   not $((launch_challenge_window / 60)) minutes as at launch, and its daily limit of $((vault_young_cap_bps / 100))% of its USDC counts
+                   payments against checkpoints younger than $vault_young_for s, not $((launch_young_for / 3600)) hours (both interim launch values)."
+fi
+# When the vault pays a withdrawal against its checkpoint, in the units each mode's terms read best in.
+if ((vault_challenge_window >= 60)); then window_words="$((vault_challenge_window / 60)) minutes"; else window_words="$vault_challenge_window s"; fi
+if ((vault_young_for >= 3600)); then young_words="$((vault_young_for / 3600)) hours"; else young_words="$vault_young_for s"; fi
 if [[ "$vault_stamp_tolerance" != "$launch_stamp_tolerance" ]]; then
   staking_values="$staking_values
                    The vault takes a checkpoint whose time lies up to $((vault_stamp_tolerance / 86400)) days from its block's, not
                    $((launch_stamp_tolerance / 60)) minutes as at launch, because this option moves the chain's clock ahead of the engines'."
 fi
 withdrawals_line="The engine approves a withdrawal; the next checkpoint (every 1000 commands, within
-                   about a minute) is posted to the vault, and the console then claims it on the vault."
+                   about a minute) is posted to the vault, and the console then claims it on the vault, which pays it
+                   $window_words after that checkpoint is posted. Withdrawals against checkpoints younger than
+                   $young_words take at most $((vault_young_cap_bps / 100))% of the vault's USDC a day; one past that waits until its checkpoint is older."
 logs_line="Node log           $work/node.log
 Metrics            $metrics_url"
 if [[ "$rotation" == 1 ]]; then
   withdrawals_line="The engine approves a withdrawal and the next checkpoint (every 1000 commands, within
                    about a minute) is posted to the vault. While the turns rotate, the withdrawal can be claimed
                    only once the next turn's member has checked the log up to its approval, from the
-                   next boundary; the console then claims it on the vault."
+                   next boundary; the console then claims it on the vault, which pays it $window_words after
+                   its checkpoint is posted, within the daily limit on payments against young checkpoints."
   logs_line="Engine logs        $work/node.log, $work/second.log and $work/third.log
 Metrics            $metrics_url, http://127.0.0.1:$second_metrics_port/metrics and
                    http://127.0.0.1:$third_metrics_port/metrics"
