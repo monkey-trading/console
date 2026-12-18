@@ -70,18 +70,23 @@ the markets that are priced. Press Ctrl-C to stop everything the script started.
 
 Anvil 1.8.3 can deadlock under load, still running but answering nothing. Anvil saves its state,
 every block and transaction included, to the work directory every ten seconds. The stack checks
-that Anvil answers about every 20 seconds, and after three checks without an answer restarts it from
-the last save, which keeps every wallet's balances and the contracts' records.
+that Anvil answers about every 20 seconds. After three checks without an answer, it restarts Anvil
+from the last save. The chain then holds what the save holds: every wallet's balance and the
+contracts' records as they were at that save.
 
-The blocks mined after that save are lost and mined again. The finalized block trails the head by
-16 blocks, so no block that a trading server has taken as final is lost. The stack puts the chain's
-clock back where it would have been, and the trading servers and the console reconnect by
-themselves. The stack prints a line for each restart, and stops with a message if no save loads.
+Transactions mined after the save are lost, and must be sent again. The finalized block trails the
+head by 16 blocks, more than ten seconds of blocks usually holds, so the save usually keeps every
+block a trading server has taken as final. When it does not, the stack stops with a message, as it
+does when no save loads, because the trading servers refuse a chain that replaces a final block. The
+stack puts the chain's clock back where it would have been. The trading servers and the console
+reconnect by themselves, and the stack prints a line for each restart.
 
-Trading carries on across a restart, but the trading server that serves at the time posts no
-further checkpoint, so withdrawals and claims wait. It reads the vault at blocks from before the
-restart, and the save holds only the chain's latest state. Checkpoints resume once another trading
-server takes over, as at the next turn with the rotation option, or once the stack starts again.
+Trading carries on across a restart. The trading server that serves at the time posts no further
+checkpoint, so withdrawals and claims wait. That server reads the vault at blocks from before the
+restart, and a save holds only the chain's latest state. Anvil can save past states too, but each
+is a full copy of the state, and a save of the hundreds that the server reads would be too large to
+write every ten seconds. Checkpoints resume once another trading server takes over, as at the next
+turn with the rotation option, or once the stack starts again.
 
 Each trading server reads Anvil through three provider addresses, because the engine requires at
 least three providers for its custody reads in every build.
@@ -121,8 +126,8 @@ the options below start.
 2. Connect the wallet in the console. The setup dialog offers the Anvil faucet, which tops up the
    wallet's ether and mock USDC. It then asks you to sign the eligibility declaration, asks the
    wallet to authorise this browser to place orders, and offers a first deposit.
-3. Trade. Later deposits are made on the Funding page. The trading server credits a deposit a few
-   seconds after the chain mines it.
+3. Trade. Later deposits are made on the Funding page. The trading server credits a deposit about
+   ten blocks, or ten seconds, after the chain mines it.
 4. Place a bet on the Bets page, or open a sub-account on the Accounts page and move cash to it.
 
 MONKEY is distributed every ten minutes among the traders who realised a loss in that period. Once
