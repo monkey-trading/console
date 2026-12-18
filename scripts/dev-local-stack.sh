@@ -618,10 +618,10 @@ config, work, rpc, api, metrics, console, access, relayer, source, registry, sta
 cfg = tomllib.loads(Path(config, "dev.toml").read_text())
 anvil = tomllib.loads(Path(config, "anvil.toml").read_text())
 
-# Live venues sequence between 30 and 100 price commands a second, and one checkpoint lands on the
-# chain about every second: a checkpoint every 100 commands outruns that, the vault falls minutes
-# behind the log, and neither a withdrawal's authorization nor a MONKEY claim's proof is ever
-# covered. Every 1000 commands keeps the vault within seconds of the log.
+# Live venues sequence between 30 and 100 price commands a second. The node signs no checkpoint while its last is not yet
+# final, 16 blocks behind the head (see Anvil's start), and then signs one at its next multiple of `checkpoint_every`
+# commands, so a withdrawal's authorization and a MONKEY claim's proof are covered within 16 blocks and 1000 commands,
+# under a minute at 30 commands a second.
 cfg["node"].update(listen=f"127.0.0.1:{api}", log_dir=f"{work}/log", auth="eip712", checkpoint_every=1000)
 cfg["api"]["allowed_origins"] = [f"http://localhost:{console}"]
 # One operator's browser with the first-party console is the whole user base here:
@@ -789,14 +789,28 @@ fi
 step "Start Anvil on $rpc"
 step_log="$work/anvil.log"
 # A block every second and one for each transaction, so wallet transactions and checkpoints land at
-# once while deposits keep confirming; with one slot per epoch, the safe and finalized blocks trail
-# the head by one and two. With ROTATION=1 the chain starts in the past, so the registry's epoch and the
+# once while deposits keep confirming. With ROTATION=1 the chain starts in the past, so the registry's epoch and the
 # set's notice can pass on its clock before the engines start; it then catches up with true time.
+# Anvil saves its state, its blocks and their transactions included, to the work directory every ten seconds, so a
+# restart from it after a deadlock (see `anvil_recover`) loses only the blocks mined since the last save. A save of the
+# state, which grows by about 30 MB an hour, holds Anvil for longer the larger it is, so the stack saves no more often.
+# With eight slots per epoch the safe and finalized blocks trail the head by eight and 16, more than the ten or so blocks
+# ten seconds mine, a block a second and one a transaction, so a restart keeps every block an engine has taken as final.
+# A restart that would not, from an older save or after a burst of transactions, stops the stack (`anvil_recover`):
+# every engine has recorded those blocks as final, and refuses a chain that mines others in their place. Anvil's
+# `--preserve-historical-states` would also save past states, each a full copy of about 1.6 MB, but an engine reads the
+# chain at blocks hundreds of blocks back, which no save of a size Anvil can write every ten seconds would hold.
+anvil_state="$work/anvil-state.json"
+anvil_state_secs=10
+start_anvil() {
+  nice -n 10 anvil --host 127.0.0.1 --port "$anvil_port" --chain-id 31337 --block-time 1 --mixed-mining \
+    --slots-in-an-epoch 8 --accounts "$anvil_accounts" --state "$anvil_state" --state-interval "$anvil_state_secs" \
+    "$@" --silent >>"$work/anvil.log" 2>&1 &
+  anvil_pid=$!
+}
 anvil_start=()
 if [[ "$rotation" == 1 ]]; then anvil_start=(--timestamp "$(($(date +%s) - rotation_past_secs))"); fi
-nice -n 10 anvil --host 127.0.0.1 --port "$anvil_port" --chain-id 31337 --block-time 1 --mixed-mining \
-  --slots-in-an-epoch 1 --accounts "$anvil_accounts" ${anvil_start[@]+"${anvil_start[@]}"} --silent >"$step_log" 2>&1 &
-anvil_pid=$!
+start_anvil ${anvil_start[@]+"${anvil_start[@]}"}
 rpc_up() {
   alive "$anvil_pid" || die "Anvil exited"
   cast chain-id --rpc-url "$rpc" >/dev/null 2>&1
@@ -1610,18 +1624,21 @@ if [[ "$vault_stamp_tolerance" != "$launch_stamp_tolerance" ]]; then
                    $((launch_stamp_tolerance / 60)) minutes as at launch, because this option moves the chain's clock ahead of the engines'."
 fi
 withdrawals_line="The engine approves a withdrawal; the next checkpoint (every 1000 commands, within
-                   seconds) is posted to the vault, and the console then claims it on the vault."
+                   about a minute) is posted to the vault, and the console then claims it on the vault."
 logs_line="Node log           $work/node.log
 Metrics            $metrics_url"
 if [[ "$rotation" == 1 ]]; then
   withdrawals_line="The engine approves a withdrawal and the next checkpoint (every 1000 commands, within
-                   seconds) is posted to the vault. While the turns rotate, the withdrawal can be claimed
+                   about a minute) is posted to the vault. While the turns rotate, the withdrawal can be claimed
                    only once the next turn's member has checked the log up to its approval, from the
                    next boundary; the console then claims it on the vault."
   logs_line="Engine logs        $work/node.log, $work/second.log and $work/third.log
 Metrics            $metrics_url, http://127.0.0.1:$second_metrics_port/metrics and
                    http://127.0.0.1:$third_metrics_port/metrics"
 fi
+logs_line="$logs_line
+Anvil log          $work/anvil.log. Anvil saves its state to $anvil_state every $anvil_state_secs s,
+                   and the stack restarts Anvil from it if Anvil stops answering."
 if [[ "$second_engine" == 1 ]]; then
   rotation_state="rotation on"
   signer_line="$enclave with ML-DSA-65 key $enclave_pq_id (the first engine's sealed keys, installed through the timelock)"
@@ -1726,7 +1743,7 @@ Sub-accounts       The factory $sub_account_factory derives each sub-account's a
 
 Setup              Connecting a wallet opens the console's setup popup: the Anvil faucet, the
                    eligibility declaration, then authorizing the browser.
-Deposits           Approve the vault and deposit from the console. The node sees a deposit a few
+Deposits           Approve the vault and deposit from the console. The node sees a deposit about ten
                    blocks (seconds) after it is mined and credits it; a deposit sent straight to the
                    vault before a declaration stays pending until the wallet signs one.
 Withdrawals        $withdrawals_line
@@ -1824,18 +1841,80 @@ rotation_tick() {
   alive "$driver_pid" || { step_log="$work/turns.log" && die "the turn driver stopped"; }
 }
 
-# Anvil can deadlock under load, still running but answering nothing, and the chain is lost with it. A
-# long election test would otherwise sit on a dead chain, so the two-engine option probes it.
+# Anvil can deadlock under load, still running but answering nothing. The stack probes it, and after three probes it
+# does not answer, restarts it from the state it last saved. Each answer gives the chain's head and how far the chain's
+# clock runs from this machine's, which the restart puts back, so a chain on true time stays on it.
 probe_ticks=0
 probe_misses=0
+chain_offset=""
+finalized_seen=0
+anvil_recoveries=0
+# Reads the head's time and the finalized block, waiting at most `$1` seconds; succeeds when Anvil answered.
+read_heads() {
+  local heads timestamp finalized
+  heads="$(curl -s --max-time "$1" -H 'content-type: application/json' \
+    -d '[{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["latest",false]},{"jsonrpc":"2.0","id":2,"method":"eth_getBlockByNumber","params":["finalized",false]}]' \
+    "$rpc" 2>/dev/null)" || heads=""
+  read -r timestamp finalized < <(jq -r 'sort_by(.id) | "\(.[0].result.timestamp) \(.[1].result.number // "0x0")"' <<<"$heads" 2>/dev/null) || return 1
+  [[ "$timestamp" == 0x* && "$finalized" == 0x* ]] || return 1
+  chain_offset=$((timestamp - $(date +%s)))
+  if ((finalized > finalized_seen)); then finalized_seen=$((finalized)); fi
+}
+# Every loop the finalized block is read, briefly, so the one the engines have taken as final when Anvil hangs is at
+# most a loop's blocks past the last read; every eighth, a probe that waits longer counts Anvil's misses.
 anvil_probe() {
-  ((++probe_ticks % 8 == 0)) || return 0
-  if curl -s --max-time 8 -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' "$rpc" >/dev/null; then
+  if ((++probe_ticks % 8 != 0)); then
+    read_heads 1 || true
+  elif read_heads 8; then
     probe_misses=0
+    keep_state
   elif ((++probe_misses >= 3)); then
-    step_log="$work/anvil.log"
-    die "Anvil stopped answering on $rpc (it deadlocks under load); its chain is lost, so start the stack again"
+    anvil_recover
   fi
+}
+# Anvil rewrites its state file in place, so a hang in the middle of a save leaves it cut short. At each answer the stack
+# keeps a copy of a save that ends its JSON, an APFS clone where the volume allows, which a restart falls back to.
+anvil_kept="$work/anvil-state.kept.json"
+ends_whole() { [[ -s "$1" && "$(tail -c 2 "$1" | tr -d '\n')" == *"}" ]]; }
+keep_state() {
+  ends_whole "$anvil_state" || return 0
+  { cp -c "$anvil_state" "$anvil_kept.tmp" 2>/dev/null || cp "$anvil_state" "$anvil_kept.tmp"; } || return 0
+  if ends_whole "$anvil_kept.tmp"; then mv "$anvil_kept.tmp" "$anvil_kept"; else rm -f "$anvil_kept.tmp"; fi
+}
+# Kills the hung Anvil and starts it again from its saved state, or the copy kept of an earlier save, with its clock as
+# far from this machine's as before. The engines and the console reconnect on their own; a state that does not load
+# stops the stack.
+anvil_recover() {
+  local restored="" saved latest="" target
+  step_log="$work/anvil.log"
+  step "Anvil stopped answering on $rpc (it deadlocks under load): restarting it from the state it saved"
+  kill -KILL "$anvil_pid" 2>/dev/null || true
+  wait "$anvil_pid" 2>/dev/null || true
+  for saved in "$anvil_state" "$anvil_kept"; do
+    if [[ -f "$saved" ]] && restored="$(jq -er '.best_block_number' "$saved" 2>/dev/null)"; then break; fi
+    restored=""
+  done
+  [[ -n "$restored" ]] ||
+    die "Anvil stopped answering on $rpc, and neither its saved state nor the copy kept of it loads; its chain is lost, so start the stack again"
+  # The engines may have taken a few more blocks as final since the last read: a loop's, and a burst of transactions'.
+  ((restored >= finalized_seen + 4)) ||
+    die "Anvil stopped answering on $rpc, and its last save ends at block $((restored)), too near block $finalized_seen, which the engines have taken as final; its chain cannot be carried on, so start the stack again"
+  if [[ "$saved" != "$anvil_state" ]]; then cp "$saved" "$anvil_state"; fi
+  start_anvil
+  poll 30 rpc_up || die "Anvil did not answer on $rpc after a restart from its saved state; start the stack again"
+  latest="$(cast block latest --field timestamp --rpc-url "$rpc" 2>>"$step_log")" || latest=""
+  if [[ -n "$chain_offset" && "$latest" =~ ^[0-9]+$ ]]; then
+    target=$(($(date +%s) + chain_offset))
+    if ((target > latest)) && ! { cast rpc evm_setNextBlockTimestamp "$target" --rpc-url "$rpc" && cast rpc evm_mine --rpc-url "$rpc"; } >>"$step_log" 2>&1; then
+      echo "    Could not move the restarted chain's clock to $target; it runs from its last saved block's time (see $step_log)" >&2
+    fi
+  fi
+  probe_misses=0
+  anvil_recoveries=$((anvil_recoveries + 1))
+  step "Anvil answers again from block $((restored)), the last it saved whole, and mines on from it (recovery $anvil_recoveries)"
+  # An engine reads the vault at the blocks of what it has already seen, whose state a save does not hold.
+  echo "    The engine serving now posts no further checkpoint, so withdrawals and claims wait, until another engine takes" \
+    "over, as at the next turn with ROTATION=1, or the stack starts again." >&2
 }
 
 # Stops the stack when any part of it exits.
@@ -1851,7 +1930,7 @@ while :; do
     if [[ "$second_engine" == 1 ]]; then second_engine_tick; fi
     if [[ -n "$second_pid" ]]; then alive "$second_pid" || { step_log="$work/second.log" && die "the second engine exited"; }; fi
   fi
-  if [[ "$second_engine" == 1 ]]; then anvil_probe; fi
+  anvil_probe
   alive "$console_pid" || { step_log="$work/console.log" && die "the console exited"; }
   # In the background, so a signal's trap runs at once.
   sleep 2 &

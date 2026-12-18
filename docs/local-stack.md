@@ -68,6 +68,30 @@ started.` followed by a summary. The summary gives the console's address, the se
 Anvil network to a browser wallet, the development wallet's key, the mock USDC token's address, and
 the markets that are priced. Press Ctrl-C to stop everything the script started.
 
+Anvil 1.8.3 can deadlock under load, still running but answering nothing. Anvil saves its state,
+every block and transaction included, to the work directory every ten seconds. The stack checks
+that Anvil answers about every 20 seconds. After three checks without an answer, it restarts Anvil
+from the last save. The chain then holds what the save holds: every wallet's balance and the
+contracts' records as they were at that save.
+
+Transactions mined after the save are lost, and must be sent again. The finalized block trails the
+head by 16 blocks. Ten seconds usually mine about ten blocks. The save therefore usually holds every
+block that a trading server has taken as final. When it may not, the stack stops with a message,
+as it does when no save loads, because the trading servers refuse a chain that replaces a final
+block. The
+stack puts the chain's clock back where it would have been. The trading servers and the console
+reconnect by themselves, and the stack prints a line for each restart.
+
+Trading carries on across a restart. The trading server that serves at the time posts no further
+checkpoint, so withdrawals and claims wait. That server reads the vault at blocks from before the
+restart, and a save holds only the chain's latest state. Anvil can save past states too, but each
+is a full copy of the state, and a save of the hundreds that the server reads would be too large to
+write every ten seconds. Checkpoints resume once another trading server takes over, as at the next
+turn with the rotation option, or once the stack starts again.
+
+Each trading server reads Anvil through three provider addresses, because the engine requires at
+least three providers for its custody reads in every build.
+
 Open the console at `http://localhost:3000`, not at `127.0.0.1`, because the trading server accepts
 browser requests from that origin only.
 
@@ -103,8 +127,8 @@ the options below start.
 2. Connect the wallet in the console. The setup dialog offers the Anvil faucet, which tops up the
    wallet's ether and mock USDC. It then asks you to sign the eligibility declaration, asks the
    wallet to authorise this browser to place orders, and offers a first deposit.
-3. Trade. Later deposits are made on the Funding page. The trading server credits a deposit a few
-   seconds after the chain mines it.
+3. Trade. Later deposits are made on the Funding page. The trading server credits a deposit about
+   ten blocks, or ten seconds, after the chain mines it.
 4. Place a bet on the Bets page, or open a sub-account on the Accounts page and move cash to it.
 
 MONKEY is distributed every ten minutes among the traders who realised a loss in that period. Once
@@ -312,9 +336,7 @@ In a second terminal, `scripts/dev-local-stack-ctl.sh` drives the rest:
 
 `./scripts/dev-local-stack-ctl.sh status` prints the election, the vault's release, both engines and
 the chain's clock. The stack writes its addresses to `monkey-local-stack.json` in the temporary
-directory, or to the path in `STACK_INFO_FILE`, and the control script reads them from there. With
-two engines, the stack also checks that Anvil still answers, and stops with a message when it does
-not, because the chain cannot be recovered.
+directory, or to the path in `STACK_INFO_FILE`, and the control script reads them from there.
 
 ### What a handover leaves behind
 

@@ -165,7 +165,7 @@ handover() {
     cast rpc evm_mine --rpc-url "$rpc" >/dev/null
   fi
   send "$vault" 'syncRelease()' --private-key "$payer_key"
-  # A node reads the vault's release at a finalized block, which trails the head by a few seconds.
+  # A node reads the vault's release at a finalized block, which trails the head by 16 blocks.
   local named_at_finalized="" release_deadline=$((SECONDS + 120))
   until [[ -n "$named_at_finalized" ]]; do
     ((SECONDS < release_deadline)) || die "the vault does not name the second engine's release at a finalized block after two minutes"
