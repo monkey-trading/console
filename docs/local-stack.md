@@ -52,14 +52,18 @@ passed. Withdrawals and distribution claims against checkpoints under 60 seconds
 10% of the vault's USDC a day, and one past that limit waits until its checkpoint is older. The
 interim launch values are an hour and a day.
 
-The trading server seeds its charts' history from Coinbase's public candles, which need no key. In
-the first minutes after it starts, it loads 60 days of one-minute bars and two years of hourly and
-daily bars for each crypto market that Coinbase quotes, one market at a time. Its marks answers
-label each seeded bar `seeded_from_provider`, and its log records each market's backfill as it
-completes or fails. A chart opened before its market's history has loaded shows that history once
-the page is reloaded. The summary names the markets whose history is seeded, and the other markets'
-charts start with the stack. With the two-engine and rotation options, every engine seeds its own
-history, including a member that is following the operator.
+The trading server seeds its charts' history from its providers' bars, so that the charts have
+depth before its log does. In the first minutes after it starts, one market at a time, it loads 60
+days of one-minute bars and two years of hourly and daily bars from Coinbase's public candles, which
+need no key, for each crypto market that Coinbase quotes. With Massive's or Alpaca's key, it also
+loads that vendor's bars for the markets the vendor quotes, as
+[Market-data vendor keys](#market-data-vendor-keys) describes. A knock-out market shows its
+underlying's history. Its marks answers label each seeded bar `seeded_from_provider`, and its log
+records each market's backfill as it completes or fails. A chart opened before its market's history
+has loaded shows that history once the page is reloaded. The summary names the markets whose
+history is seeded, with each provider and its depths, and the other markets' charts start with the
+stack. With the two-engine and rotation options, every engine seeds its own history, including a
+member that is following the operator.
 
 The trading server lists binary bets once the operator has set each underlying's volatility level.
 The stack therefore runs the engine's volatility worker, `engine admin sync-binary-vol --watch`,
@@ -249,6 +253,16 @@ production node template gives it, for the markets of the genesis that it quotes
 is missing opens no connection. The stack passes the keys only into the environment of the trading
 server's process. The stack's own shell, the console and every file the stack writes hold none of
 them, and the stack never prints one.
+
+The same keys seed the charts' history. Massive's aggregates seed the foreign exchange markets, the
+index and commodity markets that its futures connection quotes, and the share markets that its
+stock connection quotes. Alpaca's bars seed the share markets that its connection quotes, and a
+share market that both vendors quote takes Alpaca's bars. Each vendor's bars are loaded at the
+depths and the request rate that the engine's production node template sets for it, and the summary
+prints the depths. A futures market's history starts no earlier than the first contract that the
+genesis lists for it. TraderMade's key seeds no history. With an engine repository whose template
+sets no vendor's bars, the vendors seed no history, and the summary names only the markets that
+Coinbase seeds.
 
 A market is priced once as many of its sources quote it as its price rules require:
 
@@ -460,9 +474,9 @@ as the vault's signer pair, as in the two-engine option. No turn is drawn yet, a
 holds those keys until the first turn that the stack draws begins. The second engine, at
 `https://127.0.0.1:8081`, and the third, at `https://127.0.0.1:8082`, start as members and follow
 it. Each engine posts its checkpoints and log heads through relayers of its own, and runs a
-liveness caller. Each member loads the chart history again whenever it goes back to following, so
-with five-minute turns the stack requests Coinbase's candles every few minutes for as long as it
-runs.
+liveness caller. Each member loads the chart history that it lacks whenever it goes back to
+following, so with five-minute turns the stack requests its providers' bars every few minutes for
+as long as it runs.
 
 Each engine also seals a standby key pair. Once the vault's signer has vouched for that pair with
 both of its keys, the engine writes the registration, and the stack sends it from the engine's
