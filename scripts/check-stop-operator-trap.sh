@@ -17,7 +17,8 @@ jq -n --arg a "$a" --arg b "$b" --arg c "$c" --arg dir "$stack" '{
   apiOrigin: "https://a.invalid", secondApiOrigin: "https://b.invalid", thirdApiOrigin: "https://c.invalid",
   operator: $a, secondCandidate: $b, thirdCandidate: $c}' >"$work/info.json"
 
-# The stand-in chain: the vault's signer epoch is 5, then 6; the registry names `a`, then `b` once the epoch has moved.
+# The stand-in chain: a drawn turn is in effect, and the vault's signer epoch is 5, then 6; the registry names `a`, then
+# `b` once the epoch has moved.
 cat >"$work/bin/cast" <<'STUB'
 #!/usr/bin/env bash
 sig=""
@@ -34,6 +35,7 @@ case "$1:$sig" in
   call:'namedOperator()'*)
     if (($(wc -l <"$reads" | tr -d ' ') >= 2)); then echo "($STUB_B, $STUB_B, 0x00, 0)"; else echo "($STUB_A, $STUB_A, 0x00, 0)"; fi
     ;;
+  call:'operatorGeneration()'*) echo 1 ;;
   call:'liveness()'*) printf '10\n2\n3\n1\n' ;;
   call:'turnLength()'*) echo 86400 ;;
   call:'boundary(uint64)'*) echo 0 ;;

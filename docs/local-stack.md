@@ -452,16 +452,17 @@ and `THIRD_API_PORT`, `THIRD_METRICS_PORT` and `THIRD_HANDOVER_PORT` move them.
 
 Anvil starts nine days in the past. The registry's one-day period adopts the three candidates as
 the rotation set, and the set's seven-day notice passes on the chain's clock, before any engine
-starts. The stack then draws the turn in effect for the first engine, at `https://127.0.0.1:8080`,
-and moves the chain to the present. From then on the chain runs on true time, so the chain and the
-engines share one clock.
+starts. The stack then moves the chain to the present. From then on the chain runs on true time,
+so the chain and the engines share one clock.
 
-The first engine seals new keys, and the timelock installs its enclave as the vault's signer pair,
-as in the two-engine option. The second engine, at `https://127.0.0.1:8081`, and the third, at
-`https://127.0.0.1:8082`, start as members and follow it. Each engine posts its checkpoints and
-log heads through relayers of its own, and runs a liveness caller. Each member loads the chart
-history again whenever it goes back to following, so with five-minute turns the stack requests
-Coinbase's candles every few minutes for as long as it runs.
+The first engine, at `https://127.0.0.1:8080`, seals new keys, and the timelock installs its enclave
+as the vault's signer pair, as in the two-engine option. No turn is drawn yet, and the first engine
+holds those keys until the first turn that the stack draws begins. The second engine, at
+`https://127.0.0.1:8081`, and the third, at `https://127.0.0.1:8082`, start as members and follow
+it. Each engine posts its checkpoints and log heads through relayers of its own, and runs a
+liveness caller. Each member loads the chart history again whenever it goes back to following, so
+with five-minute turns the stack requests Coinbase's candles every few minutes for as long as it
+runs.
 
 Each engine also seals a standby key pair. Once the vault's signer has vouched for that pair with
 both of its keys, the engine writes the registration, and the stack sends it from the engine's
@@ -499,8 +500,15 @@ the next boundary, the turn's member takes the keys from the promoted engine as 
 A promotion needs those 200 seconds and two more heartbeat slots. When less time than that remains
 in the turn, and another member holds the next turn, the command says so and waits for the next
 turn to begin, which takes at most five minutes. It then stops that turn's operator once its engine
-is serving, so that a stop never lands on an engine that has not yet taken the keys. The command can
-therefore be run at any point in a turn, and it always ends in a promotion.
+is serving, so that a stop never lands on an engine that has not yet taken the keys.
+
+Before the first drawn turn begins, no turn names the operator. The first engine holds the keys
+that the timelock installed, and the other members have no turn in which to promote a standby key.
+The command then stops nothing. It says so, names the first turn that the stack draws and when that
+turn begins, and waits for it. Once a drawn turn is in effect, it stops that turn's operator as
+above. The command can therefore be run at any time after the stack is up. It ends in a promotion,
+or it exits and says why: no drawn turn began, the turn's engine did not serve, or no promotion
+followed the stop.
 
 Because the chain runs on true time in this option, withdrawals pay. While the turns rotate, the
 engine authorises a withdrawal only once the next turn's member has checked the log up to the
