@@ -337,8 +337,9 @@ Vercel.
 - Is every passage that the change adds or edits on a public page (the README, a directory's
   README, or a page under `docs/`) read against readme-writing's
   [Check before it lands](../skills/readme-writing/SKILL.md#check-before-it-lands) list, and does
-  each page `scripts/check-prose.py` lists still pass it? A passage that breaks the skill is a
-  Medium finding, and a fact, figure or limit that a rewrite drops or changes is at least High
+  each page `scripts/check-prose.py` lists still pass it? A passage that breaks the skill is at
+  least a Medium finding, and keeps a higher grade when it also breaks a public-copy rule. A fact,
+  figure or limit that a rewrite drops or changes is at least High
   ([severity](../skills/agent-code-review/references/severity.md)). The rest of a page the change
   touches is not a finding against it.
 

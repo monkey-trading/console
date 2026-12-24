@@ -358,6 +358,19 @@ expect nested-quoted-table 0 "" ">> Head one | Head two
 >> --- | ---
 >> isn't prose | row"
 
+# A fence under nested quotes is code, whichever its delimiter.
+expect nested-quoted-backtick-fence 0 "" ">> \`\`\`text
+>> one
+>> two isn't prose, from V90
+>> three
+>> four
+>> five
+>> six
+>> \`\`\`"
+expect nested-quoted-tilde-fence 0 "" "> > ~~~
+> > isn't prose, from V90, at 3d2fdb356
+> > ~~~"
+
 # A marked page's first line is a comment, which the check leaves out, so its findings keep their lines.
 expect marker 1 "2: sentence of 31 words, over 30: One two three four five six ..." "<!-- prose-check -->
 $thirty extra."
@@ -493,6 +506,8 @@ else
   echo "FAIL no git checkout: exit $bare"; sed 's/^/     got: /' "$work/out"; failures=1
 fi
 
+# No page carries the marker until the console's pages are rewritten. The pull request that marks
+# the first page makes an empty list fail again, so that removing every marker cannot pass.
 pages=$("${check[@]}" --list)
 if [[ -z "$pages" ]]; then
   echo "ok   no page carries the marker"

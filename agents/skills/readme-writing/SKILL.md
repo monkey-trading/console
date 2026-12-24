@@ -16,8 +16,11 @@ description: >
 Every page that a person outside the project reads is held to one standard. That covers the README,
 any directory's README and the pages under `docs/`. The standard is the one that
 [interface-copy](../../rules/interface-copy.md) sets for the console's help text, which the owner
-has called the best written English in the project. Interface-copy stays the rule for the text a
-trader reads in the app. This skill applies the same voice to the pages.
+has called the best written English in the project.
+
+Interface-copy stays the rule for the text a trader reads in the app. This skill takes
+interface-copy's voice and sentence rules for the pages. Its own sections decide which internals,
+field names and terms a page may name.
 
 A README is also the front door. A stranger who has just found the repository wants to know what it
 is, how to get it and what it provides. They then want to know how to run it, how to talk to it, how
@@ -47,8 +50,8 @@ knows, and say one thing.
 
 - **Context first, then what happens, then its consequence for the reader.** Put each in its own
   clause, and usually in its own sentence.
-- **At most 30 words a sentence.** Most sentences run 15 to 20. A sentence that needs more holds two
-  ideas, and becomes two sentences.
+- **At most 30 words a sentence.** Most sentences run to 15 to 20 words. A sentence that needs more
+  holds two ideas, and becomes two sentences.
 - **One condition per clause.** Never stack conditions in one sentence, as in
   `while … while … or while …` or `once … then … unless …`. Two conditions take two sentences, or a
   short list.
@@ -70,14 +73,14 @@ knows, and say one thing.
 
 ### Before and after
 
-The owner's example above comes first. These pairs come from this repository's own rewrites.
+The owner's example above comes first. These pairs are adapted from this repository's own rewrites.
 
 | Before | After |
 |---|---|
 | A build can instead talk to a real engine node: it checks the node's attestation, shows only answers the attested enclave signed for the request, and follows the node's signed stream, which starts at the live end of the log and reconnects there, marking the feed stale (and disabling order entry) when it stops. | A build configured for a live trading server talks to that server instead. The console reads the server's REST API, and follows its WebSocket stream from the live end of the log. When the stream stops, the console marks the prices as stale and disables order entry until the stream resumes. |
 | Orders, cancels and the two batches sign with an in-browser session key the wallet authorizes with one signature, straight after a connect for a wallet that has declared and in the setup popup for one that has not, kept in the browser's storage until it expires; deposits, withdrawals and claims always use the wallet. | Deposits, withdrawals and MONKEY claims are always signed by the wallet. Orders, cancellations, Cancel all and Close all are signed by a session key, which is a key held in this browser that places orders without a wallet prompt. The wallet authorises the session key with one signature. |
 | The block follows the visitor's IP address, so a VPN or proxy evades it, and it is not a compliance control on its own: enforcement belongs to the engine node, not to this block. | Because the block follows the IP address, a VPN or proxy bypasses it. The engine requires each account to sign an eligibility declaration before it credits a deposit or accepts an order. |
-| A promotion needs those 200 seconds and two heartbeat slots more (the schedule's heartbeat interval, tolerance and misses set both), so when less than that is left of the turn and another member holds the next one, the command says so and waits for the next turn to begin, at most five minutes, then stops that turn's operator once its engine serves, so a stop never lands on an engine that has yet to take the keys. | A promotion needs those 200 seconds and two more heartbeat slots. When less time than that remains in the turn, and another member holds the next turn, the command says so. It then waits for the next turn to begin, which takes at most five minutes. It stops that turn's operator once its engine is serving, so that a stop never lands on an engine that has not yet taken the keys. |
+| A promotion needs those 200 seconds and two heartbeat slots more (the schedule's heartbeat interval, tolerance and misses set both), so when less than that is left of the turn and another member holds the next one, the command says so and waits for the next turn to begin, at most five minutes, then stops that turn's operator once its engine serves, so a stop never lands on an engine that has yet to take the keys. | A promotion needs those 200 seconds and two more heartbeat slots. Another member may hold the next turn while less time than that remains in the current one. The command then says so, and waits for the next turn to begin, which takes at most five minutes. The command stops that turn's operator once its engine is serving, so that a stop never lands on an engine that has not yet taken the keys. |
 
 ### Words to use
 
@@ -176,11 +179,11 @@ Use these sections in this order, and leave out any that has nothing true to say
 A root README usually runs to 150 to 300 lines. A README past 400 lines is carrying something that
 belongs in a linked page.
 
-When a topic needs more than about 100 lines, such as the local stack's walkthroughs, "How it works"
-or "Running it" keeps only the model. It gives a few paragraphs and the one or two tables a newcomer
-needs. The rest goes in a linked page under `docs/`, written to this skill's standard. Formal
-sentences run longer than compressed ones, so a README a little over 300 lines is better than a
-shorter one in shorthand.
+When a topic needs more than about 100 lines, as the local stack's walkthroughs do, the README
+section that holds it keeps only the model. That section gives a few paragraphs and the one or two
+tables a newcomer needs. The rest goes in a linked page under `docs/`, written to this skill's
+standard. Formal sentences run longer than compressed ones, so a README a little over 300 lines is
+better than a shorter one in shorthand.
 
 ## What goes in a directory README
 
@@ -188,8 +191,8 @@ A README in a subdirectory tells someone who opens the directory what it holds, 
 test it. It uses these sections, in this order:
 
 1. **Title and one line:** the directory's name and what it holds.
-2. **What it is for:** a short paragraph on its job, what depends on it, and the one or two
-   properties it guarantees, such as pure TypeScript with no React or DOM.
+2. **What it is for:** a short paragraph on its job and what depends on it. It also names the one or
+   two properties that the directory guarantees, such as pure TypeScript with no React or DOM.
 3. **Using it:** the entry points a caller uses, such as modules, functions or components, with a
    short example.
 4. **Layout:** at most a table of its subdirectories or modules, one line each. Never one row per
@@ -234,7 +237,8 @@ A rewrite that takes text out of a page moves each true fact to where its reader
 - **TypeScript internals** go to the TSDoc comment of the module or function that implements them.
 - **A procedure** that a developer follows, such as running the local stack, goes to a page under
   `docs/`.
-- **The engine's rules** are linked from the engine's documentation, never copied in full.
+- **The engine's rules** stay in the engine's documentation. A page links them, and never copies
+  them in full.
 
 Text that becomes a comment follows [code-comments](../../rules/code-comments.md). It is cut to the
 sentences the code needs, not pasted whole.
@@ -249,8 +253,8 @@ every true fact kept.
 
 ### A guide under `docs/`
 
-Its reader is a developer setting something up or fixing it, such as the local stack. Each guide,
-or each procedure within one, follows the same order:
+A guide's reader is a developer setting something up or fixing it, such as the local stack. Each
+guide, or each procedure within one, follows the same order:
 
 1. **When to use it:** the goal, symptom or decision that brings the reader here, in one or two
    sentences.
@@ -273,7 +277,8 @@ Follow [writing-style](../../rules/writing-style.md), and also:
 - **Lists** for flags, options, steps and requirements. **Tables** for anything the reader compares
   across rows. **Prose** for how things work and why.
 - **Define a term once,** the first time it appears, in words that a trader or developer outside the
-  project knows. A page that both read defines each side's terms for the other.
+  project knows. A page that both traders and developers read defines each side's terms for the
+  other.
 - **For developers,** define basis point, mark price, notional and margin. **For traders,** define
   enclave, attestation and replay.
 - **Values not yet confirmed** carry the word "proposed" next to the value. They are never left out,
@@ -291,8 +296,9 @@ Follow [writing-style](../../rules/writing-style.md), and also:
   placeholder the reader cannot fill.
 - Use `<angle-brackets>` only for values the reader must supply, and say what they are right under
   the block.
-- Run every command in a README from a fresh clone, or a fresh worktree, at the commit that adds it.
-  Observe its stated result. When it needs a tool, the prerequisites list the tool with a version.
+- Run every command in a public page from a fresh clone, or a fresh worktree, at the commit that
+  adds it. Observe its stated result. When it needs a tool, the prerequisites list the tool with a
+  version.
 - A command that needs hardware, accounts or hours the writer lacks still goes in the page. The page
   says what the command needs and what it produces.
 - Show each command with its real defaults, such as ports and paths, and name the setting or
@@ -301,8 +307,8 @@ Follow [writing-style](../../rules/writing-style.md), and also:
 - Put the expected result after the command: what prints, which port listens, or which file appears.
 - Prefer the repository's `npm` scripts and the scripts in `scripts/` to long hand-written
   pipelines.
-- A README pull request's body ends with one line per command it ran and the result. It then names
-  each command it did not run, why, and what ran in its place.
+- The body of a pull request that changes a public page ends with one line per command it ran and
+  the result. It then names each command it did not run, why, and what ran in its place.
 
 That list in the body is the evidence that [Check before it lands](#check-before-it-lands) asks for.
 It is the one exception to the rule in `agent-create-pr` against a test plan in the body.
@@ -324,8 +330,8 @@ them in a disclaimer.
 ## When to update a page
 
 - A change to a command, script, default, port, path, prerequisite, build variable or user-visible
-  behaviour updates the passage that states it, in the README or the `docs/` page, in the same pull
-  request.
+  behaviour updates the passage that states it. The update goes in the same pull request, in the
+  README or the `docs/` page.
 - A new feature updates "How it works" only if it changes a user's prediction of the console's
   behaviour. It then rewrites that passage, rather than adding a paragraph.
 - A change to internals updates the TSDoc comments, not the README.
@@ -350,11 +356,11 @@ reported even in a code span, so link it instead. Run the check on any page:
 python3 -I scripts/check-prose.py <page>
 ```
 
-A page takes the marker as its first line in the pull request that rewrites it to this standard,
-and keeps it. The marker sits in the page, so that pull request touches no other file.
+A page takes the marker as its first line in the pull request that rewrites it to this standard, and
+keeps it. The marker sits in the page, so that pull request touches no other file.
 `python3 -I scripts/check-prose.py --list` prints the marked pages. A first line that tries to be
-the marker and is not, such as `<!--prose-check-->`, is reported, and the check fails. That report
-comes from `--list` and from the run with no page named, which find the pages.
+the marker and is not, such as `<!--prose-check-->`, is reported, and the check fails. Only `--list`
+and a run with no page named find the pages, so only they report it.
 
 CI's `docs` job runs the check over the marked pages on every pull request, so a page without the
 marker is not checked. Passing it does not make a page clear, so a reviewer still reads the page
@@ -388,5 +394,5 @@ The prose check holds a marked page whole, and a page not yet rewritten waits fo
 - [ ] A page rewritten to this standard passes `python3 -I scripts/check-prose.py <page>` and starts
   with the line `<!-- prose-check -->`.
 - [ ] No change removes the marker from a page that has it.
-- [ ] Read top to bottom as a stranger, every sentence is understood on the first reading. Cut every
-  sentence that reader would skip.
+- [ ] A stranger who reads the page top to bottom understands every sentence on the first reading.
+  Cut every sentence that reader would skip.

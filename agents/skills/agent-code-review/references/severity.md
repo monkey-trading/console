@@ -19,8 +19,9 @@ multi-agent reviewer. Grade each finding by its impact; confidence is a separate
 
 A public page is the root README, a directory's README, or a page under `docs/`. A passage that a
 change adds or edits on a public page, and that breaks the readme-writing skill or fails an item of
-its "Check before it lands" list, is a Medium, not a Nit. A fact, figure or limit that a rewrite
-drops or changes in meaning is at least High.
+its "Check before it lands" list, is at least a Medium, not a Nit. A passage that also breaks a
+public-copy rule below, or matches the Critical or High line above, keeps that higher grade. A fact,
+figure or limit that a rewrite drops or changes in meaning is at least High.
 
 The rest of the page is not graded against the change. A page that `scripts/check-prose.py` lists
 is held whole by that check. A page not yet rewritten waits for its own rewrite, so a change that
@@ -38,4 +39,4 @@ Safety and process rules are those whose breach does harm by itself:
 
 Any other rule or skill — imports, naming, comments, formatting, `minimal-change` — is graded by
 its impact like any other finding, usually Low or Nit. Readme-writing on a public page is graded as
-the paragraph above says.
+the public-page paragraph above says.

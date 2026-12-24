@@ -119,7 +119,7 @@ def fenced_lines(lines):
     """The indexes of the lines of fenced code blocks, their fences included."""
     numbers, fence = set(), None
     for index, line in enumerate(lines):
-        unquoted = QUOTE.sub("", line)
+        unquoted = QUOTES.sub("", line)
         marker = LIST_ITEM.match(unquoted)
         if fence:
             numbers.add(index)
@@ -179,7 +179,7 @@ def blocks(lines, unclosed, skip=0):
         if front:
             front = number == skip + 1 or line.strip() != "---"
             continue
-        unquoted = QUOTE.sub("", line)
+        unquoted = QUOTES.sub("", line)
         marker = LIST_ITEM.match(unquoted)
         opened = FENCE.match(unquoted) or (marker and FENCE.match(unquoted[marker.end() :]))
         if fence:
