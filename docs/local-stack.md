@@ -70,8 +70,10 @@ proves against is posted. The MONKEY minter mints a claim after the same wait. A
 then is rejected, and can be sent again once that time has passed.
 
 Withdrawals and distribution claims against checkpoints under 60 seconds old take at most 10% of
-the vault's USDC a day. A payment past that limit waits until its checkpoint is older. The interim
-launch values of the two periods are an hour and a day.
+the vault's USDC a day. A payment past that limit waits until its checkpoint is older.
+
+At launch, the vault waits an hour instead of 30 seconds. It counts a checkpoint as recent for a day
+instead of 60 seconds. Both launch values are interim.
 
 ### Chart history
 
@@ -134,8 +136,9 @@ Transactions mined after the save are lost, and must be sent again. The finalize
 head by 16 blocks, and ten seconds usually mine about ten blocks. The save therefore usually holds
 every block that a trading server has taken as final.
 
-When the save may not hold every final block, the stack stops with a message. It also stops when
-no save loads. The trading servers refuse a chain that replaces a final block.
+When the save may not hold every final block, the stack stops with a message. It stops because the
+trading servers refuse a chain that replaces a final block. The stack also stops when no save
+loads.
 
 After a restart, the stack puts the chain's clock back where it would have been. The trading
 servers and the console reconnect by themselves, and the stack prints a line for each restart.
@@ -195,8 +198,9 @@ MONKEY is distributed every ten minutes among the traders who realised a loss in
 a losing trade has closed and its period has ended, you can claim the MONKEY on the MONKEY page and
 stake it on the Staking page.
 
-The staking period closes every five minutes. When it closes with stake while the house's net asset
-value is above the liquidity floor, the stakers are paid the excess in USDC. The staking period,
+The staking period closes every five minutes. A staking period pays stakers only if it closes with
+stake while the house's net asset value is above the liquidity floor. The stakers then receive the
+excess above the floor in USDC. The staking period,
 the unstake cooldown and the floor are development values, and the summary prints them.
 
 If any part of the stack exits, the script stops the rest and says which part exited.
@@ -204,8 +208,8 @@ If any part of the stack exits, the script stops the rest and says which part ex
 ## Locally trusted certificates
 
 Each trading server serves a self-signed certificate, which a browser accepts only after you
-confirm it by hand. With several engines, the console moves to an engine whose certificate the
-browser has not yet accepted at each change of operator.
+confirm it by hand. With several engines, the console moves to another engine at each change of
+operator, and the browser may not yet have accepted that engine's certificate.
 
 To avoid this, install mkcert's local certificate authority once. The installation asks once for
 your keychain password.
@@ -581,8 +585,9 @@ give the turns to the second, third and first engines in order. At each boundary
 ### Stopping the operator
 
 `./scripts/dev-local-stack-ctl.sh stop-operator` stops the current operator's engine. The other
-members record each heartbeat that it misses. After five missed heartbeats in a row, which takes
-about three and a half minutes, they promote the next member's standby key to the vault's signer.
+members record each heartbeat that it misses. After five missed heartbeats in a row, which take
+200 seconds, or about three and a half minutes, they promote the next member's standby key to the
+vault's signer.
 
 The promoted member's engine serves the rest of the turn from its own copy of the log, and the
 console moves to it. The command then has the stack start the stopped engine again as a member. At

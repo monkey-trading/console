@@ -5,10 +5,23 @@ The web app for trading on [Monkey Trading](https://github.com/monkey-trading/en
 trading terminal in the browser. Before it shows the trading server's answers, it verifies the
 server's attestation and the signature on each answer.
 
+- [Status](#status)
+- [How it works](#how-it-works)
+- [Getting it](#getting-it)
+- [What you get](#what-you-get)
+- [Running it](#running-it)
+- [Building for a live trading server](#building-for-a-live-trading-server)
+- [Verifying it](#verifying-it)
+- [Deploying it](#deploying-it)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
+
 Monkey Trading is a platform for trading contracts for difference against a house, whose rules are
-the public code of the engine. The console is its client. You can watch markets, place and manage
-orders, fund the account and withdraw from it, claim and stake MONKEY, and inspect the house's
-solvency. The console has the following pages:
+the public code of the engine. The house is the account that takes the other side of every trade.
+The console is the platform's client. You can watch markets, place and manage orders, fund the
+account and withdraw from it, claim and stake MONKEY, and inspect the house's solvency. The console
+has the following pages:
 
 | Page | What it shows |
 | --- | --- |
@@ -22,18 +35,6 @@ solvency. The console has the following pages:
 | Market | One market's client positions, close-out map, history, financing, volatility, correlations and terms, from the watchlist or the House page |
 | House | The house's net asset value, cash and exposure against its limits, the withdrawal queue, and the signed checkpoints these figures rest on |
 | Settings | Trading preferences, and the browsers authorised to trade for your account |
-
-- [Status](#status)
-- [How it works](#how-it-works)
-- [Getting it](#getting-it)
-- [What you get](#what-you-get)
-- [Running it](#running-it)
-- [Building for a live trading server](#building-for-a-live-trading-server)
-- [Verifying it](#verifying-it)
-- [Deploying it](#deploying-it)
-- [Contributing](#contributing)
-- [Security](#security)
-- [License](#license)
 
 ## Status
 
@@ -54,14 +55,9 @@ By default, the console runs against a simulated trading server inside the brows
 executions and funds are all simulated, and the console says so on screen. The console opens on a
 demo account with positions, working orders, history and a withdrawal in the queue.
 
-The Demo controls button in the top bar changes the simulated server. It controls these:
-
-- the region that the server sees you in;
-- the server's attestation;
-- price shocks that trigger a close-out;
-- market halts and stress levels;
-- the vault's liquidity;
-- an operator notice.
+The Demo controls button in the top bar changes the simulated server. It sets the region that the
+server sees you in, the server's attestation, the vault's liquidity and an operator notice. It also
+triggers price shocks that cause a close-out, market halts and stress levels.
 
 A build configured for a live trading server talks to that server instead. The engine's code and
 logs call the trading server a node. The console reads the server's REST API, and follows its
@@ -78,11 +74,12 @@ checks the attestation:
 - The report must show the launch digest and the guest policy of an engine release that this build
   of the console pins in `src/lib/engine/manifests.ts`. It must also show at least that release's
   minimum TCB version, which is the processor's firmware level.
-- With a wallet connected, the attested launch digest and config hash must also hash to the vault's
-  `currentRelease()`. The attested enclave's address and the id of its ML-DSA-65 key must be the
-  vault's signer pair, `checkpointSigner()` and `checkpointSignerPq()`. A key that matches only one
-  of the two is another signer. Until both checks pass, the console reads the server but signs
-  nothing for it.
+- With a wallet connected, the console checks the vault too. The attested launch digest and config
+  hash must hash to the vault's `currentRelease()`. The attested enclave's address and the id of its
+  ML-DSA-65 key must be the vault's signer pair, `checkpointSigner()` and `checkpointSignerPq()`.
+  A key that matches only one of the two is another signer.
+
+  Until both of these checks pass, the console reads the server but signs nothing for it.
 
 The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
 From then on, the console shows an answer only if the enclave signed it for that request with both
@@ -97,9 +94,9 @@ The console closes a connection when a post-quantum signature fails. It also clo
 post-quantum signature arrives within the server's heartbeat interval and two seconds.
 
 After an interruption of up to a minute, the console resumes the stream after the last confirmed
-message. The server must then send again, unchanged, every message shown after it. After a longer
-interruption, the console removes what it showed from unconfirmed messages, and reads the server
-again from signed answers.
+message. The server must then send again, unchanged, every message shown after the last confirmed
+one. After a longer interruption, the console removes what it showed from unconfirmed messages, and
+reads the server again from signed answers.
 
 The checks run in the engine's own verifier, compiled to WebAssembly. The verifier is checked in
 under `public/engine-verify/`, and pinned by SHA-256 in `src/lib/engine/wasm-pin.json`.
@@ -155,9 +152,9 @@ in the browser. The `/notices` page lists everything that leaves the browser or 
 ### Restricted regions
 
 A request from a restricted country is answered with the static `/restricted` page. That page says
-that the console is not available in the visitor's region. The country comes from the header that
-the hosting edge sets from the visitor's IP address, which is `x-vercel-ip-country` on Vercel. A
-request with no country is served normally.
+that the console is not available in the visitor's region. The country comes from a header that
+the hosting edge sets from the visitor's IP address. On Vercel, the header is `x-vercel-ip-country`.
+A request with no country is served normally.
 
 The list of countries is `RESTRICTED_COUNTRIES` in [`src/lib/geo-block.ts`](src/lib/geo-block.ts),
 which names the United States and its territories. Because the block follows the IP address, a VPN
@@ -178,6 +175,9 @@ git clone https://github.com/monkey-trading/console.git
 cd console
 npm ci
 ```
+
+The commands clone the repository into `console`, and install the dependency versions that
+`package-lock.json` records.
 
 ## What you get
 
@@ -295,67 +295,21 @@ values in the bundle:
 ## Verifying it
 
 Two scripts check the console's live client against a real development server. Each needs Node.js,
-`curl`, and `ENGINE_DIR`, the path of the engine repository. When `ENGINE_BIN` names a built
-`engine` binary, the scripts use it. Otherwise they build one with Cargo.
-
-### The live client
+`curl`, and `ENGINE_DIR`, the path of the engine repository.
 
 ```shell
 ENGINE_DIR=../engine scripts/dev-live-client.sh
-```
-
-`dev-live-client.sh` starts a development server on port 8080, with its metrics on port 9464.
-`LIVE_CLIENT_API_PORT` and `LIVE_CLIENT_METRICS_PORT` move those ports. The script runs the live
-client against the server through a proxy that tampers with answers.
-
-The script checks that the client's reads equal the server's and verify with both signatures. It
-also checks that the server's post-quantum signatures confirm the stream's messages. The client must
-refuse each of these:
-
-- a changed byte;
-- a replayed response;
-- a missing or altered post-quantum signature, on an answer or in the stream;
-- a dropped stream message;
-- a simulated attestation in a production build.
-
-The script ends with
-`PASS: signed reads verify with both signatures and frames are confirmed; tamper, a bad ML-DSA signature or chain point, replay, gap and mock-in-production are refused`.
-
-### Trading
-
-```shell
 ENGINE_DIR=../engine scripts/dev-trading.sh
 ```
 
-`dev-trading.sh` also needs Python 3.11 or later and an internet connection. With `ENGINE_BIN`, it
-also needs the engine's `access_source` example built beside the binary. It starts a private
-development server on port 18080, and trades against it through the console's own code for about
-twenty minutes.
+`dev-live-client.sh` runs the live client through a proxy that tampers with answers, and checks that
+the client refuses every tampered, replayed or missing answer. `dev-trading.sh` trades against a
+private development server through the console's own code, for about twenty minutes, and checks
+each execution against its preview. `TRADING_SCENARIO` runs one of ten other scenarios in its place.
 
-A wallet funds itself, declares its eligibility, executes a market order at the streamed price,
-places and cancels a limit order, and closes positions. The script checks that the preview of each
-partial close is a bound that its execution meets. It also checks that the preview of each whole
-close equals its execution. It then trades through a close-out after a restart with moved prices.
-It ends with a line that begins `PASS: funded, declared, filled at the streamed quote`.
-
-`TRADING_SCENARIO` runs one other scenario in place of that one:
-
-| `TRADING_SCENARIO` | What the scenario does |
-| --- | --- |
-| `tiers` | The volume tier scenario, which takes a few minutes. |
-| `levels` | The take-profit and stop-loss scenario. The server restarts twice with moved prices, so that a stop loss and then a take profit close a position. |
-| `trails` | The trailing stop scenario. A long's trailing stop rises with a higher price after a restart, and stays where it was when the price falls back. It closes the position once the price falls through it. |
-| `guaranteed` | The guaranteed stop scenario. A long's guaranteed stop closes the position at exactly its level after a gap, and the account pays the premium. |
-| `subaccounts` | The sub-accounts scenario, on a server whose configuration names a sub-account factory. A wallet opens two sub-accounts, moves cash to the first, and trades in it after one wallet signature. Its withdrawal is rejected. A close-out in the sub-account is noticed by name while the main account is in use. |
-| `oco` | The one-cancels-other scenario, on a server that gives a fresh wallet four working order places. A breakout pair is placed, and its buy stop fills after a restart, which cancels the sell stop. One leg of a pair of exits is cancelled from Orders, which cancels both. A take profit fills and cancels its stop loss. |
-| `accounts` | The Accounts page scenario, on the same server. The wallet opens two sub-accounts and moves cash to the first. It is stopped before signing for a transfer under 1 USDC, or one past its cash. It reads the server's wording of each rejection, and chooses an account for the terminal to act for. |
-| `portfolio` | The portfolio margin scenario. A BTC-USD and ETH-USD hedge earns a margin offset, and closing one of its positions alone is rejected. A stop order on that position is executed when it is triggered, and Close hedge closes the hedge whole. |
-| `notes` | The senior notes scenario, on a server whose genesis opens the notes. A subscription under 10 USDC from a funded wallet is rejected, and so is one above its cash. The wallet then subscribes, holds the notes at par, and queues a redemption, which the redemption queue lists with its due time. |
-| `bets` | The bets scenario. Once the operator sets the volatility levels, the server lists BTC-USD's and ETH-USD's daily and weekly questions. A funded wallet buys Yes at the price shown. Its bets at a moved price, of No against its Yes, and past its cash are rejected. It then sells the bet back in full. |
-
-Neither script loads the browser build. To check how the page loads the verifier, and its Content
-Security Policy, run `npm run dev:live`, or a production build with the same variables, against a
-server.
+[Checking the live client](docs/live-client-checks.md) describes both scripts, their settings and
+ports, what each checks, and every trading scenario. It also says how to check the browser build,
+which neither script loads.
 
 ## Deploying it
 
