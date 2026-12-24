@@ -16,8 +16,8 @@ jq -n --arg a "$a" --arg b "$b" --arg c "$c" --arg dir "$work/stack" '{
   apiOrigin: "https://a.invalid", secondApiOrigin: "https://b.invalid", thirdApiOrigin: "https://c.invalid",
   operator: $a, secondCandidate: $b, thirdCandidate: $c}' >"$work/info.json"
 
-# The stand-in chain: a drawn turn is in effect, and the vault's signer epoch is 5, then one read fails, then 6; the
-# registry names `a` until the epoch has moved, then `b`.
+# The stand-in chain: a drawn turn after the first is in effect, and the vault's signer epoch is 5, then one read fails,
+# then 6; the registry names `a` until the epoch has moved, then `b`.
 cat >"$work/bin/cast" <<'STUB'
 #!/usr/bin/env bash
 sig=""
@@ -42,7 +42,7 @@ case "$1:$sig" in
   call:'liveness()'*) printf '10\n2\n3\n1\n' ;;
   call:'turnLength()'*) echo 86400 ;;
   call:'boundary(uint64)'*) echo 0 ;;
-  call:'turnOf(uint64)'*) echo "($STUB_A, 0, 0, 0, 0, 0, 0x00, 0x00)" ;;
+  call:'turnOf(uint64)'*) echo "($STUB_A, 0, 0, 0, 0, 1, 0x00, 0x00)" ;;
   *) echo "stand-in cast: unexpected call: $*" >&2; exit 2 ;;
 esac
 STUB

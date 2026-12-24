@@ -21,10 +21,10 @@
 #                     with GOVERNANCE=1, proposes the admin command JSON (its canonical form, as the
 #                     engine serialises it) as MEMBER (operator, second or third), which votes yes
 #   vote MEMBER ID    with GOVERNANCE=1, votes yes on proposal ID as MEMBER
-#   stop-operator     with ROTATION=1, waits for the first drawn turn to begin when none has, and for the next turn when a
-#                     promotion would not fit in the current one, stops the operator in effect's engine, waits for the
-#                     other members to promote the next member's standby key, then has the stack start the stopped engine
-#                     again, as a member
+#   stop-operator     with ROTATION=1, waits for the turn after the first drawn turn to begin when it has not, and for the
+#                     next turn when a promotion would not fit in the current one, stops the operator in effect's engine,
+#                     waits for the other members to promote the next member's standby key, then has the stack start the
+#                     stopped engine again, as a member
 #
 # What `handover` leaves alone and what it does not is in docs/local-stack.md's walkthrough: the chain's
 # clock moves, the engine's does not. Withdrawal authorizations expire on the chain's clock, so none
@@ -255,8 +255,11 @@ named_operator() { call "$registry" 'namedOperator()((address,address,bytes32,by
 signer_epoch() { call "$vault" 'signerEpoch()(uint64)' | first_of; }
 # The generation of the drawn turn that names the operator in effect, zero while no drawn turn has begun.
 operator_generation() { call "$registry" 'operatorGeneration()(uint64)' | first_of; }
+# Turn `$1` as the schedule records it, its fields comma-separated: the candidate first, the zero address while it is not
+# drawn, and sixth the turn drawn before it, zero for the first drawn turn.
+turn_of() { call "$schedule" 'turnOf(uint64)((address,uint16,uint8,uint32,uint64,uint64,bytes32,address))' "$1" | tr -d '( )'; }
 # The candidate drawn for turn `$1`, the zero address while it is not drawn.
-drawn_for() { call "$schedule" 'turnOf(uint64)((address,uint16,uint8,uint32,uint64,uint64,bytes32,address))' "$1" | tr -d '( )' | cut -d, -f1; }
+drawn_for() { turn_of "$1" | cut -d, -f1; }
 # Whether member `$1`'s engine serves its API, follows the operator in effect (its metrics answer), or is stopped.
 engine_state() {
   if [[ "$(health "${member_apis[$1]}")" == serving ]]; then
@@ -310,7 +313,7 @@ rotation_status() {
 stop_operator() {
   rotating
   local named i epoch current interval tolerance misses window margin span now length offset left next_member deadline promoted p waiting=0 started
-  local generation turn drawn first_turn announced=""
+  local generation turn drawn first_turn announced="" current_turn fields waiting_out=0
   read -r interval tolerance misses _ <<<"$(call "$schedule" 'liveness()(uint64,uint64,uint16,uint16)' | awk '{print $1}' | tr '\n' ' ')"
   # From the stop, the operator misses `misses` complete heartbeat slots, which with the slot it stops in and the head
   # tolerance is the promotion's window (`promotionDueAt`). The margin is two slots more: one for a liveness caller to see
@@ -365,15 +368,33 @@ stop_operator() {
   # A turn that passes to another member before a promotion could complete would leave the stop on an engine no longer in
   # office, so the stop waits for that turn to begin, when the engine named is the member's and a whole turn is left. It
   # then also waits, as long as the turn's room allows, for that engine to take the turn: one that is stopped before
-  # it holds the keys is skipped, not replaced.
+  # it holds the keys is skipped, not replaced. In the first drawn turn it waits for the next: at that turn's boundary the
+  # first engine hands over the key the timelock installed and starts again as a member, and until it has followed an
+  # operator holding that key it has checked no identity of its signer, so a promotion of its standby key leaves it
+  # unable to start.
   deadline=$((SECONDS + length * 3))
   while :; do
     now="$(chain_time)"
     left=$((length - (now - offset) % length))
+    current_turn=$(((now - offset) / length))
     named="$(named_operator)"
     i="$(member_of "$named")" || die "the operator in effect, $named, runs no engine of this stack"
-    next_member="$(drawn_for $(((now - offset) / length + 1)))"
+    next_member="$(drawn_for $((current_turn + 1)))"
     ((SECONDS < deadline)) || die "the ${member_names[$i]} engine, the operator in effect, did not serve its turn within $((length * 3)) s; see the members' logs in $work_dir"
+    fields="$(turn_of "$current_turn")"
+    if [[ "$(cut -d, -f1 <<<"$fields")" != 0x0000000000000000000000000000000000000000 && "$(cut -d, -f6 <<<"$fields")" == 0 ]]; then
+      if ((!waiting_out)); then
+        echo "Turn $current_turn is the first drawn turn. At its boundary the first engine hands over the key the timelock"
+        echo "installed and starts again as a member. Until it has followed an operator that holds the key, a promotion of"
+        echo "its standby key would leave it unable to start."
+        echo "Waiting $left s, until $(stamp "$((now + left))"), for turn $((current_turn + 1)) to begin before stopping the operator in effect."
+        # The wait out is the command's own, so the operator's time to serve counts from its end.
+        deadline=$((deadline + left))
+        waiting_out=1
+      fi
+      sleep "$left"
+      continue
+    fi
     if ((left >= span)) || [[ "$(lower "$next_member")" == "$(lower "$named")" || "$next_member" == 0x0000000000000000000000000000000000000000 ]]; then
       [[ "$(health "${member_apis[$i]}")" == serving ]] && break
       if ((!waiting)); then
