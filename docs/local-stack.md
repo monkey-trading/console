@@ -198,10 +198,14 @@ MONKEY is distributed every ten minutes among the traders who realised a loss in
 a losing trade has closed and its period has ended, you can claim the MONKEY on the MONKEY page and
 stake it on the Staking page.
 
-The staking period closes every five minutes. A staking period pays stakers only if it closes with
-stake while the house's net asset value is above the liquidity floor. The stakers then receive the
-excess above the floor in USDC. The staking period,
-the unstake cooldown and the floor are development values, and the summary prints them.
+The staking period closes every five minutes. A staking period pays stakers only if both of these
+hold when it closes:
+
+- some MONKEY is staked;
+- the house's net asset value is above the liquidity floor.
+
+The stakers then receive the excess above the floor in USDC. The staking period, the unstake
+cooldown and the floor are development values, and the summary prints them.
 
 If any part of the stack exits, the script stops the rest and says which part exited.
 
@@ -211,8 +215,8 @@ Each trading server serves a self-signed certificate, which a browser accepts on
 confirm it by hand. With several engines, the console moves to another engine at each change of
 operator, and the browser may not yet have accepted that engine's certificate.
 
-To avoid this, install mkcert's local certificate authority once. The installation asks once for
-your keychain password.
+To avoid accepting each engine's certificate by hand, install mkcert's local certificate authority
+once. The installation asks once for your keychain password.
 
 ```shell
 brew install mkcert && mkcert -install
@@ -427,10 +431,10 @@ In a second terminal, `scripts/dev-local-stack-ctl.sh` drives the rest:
    capital. In this option the liquidity floor equals the house's starting capital. The next
    staking period that closes with stake therefore distributes the added amount.
 
-   While operator rotation is on, a fifth goes to the current operator, and the rest to stakers in
-   proportion to their stake. Each wallet sees its share on the Staking page's Rewards tab, and
-   claims it there. The House page shows the same total as "USDC distributed" and "Distributed".
-   `STAKING_EPOCH_SECS` shortens the five-minute staking period.
+   While operator rotation is on, a fifth of each distribution goes to the current operator, and the
+   rest to stakers in proportion to their stake. Each wallet sees its share on the Staking page's
+   Rewards tab, and claims it there. The House page shows the same total as "USDC distributed" and
+   "Distributed". `STAKING_EPOCH_SECS` shortens the five-minute staking period.
 
 `./scripts/dev-local-stack-ctl.sh status` prints the election, the vault's release, both engines and
 the chain's clock. The stack writes its addresses to `monkey-local-stack.json` in the temporary

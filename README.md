@@ -57,7 +57,7 @@ demo account with positions, working orders, history and a withdrawal in the que
 
 The Demo controls button in the top bar changes the simulated server. It sets the region that the
 server sees you in, the server's attestation, the vault's liquidity and an operator notice. It also
-triggers price shocks that cause a close-out, market halts and stress levels.
+applies price shocks that trigger a close-out, halts markets, and changes stress levels.
 
 A build configured for a live trading server talks to that server instead. The engine's code and
 logs call the trading server a node. The console reads the server's REST API, and follows its
@@ -110,8 +110,8 @@ only.
 ### Signing
 
 You connect a browser wallet, or a wallet app through WalletConnect. The wallet always signs
-deposits, withdrawals and MONKEY claims. It also signs subscriptions to senior notes and their
-redemptions.
+deposits, withdrawals and MONKEY claims. The wallet also always signs subscriptions to senior notes
+and their redemptions.
 
 Orders, bets, cancellations, Cancel all and Close all are signed by a session key. A session key is
 a key held in this browser that places orders without a wallet prompt. The wallet authorises the
@@ -176,8 +176,7 @@ cd console
 npm ci
 ```
 
-The commands clone the repository into `console`, and install the dependency versions that
-`package-lock.json` records.
+The commands clone the repository into `console`, and install its locked dependencies.
 
 ## What you get
 
@@ -302,10 +301,13 @@ ENGINE_DIR=../engine scripts/dev-live-client.sh
 ENGINE_DIR=../engine scripts/dev-trading.sh
 ```
 
-`dev-live-client.sh` runs the live client through a proxy that tampers with answers, and checks that
-the client refuses every tampered, replayed or missing answer. `dev-trading.sh` trades against a
-private development server through the console's own code, for about twenty minutes, and checks
-each execution against its preview. `TRADING_SCENARIO` runs one of ten other scenarios in its place.
+`dev-live-client.sh` runs the live client through a proxy that tampers with answers. It checks that
+the client refuses a changed byte, a replayed response, a missing or altered post-quantum signature,
+a dropped stream message, and a simulated attestation in a production build.
+
+`dev-trading.sh` trades against a private development server through the console's own code, for
+about twenty minutes. It checks each partial and whole close of a position against its preview.
+`TRADING_SCENARIO` runs one of ten other scenarios in its place.
 
 [Checking the live client](docs/live-client-checks.md) describes both scripts, their settings and
 ports, what each checks, and every trading scenario. It also says how to check the browser build,
