@@ -189,16 +189,16 @@ def blocks(lines, unclosed, skip=0):
                 blank = True
                 unclosed.clear()
             continue
-        expanded = line.expandtabs(4)
+        expanded = unquoted.expandtabs(4)
         indent = len(expanded) - len(expanded.lstrip(" "))
-        if code and (not line.strip() or indent >= code):
+        if code and (not unquoted.strip() or indent >= code):
             continue
         threshold = list_indent + 4 if in_list else 4
-        code = threshold if blank and line.strip() and indent >= threshold else 0
-        blank = not line.strip()
+        code = threshold if blank and unquoted.strip() and indent >= threshold else 0
+        blank = not unquoted.strip()
         if code:
             continue
-        outside = line.strip() and line[:1] not in (" ", "\t")
+        outside = unquoted.strip() and unquoted[:1] not in (" ", "\t")
         if opened:
             fence = opened.group(1)
             unclosed.append(number)
@@ -206,17 +206,17 @@ def blocks(lines, unclosed, skip=0):
             if marker:
                 list_indent = marker.end()
         elif (
-            line.strip()
+            unquoted.strip()
             and number not in tables
             and number not in headings
             and not any(p.match(unquoted) for p in (HEADING, TABLE, RULE, HTML, LINK_DEFINITION))
         ):
-            text = QUOTE.sub("", line, count=1)
+            text = unquoted
             item = LIST_ITEM.match(text)
             # An ordered item other than 1 cannot interrupt a paragraph, so "2019) ..." continues one.
             if item and block and not in_list and re.match(r"\s*\d", text) and not re.match(r"\s*1[.)]", text):
                 item = None
-            in_list = bool(item) or (in_list and line[:1] in (" ", "\t"))
+            in_list = bool(item) or (in_list and unquoted[:1] in (" ", "\t"))
             if item:
                 list_indent = item.end()
             if item and block:
@@ -227,7 +227,7 @@ def blocks(lines, unclosed, skip=0):
                 continue
         else:
             # Indented code may follow a heading, a table or a rule directly.
-            blank = blank or bool(line.strip())
+            blank = blank or bool(unquoted.strip())
             if outside:
                 # A heading, table, rule, HTML line or link definition at the margin ends a list.
                 in_list = False

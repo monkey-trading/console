@@ -50,7 +50,7 @@ knows, and say one thing.
 
 - **Context first, then what happens, then its consequence for the reader.** Put each in its own
   clause, and usually in its own sentence.
-- **At most 30 words a sentence.** Most sentences run to 15 to 20 words. A sentence that needs more
+- **At most 30 words a sentence.** Most sentences hold 15 to 20 words. A sentence that needs more
   holds two ideas, and becomes two sentences.
 - **One condition per clause.** Never stack conditions in one sentence, as in
   `while … while … or while …` or `once … then … unless …`. Two conditions take two sentences, or a
@@ -80,7 +80,7 @@ The owner's example above comes first. These pairs are adapted from this reposit
 | A build can instead talk to a real engine node: it checks the node's attestation, shows only answers the attested enclave signed for the request, and follows the node's signed stream, which starts at the live end of the log and reconnects there, marking the feed stale (and disabling order entry) when it stops. | A build configured for a live trading server talks to that server instead. The console reads the server's REST API, and follows its WebSocket stream from the live end of the log. When the stream stops, the console marks the prices as stale and disables order entry until the stream resumes. |
 | Orders, cancels and the two batches sign with an in-browser session key the wallet authorizes with one signature, straight after a connect for a wallet that has declared and in the setup popup for one that has not, kept in the browser's storage until it expires; deposits, withdrawals and claims always use the wallet. | Deposits, withdrawals and MONKEY claims are always signed by the wallet. Orders, cancellations, Cancel all and Close all are signed by a session key, which is a key held in this browser that places orders without a wallet prompt. The wallet authorises the session key with one signature. |
 | The block follows the visitor's IP address, so a VPN or proxy evades it, and it is not a compliance control on its own: enforcement belongs to the engine node, not to this block. | Because the block follows the IP address, a VPN or proxy bypasses it. The engine requires each account to sign an eligibility declaration before it credits a deposit or accepts an order. |
-| A promotion needs those 200 seconds and two heartbeat slots more (the schedule's heartbeat interval, tolerance and misses set both), so when less than that is left of the turn and another member holds the next one, the command says so and waits for the next turn to begin, at most five minutes, then stops that turn's operator once its engine serves, so a stop never lands on an engine that has yet to take the keys. | A promotion needs those 200 seconds and two more heartbeat slots. Another member may hold the next turn while less time than that remains in the current one. The command then says so, and waits for the next turn to begin, which takes at most five minutes. The command stops that turn's operator once its engine is serving, so that a stop never lands on an engine that has not yet taken the keys. |
+| A promotion needs those 200 seconds and two heartbeat slots more (the schedule's heartbeat interval, tolerance and misses set both), so when less than that is left of the turn and another member holds the next one, the command says so and waits for the next turn to begin, at most five minutes, then stops that turn's operator once its engine serves, so a stop never lands on an engine that has yet to take the keys. | A promotion needs those 200 seconds and two more heartbeat slots. The schedule's heartbeat interval, tolerance and number of misses set both values. Another member may hold the next turn while less time than that remains in the current one. The command then says so, and waits for the next turn to begin, which takes at most five minutes. The command stops that turn's operator once its engine is serving, so that a stop never lands on an engine that has not yet taken the keys. |
 
 ### Words to use
 
@@ -324,8 +324,8 @@ State status as a short present-tense table or paragraph:
 | Hardware attestation | No engine release pinned yet |
 
 Say plainly what holds no real funds, what is simulated and what is not built. Keep the limits that
-a user must know, such as order entry stopping while prices are stale, in "How it works". Never put
-them in a disclaimer.
+a user must know in "How it works", such as order entry stopping while prices are stale, or a
+session key being unable to move funds. Never put them in a disclaimer.
 
 ## When to update a page
 
@@ -357,10 +357,10 @@ python3 -I scripts/check-prose.py <page>
 ```
 
 A page takes the marker as its first line in the pull request that rewrites it to this standard, and
-keeps it. The marker sits in the page, so that pull request touches no other file.
-`python3 -I scripts/check-prose.py --list` prints the marked pages. A first line that tries to be
-the marker and is not, such as `<!--prose-check-->`, is reported, and the check fails. Only `--list`
-and a run with no page named find the pages, so only they report it.
+the page keeps the marker. Because the marker sits in the page, the pull request that adds it needs
+no list of pages elsewhere. `python3 -I scripts/check-prose.py --list` prints the marked pages. A
+first line that tries to be the marker and is not, such as `<!--prose-check-->`, is reported, and
+the check fails. Only `--list` and a run with no page named find the pages, so only they report it.
 
 CI's `docs` job runs the check over the marked pages on every pull request, so a page without the
 marker is not checked. Passing it does not make a page clear, so a reviewer still reads the page
@@ -369,10 +369,10 @@ against the list below. `scripts/check-prose-test.sh` tests the check on fixture
 ## Check before it lands
 
 A reviewer reads every passage that a change adds or edits on a public page against this list. A
-passage that fails an item is a Medium finding, except a dropped or changed fact, figure or limit,
-which is at least High ([severity](../agent-code-review/references/severity.md)). A page that a
-change rewrites whole is read whole. The rest of a page that a change only touches is not a finding
-against it.
+passage that fails an item is at least a Medium finding, and keeps a higher grade when it also
+breaks a public-copy rule. A dropped or changed fact, figure or limit is at least High
+([severity](../agent-code-review/references/severity.md)). A page that a change rewrites whole is
+read whole. The rest of a page that a change only touches is not a finding against it.
 
 The prose check holds a marked page whole, and a page not yet rewritten waits for its own rewrite.
 

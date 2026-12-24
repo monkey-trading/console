@@ -370,6 +370,19 @@ expect nested-quoted-backtick-fence 0 "" ">> \`\`\`text
 expect nested-quoted-tilde-fence 0 "" "> > ~~~
 > > isn't prose, from V90, at 3d2fdb356
 > > ~~~"
+# Under nested quotes, a sentence ends at a line's end, and each list item is its own block.
+expect nested-quoted-sentences 0 "" "> > One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen.
+> > Sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four."
+expect nested-quoted-list 0 "" "> > - one
+> > - two
+> > - three
+> > - four
+> > - five
+> > - six"
+# Indented code in a quote, after a quoted blank line, is code.
+expect quoted-indented-code 0 "" "> A sentence.
+>
+>     echo \"can't\""
 
 # A marked page's first line is a comment, which the check leaves out, so its findings keep their lines.
 expect marker 1 "2: sentence of 31 words, over 30: One two three four five six ..." "<!-- prose-check -->
