@@ -144,15 +144,23 @@ class BackfillSources(unittest.TestCase):
 class ChartHistory(unittest.TestCase):
     def test_names_each_providers_markets_and_depths(self):
         self.assertEqual(chart_history(LOCAL, CRYPTO + opened({"massive", "alpaca"}), backfill_for({"massive", "alpaca"})), [
-            "BTC-USD: Coinbase's public candles, 60 days of minutes and 2 years of hours and days",
-            "EUR-USD: Massive's aggregates, 30 days of minutes, 365 days of hours and 700 days of days",
-            "AAPL: Alpaca's bars, 30 days of minutes, 365 days of hours and 700 days of days",
+            "BTC-USD: Coinbase's public candles, 60 days of minute bars and 2 years of hourly and daily bars",
+            "EUR-USD: Massive's aggregates, 30 days of minute bars, 365 days of hourly bars and 700 days of daily bars",
+            "AAPL: Alpaca's bars, 30 days of minute bars, 365 days of hourly bars and 700 days of daily bars",
+        ])
+
+    def test_says_a_futures_markets_history_starts_at_its_first_listed_contract(self):
+        futures = {"venue": "massive", "url": "wss://socket.massive.com/futures",
+                   "symbols": [{"market": 7, "symbol": "ESH7", "contract": "ESH7"}]}
+        self.assertEqual(chart_history(LOCAL, [futures], backfill_for({"massive"})), [
+            "US500: Massive's aggregates, 30 days of minute bars, 365 days of hourly bars and 700 days of daily bars",
+            "A futures market's history starts no earlier than the first contract the genesis lists for it.",
         ])
 
     def test_says_a_knock_out_market_shows_its_underlyings_history(self):
         genesis = {**LOCAL, "knock_outs": ["BTC-USD"]}
         self.assertEqual(chart_history(genesis, CRYPTO, COINBASE_BACKFILL), [
-            "BTC-USD: Coinbase's public candles, 60 days of minutes and 2 years of hours and days",
+            "BTC-USD: Coinbase's public candles, 60 days of minute bars and 2 years of hourly and daily bars",
             "A knock-out market shows its underlying's history.",
         ])
 

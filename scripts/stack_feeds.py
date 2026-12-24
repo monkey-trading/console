@@ -114,8 +114,9 @@ def spoken(depth: str) -> str:
 
 def chart_history(genesis: dict, connections: list[dict], backfill: dict) -> list[str]:
     """What the summary says of the charts' history: a line for each provider that seeds a market of `genesis`, naming
-    those markets, the provider and its depths under `backfill`, and, when any is seeded and the genesis lists knock-out
-    markets, a line saying each takes its underlying's history."""
+    those markets, the provider and its depths under `backfill`; when a futures market is seeded, a line saying its
+    history starts at its first listed contract, which the engine reads no earlier than; and, when any market is seeded
+    and the genesis lists knock-out markets, a line saying each takes its underlying's history."""
     seeded = backfill_sources(connections, backfill)
     lines = []
     for venue, provider in BACKFILL_PROVIDERS.items():
@@ -124,9 +125,11 @@ def chart_history(genesis: dict, connections: list[dict], backfill: dict) -> lis
             continue
         section = backfill if venue == "coinbase" else backfill[venue]
         minutes, hours, days = (spoken(section[f"depth_{r}"]) for r in ("1m", "1h", "1d"))
-        reach = f"{minutes} of minutes and {hours} of hours and days" if hours == days else \
-            f"{minutes} of minutes, {hours} of hours and {days} of days"
+        reach = f"{minutes} of minute bars and {hours} of hourly and daily bars" if hours == days else \
+            f"{minutes} of minute bars, {hours} of hourly bars and {days} of daily bars"
         lines.append(f"{', '.join(symbols)}: {provider}, {reach}")
+    if any(m.get("contracts") and m["id"] in seeded for m in genesis["markets"]):
+        lines.append("A futures market's history starts no earlier than the first contract the genesis lists for it.")
     if lines and genesis.get("knock_outs"):
         lines.append("A knock-out market shows its underlying's history.")
     return lines

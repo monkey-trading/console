@@ -113,9 +113,9 @@
 #   KEEP_WORK=1      keep the private work directory (configs and logs) on exit
 #   VENDOR_KEYS_FILE a file of `NAME=value` lines setting MASSIVE_API_KEY, TRADERMADE_API_KEY, or ALPACA_KEY_ID and
 #                    ALPACA_SECRET_KEY together, whose vendors' feeds the node then opens for every market of the genesis they
-#                    quote, and whose bars, Massive's and Alpaca's, seed those markets' chart history (default
-#                    ~/.config/monkeytrading/vendor-keys.env; a vendor whose key is missing opens no connection, and half of
-#                    Alpaca's pair stops the stack)
+#                    quote, and whose bars, Massive's and Alpaca's, seed the charts of the markets they serve
+#                    (default ~/.config/monkeytrading/vendor-keys.env; a vendor whose key is missing opens no connection, and
+#                    half of Alpaca's pair stops the stack)
 #   MIN_SOURCES      `1` lowers, in the stack's copy of the genesis, each market's least number of sources to one where the
 #                    stack's feeds quote it from fewer than the genesis requires, to price it from fewer paid feeds; unset
 #                    keeps the genesis's (the engine's genesis file is never changed)
@@ -370,8 +370,9 @@ fi
   die "the vault's dependencies are not installed: run \`forge soldeer install\` in $engine_dir/contracts, then run this again"
 [[ -x "$root/node_modules/.bin/next" ]] || die "the console's dependencies are not installed: run \`npm ci\` in $root"
 # Exports into the current shell each vendor key the keys file gives a value, from the last `NAME=value` line for the name,
-# optionally exported or quoted; a name whose last value is empty is left unset. Only the four names are taken, and the file
-# is never run as a script. Only the subshells below call it, so the stack's own shell holds no key.
+# optionally exported or quoted, without a Windows line ending's carriage return, which no key holds and which the engine
+# refuses in the header its backfill sends; a name whose last value is empty is left unset. Only the four names are taken,
+# and the file is never run as a script. Only the subshells below call it, so the stack's own shell holds no key.
 vendor_keys_file="${VENDOR_KEYS_FILE:-$HOME/.config/monkeytrading/vendor-keys.env}"
 read_vendor_keys() {
   local line name value
@@ -379,7 +380,7 @@ read_vendor_keys() {
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(MASSIVE_API_KEY|TRADERMADE_API_KEY|ALPACA_KEY_ID|ALPACA_SECRET_KEY)=(.*)$ ]] || continue
     name="${BASH_REMATCH[2]}"
-    value="${BASH_REMATCH[3]}"
+    value="${BASH_REMATCH[3]%$'\r'}"
     if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
     if [[ -n "$value" ]]; then export "$name=$value"; else unset "$name"; fi
   done <"$vendor_keys_file"
@@ -682,8 +683,9 @@ crypto = [(m["id"], m["symbol"]) for m in genesis["markets"] if m.get("asset_cla
 template_cfg = tomllib.loads(Path(template).read_text())
 connections = vendor_connections(template_cfg, tomllib.loads(Path(launch_genesis).read_text())["genesis"], genesis,
                                  set(vendors.split(",")))
-# Each vendor connection's markets also seed their history from the vendor's bars, under the connection's key, with the
-# template's depths and request rate: Massive's aggregates for forex, futures and stocks, and Alpaca's bars for shares.
+# Each vendor whose connections open also gets the template's backfill section, with its depths and request rate, so the
+# markets the engine picks that vendor for seed their history from its bars under the connection's key: Massive's
+# aggregates for its forex, futures and stocks connections, and Alpaca's bars for shares.
 cfg["history"]["marks"]["backfill"].update(vendor_backfill(template_cfg, connections))
 if crypto or connections:
     cfg["feeds"]["provider"] = "venues"
