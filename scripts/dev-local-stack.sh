@@ -113,8 +113,9 @@
 #   KEEP_WORK=1      keep the private work directory (configs and logs) on exit
 #   VENDOR_KEYS_FILE a file of `NAME=value` lines setting MASSIVE_API_KEY, TRADERMADE_API_KEY, or ALPACA_KEY_ID and
 #                    ALPACA_SECRET_KEY together, whose vendors' feeds the node then opens for every market of the genesis they
-#                    quote (default ~/.config/monkeytrading/vendor-keys.env; a vendor whose key is missing opens no connection,
-#                    and half of Alpaca's pair stops the stack)
+#                    quote, and whose bars, Massive's and Alpaca's, seed those markets' chart history (default
+#                    ~/.config/monkeytrading/vendor-keys.env; a vendor whose key is missing opens no connection, and half of
+#                    Alpaca's pair stops the stack)
 #   MIN_SOURCES      `1` lowers, in the stack's copy of the genesis, each market's least number of sources to one where the
 #                    stack's feeds quote it from fewer than the genesis requires, to price it from fewer paid feeds; unset
 #                    keeps the genesis's (the engine's genesis file is never changed)
@@ -619,7 +620,8 @@ from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, os.environ["STACK_SCRIPTS"])
-from stack_feeds import lower_min_sources, single_source, sources_by_market, vendor_connections  # noqa: E402
+from stack_feeds import (chart_history, lower_min_sources, single_source, sources_by_market,  # noqa: E402
+                         vendor_backfill, vendor_connections)
 from stack_toml import dumps  # noqa: E402
 
 config, work, rpc, api, metrics, console, access, relayer, source, registry, staking, lens, schedule, vote, ttl, logheads, heads_relayer, genesis_file, launch, deployment, factory, init_code_hash, sub_account_code, vendors, template, launch_genesis, min_sources_setting = sys.argv[1:]
@@ -639,7 +641,7 @@ cfg["api"]["per_ip"] = {"per_second": 500, "burst": 1000}
 cfg["api"]["per_account"] = {"per_second": 120, "burst": 240}
 cfg["history"]["dir"] = f"{work}/history"
 # The charts' history at start: before the log has depth of its own, the node seeds its marks cache from Coinbase's public
-# candles, which need no key, for each market a Coinbase connection quotes (the engine's one candles adapter), and marks each
+# candles, which need no key, for each market a Coinbase connection quotes, and from the vendors' bars below, and marks each
 # seeded bucket `seeded_from_provider`. Every engine's config is a copy of this one, so a following member fetches too.
 cfg["history"].setdefault("marks", {})["backfill"] = {
     "enabled": True, "base_url": "https://api.exchange.coinbase.com", "depth_1m": "60d", "depth_1h": "2y", "depth_1d": "2y"}
@@ -677,8 +679,12 @@ crypto = [(m["id"], m["symbol"]) for m in genesis["markets"] if m.get("asset_cla
 # markets of this genesis they quote, matched by symbol, and each futures contract the market lists; the node reads the key
 # from its environment (`api_key_env`, and Alpaca's pair through `key_pair`'s `_env` fields), which the stack sets for the
 # engine processes alone.
-connections = vendor_connections(tomllib.loads(Path(template).read_text()),
-                                 tomllib.loads(Path(launch_genesis).read_text())["genesis"], genesis, set(vendors.split(",")))
+template_cfg = tomllib.loads(Path(template).read_text())
+connections = vendor_connections(template_cfg, tomllib.loads(Path(launch_genesis).read_text())["genesis"], genesis,
+                                 set(vendors.split(",")))
+# Each vendor connection's markets also seed their history from the vendor's bars, under the connection's key, with the
+# template's depths and request rate: Massive's aggregates for forex, futures and stocks, and Alpaca's bars for shares.
+cfg["history"]["marks"]["backfill"].update(vendor_backfill(template_cfg, connections))
 if crypto or connections:
     cfg["feeds"]["provider"] = "venues"
     for conn in cfg["feeds"]["venues"]["connections"]:
@@ -718,10 +724,10 @@ min_sources = {m["id"]: m["price_rules"]["min_sources"] for m in genesis["market
 Path(work, "single-source").write_text(", ".join(single_source(genesis, sources)) + "\n")
 
 Path(work, "node.toml").write_text(dumps(cfg))
-# What the summary says of the charts: the markets whose history the backfill seeds.
-coinbase = {s["market"] for c in cfg["feeds"].get("venues", {}).get("connections", []) if c["venue"] == "coinbase"
-            for s in c["symbols"]}
-Path(work, "backfilled").write_text(", ".join(m["symbol"] for m in genesis["markets"] if m["id"] in coinbase) + "\n")
+# What the summary says of the charts: the markets whose history the backfill seeds, by provider.
+Path(work, "backfilled").write_text("".join(
+    f"{line}\n" for line in chart_history(genesis, cfg["feeds"].get("venues", {}).get("connections", []),
+                                         cfg["history"]["marks"]["backfill"])))
 # What the summary says of the genesis: its markets and the caps its floors give a house of nothing.
 markets = genesis["markets"]
 cap_floor = sum(Decimal(m.get("house_cap_floor", "0")) for m in markets)
@@ -1560,13 +1566,12 @@ case "${#keyed[@]}" in
   2) vendor_line="${keyed[0]} and ${keyed[1]}, whose keys $vendor_keys_file sets" ;;
   *) vendor_line="${keyed[0]}, ${keyed[1]} and ${keyed[2]}, whose keys $vendor_keys_file sets" ;;
 esac
-backfilled="$(<"$work/backfilled")"
-if [[ -n "$backfilled" ]]; then
-  chart_line="$backfilled: loaded in the first minutes from Coinbase's public candles, one market at a time,
-                   60 days of minutes and two years of hours and days, each seeded bar labelled seeded_from_provider in the
-                   node's marks answers; the other markets' charts start with the log."
+if [[ -s "$work/backfilled" ]]; then
+  chart_line="Loaded in the first minutes, one market at a time, each seeded bar labelled seeded_from_provider in the
+                   node's marks answers; the other markets' charts start with the log.
+$(sed 's/^/                   /' "$work/backfilled")"
 else
-  chart_line="None: no Coinbase connection quotes a market of the genesis."
+  chart_line="None: no connection of the stack's feeds quotes a market whose provider's bars the node reads."
 fi
 if [[ "$min_sources" == 1 ]]; then
   single_source="$(<"$work/single-source")"
