@@ -502,11 +502,13 @@ in the turn, and another member holds the next turn, the command says so and wai
 turn to begin, which takes at most five minutes. It then stops that turn's operator once its engine
 is serving, so that a stop never lands on an engine that has not yet taken the keys.
 
-Before the first drawn turn begins, no turn names the operator: the first engine holds the keys that
-the timelock installed, and the other members have no turn in which to promote a standby key. The
-command then says so, names the turn it is waiting for and when that turn begins, and waits for it.
-Once a drawn turn is in effect, it stops that turn's operator as above. The command can therefore be
-run at any time after the stack is up, and it always ends in a promotion.
+Before the first drawn turn begins, no turn names the operator. The first engine holds the keys
+that the timelock installed, and the other members have no turn in which to promote a standby key.
+The command then stops nothing. It says so, names the first turn that the stack draws and when that
+turn begins, and waits for it. Once a drawn turn is in effect, it stops that turn's operator as
+above. The command can therefore be run at any time after the stack is up. It ends in a promotion,
+or it exits and says why: no drawn turn began, the turn's engine did not serve, or no promotion
+followed the stop.
 
 Because the chain runs on true time in this option, withdrawals pay. While the turns rotate, the
 engine authorises a withdrawal only once the next turn's member has checked the log up to the

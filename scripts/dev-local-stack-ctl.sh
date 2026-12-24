@@ -310,7 +310,7 @@ rotation_status() {
 stop_operator() {
   rotating
   local named i epoch current interval tolerance misses window margin span now length offset left next_member deadline promoted p waiting=0 started
-  local generation turn drawn announced=""
+  local generation turn drawn first_turn announced=""
   read -r interval tolerance misses _ <<<"$(call "$schedule" 'liveness()(uint64,uint64,uint16,uint16)' | awk '{print $1}' | tr '\n' ' ')"
   # From the stop, the operator misses `misses` complete heartbeat slots, which with the slot it stops in and the head
   # tolerance is the promotion's window (`promotionDueAt`). The margin is two slots more: one for a liveness caller to see
@@ -322,36 +322,42 @@ stop_operator() {
   offset="$(call "$schedule" 'boundary(uint64)(uint64)' 0 | first_of)"
   ((length >= span)) || die "a turn is $length s, shorter than the $span s a promotion needs ($window s of missed heartbeats and $margin s to be taken up): no stop could end in one"
   # Until the first drawn turn begins, the operator in effect holds the key the timelock installed and no turn names it, so
-  # the liveness rule has no assignment to promote past and a stop would end in no promotion. The stop waits for that turn.
-  # Only a boundary begins one, and the stack draws each turn a turn ahead, so the next turn is the only one drawn by now.
-  deadline=$((SECONDS + length * 3))
+  # the liveness rule has no assignment to promote past and a stop would end in no promotion. The stop waits for that turn:
+  # the first the stack draws, which it writes to `turns-from` in its work directory, or, once that one has begun undrawn,
+  # the next. Only a boundary begins one.
+  first_turn=""
+  if [[ -r "$work_dir/turns-from" ]]; then read -r first_turn _ <"$work_dir/turns-from" || true; fi
+  deadline=$((SECONDS + length * 4))
   while :; do
     # The clock is read first, so a turn that begins between the two reads shows in the generation, not as a turn to wait
-    # for. A read of the generation that fails shows nothing: it is tried again 5 s later.
-    now="$(chain_time)"
-    if ! generation="$(operator_generation)" || [[ ! "$generation" =~ ^[0-9]+$ ]]; then
-      ((SECONDS < deadline)) || die "the registry's operator generation could not be read within $((length * 3)) s"
+    # for. A read that fails shows nothing: both are tried again 5 s later.
+    if ! now="$(chain_time)" || [[ ! "$now" =~ ^[0-9]+$ ]] || ! generation="$(operator_generation)" ||
+      [[ ! "$generation" =~ ^[0-9]+$ ]]; then
+      ((SECONDS < deadline)) || die "the chain's clock or the registry's operator generation could not be read within $((length * 4)) s"
       sleep 5
       continue
     fi
     ((generation == 0)) || break
-    ((SECONDS < deadline)) || die "no drawn turn began within $((length * 3)) s, and before one does no promotion follows a stop; see the stack's turn log, $work_dir/turns.log"
-    left=$((length - (now - offset) % length))
+    ((SECONDS < deadline)) || die "no drawn turn began within $((length * 4)) s, and before one does no promotion follows a stop; see the stack's turn log, $work_dir/turns.log"
     turn=$(((now - offset) / length + 1))
+    if [[ "$first_turn" =~ ^[0-9]+$ ]] && ((first_turn > turn)); then turn=$first_turn; fi
+    left=$((turn * length + offset - now))
     if [[ "$announced" != "$turn" ]]; then
       if [[ -z "$announced" ]]; then
-        echo "No drawn turn has begun: the operator in effect holds the key the timelock installed, and no turn names it for"
+        echo "No drawn turn has begun. The operator in effect holds the key the timelock installed, and no turn names it for"
         echo "the other members to promote past, so a stop now would end in no promotion."
       fi
-      drawn="$(drawn_for "$turn")"
-      if [[ "$drawn" == 0x0000000000000000000000000000000000000000 ]]; then
-        echo "Turn $turn is not drawn yet; the stack draws each turn a turn before it begins."
-      elif p="$(member_of "$drawn")"; then
-        echo "Turn $turn is drawn for the ${member_names[$p]} engine."
-      else
+      if ! drawn="$(drawn_for "$turn")"; then
+        echo "Turn $turn's draw could not be read."
+      elif [[ "$drawn" != 0x0000000000000000000000000000000000000000 ]]; then
+        if p="$(member_of "$drawn")"; then drawn="the ${member_names[$p]} engine"; fi
         echo "Turn $turn is drawn for $drawn."
+      elif [[ "$turn" == "$first_turn" ]]; then
+        echo "Turn $turn, the first turn the stack draws, is not drawn yet: the stack draws it from a turn before it begins."
+      else
+        echo "Turn $turn is not drawn yet: the stack draws each turn from a turn before it begins."
       fi
-      echo "Waiting $left s, until $(stamp "$((now + left))"), for turn $turn to begin before stopping the operator in effect."
+      echo "Waiting $left s, until $(stamp "$((now + left))"), for turn $turn to begin."
       announced=$turn
     fi
     sleep "$left"
