@@ -52,7 +52,8 @@ jobs:
 
   # Checks that every relative Markdown link under agents/ and in the root *.md files resolves to
   # a file or directory in the repository, and that AGENTS.md and CLAUDE.md, when present, are
-  # symlinks to agents/AGENTS.md.
+  # symlinks to agents/AGENTS.md. Then checks the prose of every page that starts with the line
+  # `<!-- prose-check -->` against readme-writing's limits.
   docs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -67,6 +68,10 @@ jobs:
         run: python3 scripts/check-docs.test.py
       - name: Check docs
         run: python3 scripts/check-docs.py
+      - name: Test the prose check on fixture pages
+        run: ./scripts/check-prose-test.sh
+      - name: Check the prose of the pages held to the standard
+        run: python3 -I scripts/check-prose.py
       - name: Cancel the run
         if: failure() && !github.event.pull_request.head.repo.fork
         env:
