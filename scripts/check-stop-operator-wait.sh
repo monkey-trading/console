@@ -20,10 +20,10 @@ jq -n --arg a "$a" --arg b "$b" --arg c "$c" --arg dir "$work/stack" '{
 
 # The stand-in chain: 300 s turns from 0, 30 s slots, 20 s tolerance and 5 misses, so a promotion needs 200 s and two
 # slots more. The vault's signer epoch is 5, then 6. Turns from `$STUB_FIRST_TURN` on are drawn for `$STUB_NEXT` from a
-# turn before they begin, as the stack draws them, and none before: no drawn turn has begun before turn
-# `$STUB_FIRST_TURN`'s boundary, and the first `$STUB_GENERATION_FAILS` reads of that fail. The registry names `a`, from
-# that boundary `$STUB_NEXT`, and once the epoch has moved `$STUB_PROMOTED`. The clock is `$STUB_DIR/clock`, which
-# `sleep` advances.
+# turn before they begin, as the stack draws them, but for `$STUB_GAP_TURN`, which is never drawn, and none before: no
+# drawn turn has begun before turn `$STUB_FIRST_TURN`'s boundary, and the first `$STUB_GENERATION_FAILS` reads of that
+# fail. The registry names `a`, from that boundary `$STUB_NEXT`, and once the epoch has moved `$STUB_PROMOTED`. The clock
+# is `$STUB_DIR/clock`, which `sleep` advances.
 cat >"$work/bin/cast" <<'STUB'
 #!/usr/bin/env bash
 sig=""
@@ -55,9 +55,10 @@ case "$1:$sig" in
   call:'turnLength()'*) echo 300 ;;
   call:'boundary(uint64)'*) echo 0 ;;
   call:'turnOf(uint64)'*)
-    if ((arg >= STUB_FIRST_TURN && clock >= (arg - 1) * 300)); then
-      # The turn drawn before it is the one before, but for the first drawn turn, which names none.
-      echo "($STUB_NEXT, 0, 0, 0, 0, $((arg == STUB_FIRST_TURN ? 0 : arg - 1)), 0x00, 0x00)"
+    if ((arg >= STUB_FIRST_TURN && arg != STUB_GAP_TURN && clock >= (arg - 1) * 300)); then
+      # The turn drawn before it: none for the first drawn turn, and the one before the undrawn turn after that.
+      prior=$((arg == STUB_FIRST_TURN ? 0 : arg - 1 == STUB_GAP_TURN ? arg - 2 : arg - 1))
+      echo "($STUB_NEXT, 0, 0, 0, 0, $prior, 0x00, 0x00)"
     else
       echo "(0x0000000000000000000000000000000000000000, 0, 0, 0, 0, 0, 0x00, 0x00)"
     fi
@@ -87,19 +88,20 @@ fail() {
 # Before the first drawn turn, `first_turn` is the first turn drawn on the chain and `turns_from` the first the stack
 # writes that it draws; `fails` failed generation reads, `stopped` the engine it must stop and `promoted` the member the
 # registry names after the promotion. Each run resets them.
-first_turn=0 turns_from="" fails=0 stopped=first promoted="$b"
+first_turn=0 turns_from="" fails=0 gap=0 stopped=first promoted="$b"
 run() {
   rm -f "$work/sleeps" "$work/health-reads" "$work/generation-reads" "$work/stack/"*
   : >"$work/epoch-reads"
   echo "$1" >"$work/clock"
   if [[ -n "$turns_from" ]]; then echo "$turns_from 1" >"$work/stack/turns-from"; fi
   PATH="$work/bin:$PATH" STUB_DIR="$work" STUB_A="$a" STUB_NEXT="$2" STUB_NOT_SERVING="${3:-0}" \
-    STUB_FIRST_TURN="$first_turn" STUB_GENERATION_FAILS="$fails" STUB_PROMOTED="$promoted" STACK_INFO_FILE="$work/info.json" \
+    STUB_FIRST_TURN="$first_turn" STUB_GAP_TURN="$gap" STUB_GENERATION_FAILS="$fails" STUB_PROMOTED="$promoted" \
+    STACK_INFO_FILE="$work/info.json" \
     "$root/scripts/dev-local-stack-ctl.sh" stop-operator >"$work/out" 2>&1 || fail "stop-operator exited $? at clock $1"
   grep -q "in signer epoch 6:" "$work/out" || fail "no promotion was reported at clock $1"
   [[ -f "$work/stack/stop-$stopped" && -f "$work/stack/start-$stopped" ]] ||
     fail "the $stopped engine was not stopped and started again at clock $1"
-  first_turn=0 turns_from="" fails=0 stopped=first promoted="$b"
+  first_turn=0 turns_from="" fails=0 gap=0 stopped=first promoted="$b"
 }
 
 # 150 s into a turn, 150 s are left, short of the 260 s a promotion needs: it waits those 150 s, once, and stops at the boundary.
@@ -136,6 +138,11 @@ if grep -q "No drawn turn has begun" "$work/out"; then fail "it said no drawn tu
 grep -q "Turn 5 is the first drawn turn." "$work/out" || fail "it did not say it waits out the first drawn turn"
 [[ "$(tr '\n' ' ' <"$work/sleeps")" == "250 " ]] || fail "it did not wait once, for turn 6: $(tr '\n' ' ' <"$work/sleeps")"
 [[ "$(cat "$work/clock")" == 1800 ]] || fail "it did not stop at the boundary after the first drawn turn"
+# An undrawn turn after the first drawn turn, in which the first drawn turn's member holds on, is not waited out.
+first_turn=5 turns_from=5 gap=6 stopped=second promoted="$c"
+run 1550 "$b"
+[[ "$(tr '\n' ' ' <"$work/sleeps")" == "250 " ]] || fail "it waited out the undrawn turn 6: $(tr '\n' ' ' <"$work/sleeps")"
+[[ "$(cat "$work/clock")" == 1800 ]] || fail "it did not stop at turn 6's boundary, with turn 6 undrawn"
 # The first turn the stack draws is two boundaries away and not drawn yet: it waits for that turn, not the next one.
 first_turn=6 turns_from=6 stopped=second promoted="$c"
 run 1210 "$b"

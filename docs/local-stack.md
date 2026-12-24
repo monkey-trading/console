@@ -522,12 +522,12 @@ The command then stops nothing. It says so, names the first turn that the stack 
 turn begins, and waits for it.
 
 The command also waits out the first drawn turn itself. At that turn's boundary, the first engine
-hands the keys over and starts again as a member. Until it has followed an operator that holds the
-keys, it has checked no identity of their signer, so a promotion of its standby key would leave it
-unable to start. From the second drawn turn on, the command stops the turn's operator as above. The
-command can therefore be run at any time after the stack is up. It ends in a promotion, or it exits
-and says why: no drawn turn began, the turn's engine did not serve, or no promotion followed the
-stop.
+hands the keys over and starts again as a member. Until that engine has followed an operator that
+holds the keys, it has not checked the identity of the keys' signer. A promotion of its standby key
+in that time would leave it unable to start. From the second drawn turn on, the command stops the
+turn's operator as above. The command can therefore be run at any time after the stack is up. It
+ends in a promotion, or it exits and says why: no drawn turn began, the turn's engine did not serve,
+or no promotion followed the stop.
 
 Because the chain runs on true time in this option, withdrawals pay. While the turns rotate, the
 engine authorises a withdrawal only once the next turn's member has checked the log up to the

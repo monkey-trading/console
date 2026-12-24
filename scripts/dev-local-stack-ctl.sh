@@ -313,7 +313,7 @@ rotation_status() {
 stop_operator() {
   rotating
   local named i epoch current interval tolerance misses window margin span now length offset left next_member deadline promoted p waiting=0 started
-  local generation turn drawn first_turn announced="" current_turn fields skipping=0
+  local generation turn drawn first_turn announced="" current_turn fields waiting_out=0
   read -r interval tolerance misses _ <<<"$(call "$schedule" 'liveness()(uint64,uint64,uint16,uint16)' | awk '{print $1}' | tr '\n' ' ')"
   # From the stop, the operator misses `misses` complete heartbeat slots, which with the slot it stops in and the head
   # tolerance is the promotion's window (`promotionDueAt`). The margin is two slots more: one for a liveness caller to see
@@ -383,12 +383,14 @@ stop_operator() {
     ((SECONDS < deadline)) || die "the ${member_names[$i]} engine, the operator in effect, did not serve its turn within $((length * 3)) s; see the members' logs in $work_dir"
     fields="$(turn_of "$current_turn")"
     if [[ "$(cut -d, -f1 <<<"$fields")" != 0x0000000000000000000000000000000000000000 && "$(cut -d, -f6 <<<"$fields")" == 0 ]]; then
-      if ((!skipping)); then
-        echo "Turn $current_turn is the first drawn turn. At its boundary the first engine handed over the key the timelock"
-        echo "installed and started again as a member, which has followed no operator holding that key, so a promotion of"
+      if ((!waiting_out)); then
+        echo "Turn $current_turn is the first drawn turn. At its boundary the first engine hands over the key the timelock"
+        echo "installed and starts again as a member. Until it has followed an operator that holds the key, a promotion of"
         echo "its standby key would leave it unable to start."
         echo "Waiting $left s, until $(stamp "$((now + left))"), for turn $((current_turn + 1)) to begin before stopping the operator in effect."
-        skipping=1
+        # The wait out is the command's own, so the operator's time to serve counts from its end.
+        deadline=$((deadline + left))
+        waiting_out=1
       fi
       sleep "$left"
       continue
