@@ -79,9 +79,9 @@ checks the attestation:
   ML-DSA-65 key must be the vault's signer pair, `checkpointSigner()` and `checkpointSignerPq()`.
   A key that matches only one of the two is another signer.
 
-  Until a connected wallet has read the vault and found that both match, the console reads the
-  server but signs nothing for it. When the vault names another release or another signer pair, the
-  console rejects the server and shows none of its answers.
+  Until the console has found that the vault's release and signer pair both match the attestation,
+  it reads the server but signs nothing for that server. When the vault names another release or
+  another signer pair, the console rejects the server and shows none of its answers.
 
 The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
 From then on, the console shows an answer only if the enclave signed it for that request with both
@@ -109,7 +109,8 @@ newer build.
 A development server simulates its enclave, and its attestation proves nothing. A `live` build
 refuses such an attestation. A `live-dev` build accepts one only from the servers that its build
 names. It then shows a banner saying that the server cannot be verified and is suitable for testing
-only.
+only. Without `NEXT_PUBLIC_ENGINE_DEV_LAUNCH_DIGESTS`, a `live-dev` build does not check the vault,
+and signs for the servers that its build names.
 
 ### Signing
 
@@ -312,9 +313,9 @@ the client refuses a changed byte, a replayed response, a missing or altered pos
 a dropped stream message, and a simulated attestation in a production build.
 
 `dev-trading.sh` trades against a private development server through the console's own code, for
-about twenty minutes. Each time that part or all of a position is closed, the script checks the
-execution against the deal ticket's preview.
-`TRADING_SCENARIO` runs one of ten other scenarios in its place.
+about twenty minutes. The script closes part of two positions, and later the rest of each. It checks
+each of those executions against the deal ticket's preview. `TRADING_SCENARIO` runs one of ten
+other scenarios in its place.
 
 [Checking the live client](docs/live-client-checks.md) describes both scripts, their settings and
 ports, what each checks, and every trading scenario. It also says how to check the browser build,

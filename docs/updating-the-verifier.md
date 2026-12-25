@@ -17,9 +17,10 @@ You need a checkout of the [engine repository](https://github.com/monkey-trading
 x86_64 Linux machine. That is the one kind of host on which the engine's build of a commit gives the
 same bytes on every machine.
 
-The engine's script needs the engine's pinned Rust toolchain with its `wasm32-unknown-unknown`
-target, and `wasm-bindgen-cli` at its pinned version. The header of `scripts/build-wasm-verifier.sh`
-in the engine repository names both versions and the commands that install them.
+The engine's script needs rustup with Rust 1.99.1 and its `wasm32-unknown-unknown` target, and
+`wasm-bindgen-cli` 0.2.129. The engine pins these versions. The header of
+`scripts/build-wasm-verifier.sh` in the engine repository names them, and the commands that install
+them.
 
 ## Steps
 
@@ -30,13 +31,15 @@ in the engine repository names both versions and the commands that install them.
    scripts/build-wasm-verifier.sh <out-dir>
    ```
 
-   `<out-dir>` is the directory that receives the package. The script prints the package's size and
-   its `SHA256SUMS`.
+   `<out-dir>` is the directory that receives the package. The script prints the gzipped size of the
+   module and its glue, then `SHA256SUMS`. A release build over 1.5 MB gzipped then fails, and
+   names the limit. Copy the package only when the script exits without an error.
 2. Copy four files from `<out-dir>` over the old ones in this repository's `public/engine-verify/`.
    They are `engine_verify_bg.wasm`, `engine_verify.js`, `engine_verify.d.ts` and `SHA256SUMS`.
 3. In `src/lib/engine/wasm-pin.json`, set `engineCommit` to the engine commit that you built. Set
    `sha256` to the hash of `engine_verify_bg.wasm`, and `glueSha256` to the hash of
    `engine_verify.js`. `SHA256SUMS` lists both hashes.
-4. Run `npm run build`. Before it builds, the command checks both files against `wasm-pin.json`.
-   When a hash does not match, the check prints the file's hash and the pinned hash, and the build
-   stops.
+4. Run `npm run build`. Before it builds, the command checks `engine_verify_bg.wasm` and
+   `engine_verify.js` against `wasm-pin.json`. When a hash does not match, the check prints the
+   file's hash and the pinned hash, and the build stops. When both hashes match, the build runs to
+   the end without an error.
