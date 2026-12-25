@@ -1,13 +1,27 @@
+<!-- prose-check -->
 # Monkey Trading console
 
-The web app for trading on [Monkey Trading](https://github.com/monkey-trading/engine): a trading
-terminal in the browser that verifies the trading server's attestation, and the signature on each
-of the server's answers, before it shows them.
+The web app for trading on [Monkey Trading](https://github.com/monkey-trading/engine). It is a
+trading terminal in the browser. Before it shows the trading server's answers, it verifies the
+server's attestation and the signature on each answer.
+
+- [Status](#status)
+- [How it works](#how-it-works)
+- [Getting it](#getting-it)
+- [What you get](#what-you-get)
+- [Running it](#running-it)
+- [Building for a live trading server](#building-for-a-live-trading-server)
+- [Verifying it](#verifying-it)
+- [Deploying it](#deploying-it)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
 
 Monkey Trading is a platform for trading contracts for difference against a house, whose rules are
-the public code of the engine. The console is its client. You can watch markets, place and manage
-orders, fund the account and withdraw from it, claim and stake MONKEY, and inspect the house's
-solvency. The console has the following pages:
+the public code of the engine. The house is the account that takes the other side of every trade.
+The console is the platform's client. You can watch markets, place and manage orders, fund the
+account and withdraw from it, claim and stake MONKEY, and inspect the house's solvency. The console
+has the following pages:
 
 | Page | What it shows |
 | --- | --- |
@@ -39,15 +53,16 @@ The console has not been released, and nothing it connects to holds real funds.
 
 By default, the console runs against a simulated trading server inside the browser. Prices,
 executions and funds are all simulated, and the console says so on screen. The console opens on a
-demo account with positions, working orders, history and a withdrawal in the queue. The Demo
-controls button in the top bar changes the simulated server: the region it sees you in, its
-attestation, price shocks that trigger a close-out, market halts, stress levels, the vault's
-liquidity, and an operator notice.
+demo account with positions, working orders, history and a withdrawal in the queue.
+
+The Demo controls button in the top bar changes the simulated server. It sets the region that the
+server sees you in, the server's attestation, the vault's liquidity and an operator notice. It also
+applies price shocks that trigger a close-out, halts markets, and changes stress levels.
 
 A build configured for a live trading server talks to that server instead. The engine's code and
 logs call the trading server a node. The console reads the server's REST API, and follows its
-WebSocket stream from the live end of the log. When the stream
-stops, the console marks the prices as stale and disables order entry until the stream resumes.
+WebSocket stream from the live end of the log. When the stream stops, the console marks the prices
+as stale and disables order entry until the stream resumes.
 
 ### What the console verifies
 
@@ -56,44 +71,60 @@ neither read nor alter. The enclave's processor signs an attestation, a report t
 exact code the enclave runs and the key it signs with. Before the console trusts a server, it
 checks the attestation:
 
-- The report must show the launch digest, the guest policy and at least the minimum TCB version,
-  which is the processor's firmware level, of an engine release that this build of the console
-  pins in `src/lib/engine/manifests.ts`.
-- With a wallet connected, the attested launch digest and config hash must also hash to the vault's
-  `currentRelease()`, and the attested enclave's address and the id of its ML-DSA-65 key must be the
-  vault's signer pair, `checkpointSigner()` and `checkpointSignerPq()`. A key that matches only one
-  of the two is another signer. Until both checks pass, the console reads the server but signs
-  nothing for it.
+- The report must show the launch digest and the guest policy of an engine release that this build
+  of the console pins in `src/lib/engine/manifests.ts`. It must also show at least that release's
+  minimum TCB version, which is the processor's firmware level.
+- With a wallet connected, the console checks the vault too. The attested launch digest and config
+  hash must hash to the vault's `currentRelease()`. The attested enclave's address and the id of its
+  ML-DSA-65 key must be the vault's signer pair, `checkpointSigner()` and `checkpointSignerPq()`.
+  A key that matches only one of the two is another signer.
+
+  Until the console has found that the vault's release and signer pair both match the attestation,
+  it reads the server but signs nothing for that server. When the vault names another release or
+  another signer pair, the console rejects the server and shows none of its answers.
 
 The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
 From then on, the console shows an answer only if the enclave signed it for that request with both
-keys. It shows a stream message once the message's ECDSA signature verifies, and holds the message
-as confirmed once a post-quantum signature on it, or on a later message in the same stream, covers
-it. Only a confirmed message changes the house's parameters, checkpoints and withdrawal
-authorisations, revokes a session key, or adds to the deposit and distribution histories. A
-connection is closed when a post-quantum signature fails, or when none arrives within the server's
-heartbeat interval and two seconds. After an interruption of up to a minute, the console resumes
-the stream after the last confirmed message, and the server must send again, unchanged, every
-message shown after it. After a longer one, the console removes what it showed from unconfirmed
-messages and reads the server again from signed answers. The
-checks run in the engine's own verifier, compiled to WebAssembly, which is checked in under
-`public/engine-verify/` and pinned by SHA-256 in `src/lib/engine/wasm-pin.json`. `npm run build`
-refuses a package whose hashes do not match.
+keys. It shows a stream message once the message's ECDSA signature verifies.
+
+The console holds a stream message as confirmed once a post-quantum signature covers it. That
+signature may be on the message itself, or on a later message in the same stream. Only a confirmed
+message changes the house's parameters, checkpoints and withdrawal authorisations, revokes a
+session key, or adds to the deposit and distribution histories.
+
+The console closes a connection when a post-quantum signature fails. It also closes one when no
+post-quantum signature arrives within the server's heartbeat interval and two seconds.
+
+After an interruption of up to a minute, the console resumes the stream after the last confirmed
+message. The server must then send again, unchanged, every message shown after the last confirmed
+one. After a longer interruption, the console removes what it showed from unconfirmed messages, and
+reads the server again from signed answers.
+
+The checks run in the engine's own verifier, compiled to WebAssembly. The verifier is checked in
+under `public/engine-verify/`, and pinned by SHA-256 in `src/lib/engine/wasm-pin.json`.
+`npm run build` refuses a package whose hashes do not match.
+[Updating the verifier](docs/updating-the-verifier.md) describes how to replace the verifier with a
+newer build.
 
 A development server simulates its enclave, and its attestation proves nothing. A `live` build
 refuses such an attestation. A `live-dev` build accepts one only from the servers that its build
-names, and shows a banner saying that the server cannot be verified and is suitable for testing
-only.
+names. It then shows a banner saying that the server cannot be verified and is suitable for testing
+only. Without `NEXT_PUBLIC_ENGINE_DEV_LAUNCH_DIGESTS`, a `live-dev` build does not check the vault,
+and signs for the servers that its build names.
 
 ### Signing
 
-You connect a browser wallet, or a wallet app through WalletConnect. Deposits, withdrawals, MONKEY
-claims, and subscribing to and redeeming senior notes are always signed by the wallet. Orders, bets, cancellations, Cancel all and Close all are
-signed by a session key: a key held in this browser that places orders without a wallet prompt.
-The wallet authorises the session key with one signature. An account that has already declared its
-eligibility gives that signature right after it connects, and a new account gives it in the setup
-dialog. A session key can trade for at most 24 hours, can never move funds, and is kept in the
-browser's storage until it expires or you disconnect.
+You connect a browser wallet, or a wallet app through WalletConnect. The wallet always signs
+deposits, withdrawals and MONKEY claims. The wallet also always signs subscriptions to senior notes
+and their redemptions.
+
+Orders, bets, cancellations, Cancel all and Close all are signed by a session key. A session key is
+a key held in this browser that places orders without a wallet prompt. The wallet authorises the
+session key with one signature. An account that has already declared its eligibility gives that
+signature right after it connects, and a new account gives it in the setup dialog.
+
+A session key can trade for at most 24 hours, and can never move funds. It is kept in the browser's
+storage until it expires or you disconnect.
 
 Orders are sent at the executable price that the server streams for your account, with your
 maximum slippage. Every request that acts for your account carries an EIP-712 signature over the
@@ -101,33 +132,40 @@ chain id and the vault's address that the build names.
 
 ### Following the operator
 
-The operator who runs the trading server can change, either by an election or by the daily
-rotation of operators. When a connected wallet's reads name a new operator's registered address,
-the console moves to that server without a rebuild. It moves only to an address that the build
-lists, and only once that server has passed every check above. A console that does not list the
-operator in effect stays where it is, and says that it needs updating. A change of the engine's code needs a new console
-release, which pins the new engine release.
+The operator who runs the trading server can change, either by an election or by the daily rotation
+of operators. With a wallet connected, the console reads the operator registry through that wallet.
+When the registry names a new operator's registered address, the console moves to that server
+without a rebuild.
+
+The console moves only to an address that the build lists, and only once that server has passed
+every check above. A console that does not list the current operator stays where it is, and says
+that it needs updating. A change of the engine's code needs a new console release, which pins the
+new engine release.
 
 ### What leaves the browser
 
 The console has no backend of its own. Its Content Security Policy allows connections only to the
 trading server the build names and to each listed candidate, over `https:` and `wss:`. A build with
-a WalletConnect project id also allows WalletConnect's relay and its verification frame. Chain
-reads go through your wallet, never through an RPC endpoint of the console's own. The one exception
-is a development build's faucet, which funds a local Anvil wallet through the RPC address that the
-build names. The console stores your wallet connection, session key, trading preferences and latest
-exit proof in the browser. The `/notices` page lists everything that leaves the browser or is
-stored in it.
+a WalletConnect project id also allows WalletConnect's relay and its verification frame.
+
+Chain reads go through your wallet, never through an RPC endpoint of the console's own. The one
+exception is a development build's faucet. The faucet funds a local Anvil wallet through the RPC
+address that the build names.
+
+The console stores your wallet connection, session key, trading preferences and latest exit proof
+in the browser. The `/notices` page lists everything that leaves the browser or is stored in it.
 
 ### Restricted regions
 
-A request from a restricted country is answered with the static `/restricted` page, which says
-that the console is not available in the visitor's region. The country comes from the header that
-the hosting edge sets from the visitor's IP address, `x-vercel-ip-country` on Vercel. A request
-with no country is served normally. The list of countries is `RESTRICTED_COUNTRIES` in
-[`src/lib/geo-block.ts`](src/lib/geo-block.ts), which names the United States and its territories.
-Because the block follows the IP address, a VPN or proxy bypasses it. The engine requires each
-account to sign an eligibility declaration before it credits a deposit or accepts an order.
+A request from a restricted country is answered with the static `/restricted` page. That page says
+that the console is not available in the visitor's region. The country comes from a header that
+the hosting edge sets from the visitor's IP address. On Vercel, the header is `x-vercel-ip-country`.
+A request with no country is served normally.
+
+The list of countries is `RESTRICTED_COUNTRIES` in [`src/lib/geo-block.ts`](src/lib/geo-block.ts),
+which names the United States and its territories. Because the block follows the IP address, a VPN
+or proxy bypasses it. The engine requires each account to sign an eligibility declaration before it
+credits a deposit or accepts an order.
 
 Search engines are asked not to index the console. Every page carries a `noindex` robots tag and an
 `X-Robots-Tag: noindex, nofollow` header, and `robots.txt` disallows every path.
@@ -144,6 +182,8 @@ cd console
 npm ci
 ```
 
+The commands clone the repository into `console`, and install its locked dependencies.
+
 ## What you get
 
 | Command | Purpose |
@@ -153,7 +193,7 @@ npm ci
 | `npm run build`, `npm start` | The production build, and a server for it |
 | `scripts/dev-local-stack.sh` | A local chain, the vault, one or more trading servers and the console, for trading with a wallet |
 | `scripts/dev-local-stack-ctl.sh` | Drives the local stack's elections, handovers, votes and operator rotation |
-| `scripts/dev-live-client.sh` | Checks that the console's live client refuses tampered, replayed and missing answers |
+| `scripts/dev-live-client.sh` | Checks that the console refuses tampered, replayed and missing answers from a live trading server |
 | `scripts/dev-trading.sh` | Trades against a private development server through the console's own code |
 
 ## Running it
@@ -167,9 +207,9 @@ npm run dev
 ```
 
 The development server prints `✓ Ready` and serves the console at `http://localhost:3000`. To use
-another port, run `npm run dev -- --port 3001`. The console opens on the demo account, under a
-banner saying that the console is a simulation running in your browser and that its prices, trades
-and funds are not real.
+another port, run `npm run dev -- --port 3001`. The console opens on the demo account. A banner says
+that the console is a simulation running in your browser, and that its prices, trades and funds are
+not real.
 
 ### Against an engine development server
 
@@ -180,8 +220,8 @@ engine repository, run:
 cargo run -p engine-node -- run --config config/dev.toml
 ```
 
-The server simulates its enclave, custody and price feeds, and serves its API over TLS at
-`https://127.0.0.1:8080` with a self-signed certificate. Open `https://127.0.0.1:8080/v1/health` in
+The server simulates its enclave, custody and price feeds. It serves its API over TLS at
+`https://127.0.0.1:8080`, with a self-signed certificate. Open `https://127.0.0.1:8080/v1/health` in
 your browser once and accept the certificate, so that the console can fetch from the server and open
 its stream. Then, in this repository, run:
 
@@ -217,16 +257,22 @@ the engine repository beside this one, with its contracts' dependencies installe
 ./scripts/dev-local-stack.sh
 ```
 
-The script starts an Anvil chain on port 8545 with the vault, a MONKEY minter and a mock USDC token, a trading server
-at `https://127.0.0.1:8080` that prices BTC-USD and ETH-USD from live crypto venues, and the console
-at `http://localhost:3000`. It then prints the settings for adding the chain to a browser wallet and
-the key of a funded development wallet. The first run builds the trading server with Cargo, which
-takes several minutes. The stack is up when it prints `==> The local stack is up.` Press Ctrl-C to
-stop everything it started. `ANVIL_PORT`, `API_PORT`, `CONSOLE_PORT`,
-`METRICS_PORT` and `ACCESS_SOURCE_PORT` move its ports.
+The script starts these:
 
-[The local stack](docs/local-stack.md) describes each step, and the options that run the launch
-genesis, an election and handover between two engines, parameter votes, and operator rotation.
+- an Anvil chain on port 8545, with the vault, a MONKEY minter and a mock USDC token;
+- a trading server at `https://127.0.0.1:8080`, which prices BTC-USD and ETH-USD from live crypto
+  venues;
+- the console at `http://localhost:3000`.
+
+It then prints the settings for adding the chain to a browser wallet, and the key of a funded
+development wallet. The first run builds the trading server with Cargo, which takes several
+minutes. The stack is up when it prints `==> The local stack is up.` Press Ctrl-C to stop
+everything it started. `ANVIL_PORT`, `API_PORT`, `CONSOLE_PORT`, `METRICS_PORT` and
+`ACCESS_SOURCE_PORT` move its ports.
+
+[The local stack](docs/local-stack.md) describes each step. It also describes the options that run
+the launch genesis, an election and handover between two engines, parameter votes, and operator
+rotation.
 
 ## Building for a live trading server
 
@@ -253,65 +299,27 @@ values in the bundle:
 
 ## Verifying it
 
-Two scripts check the console's live client against a real development server. Each needs Node.js,
-`curl`, and `ENGINE_DIR`, the path of the engine repository. With `ENGINE_BIN` naming a built
-`engine` binary, the scripts use it; otherwise they build one with Cargo.
+The live client is the part of the console that talks to a live trading server and verifies its
+answers. Two scripts check the live client against a real development server. Each needs Node.js,
+`curl`, and `ENGINE_DIR`, the path of the engine repository.
 
 ```shell
 ENGINE_DIR=../engine scripts/dev-live-client.sh
-```
-
-`dev-live-client.sh` starts a development server on port 8080 and its metrics on port 9464, or on
-`LIVE_CLIENT_API_PORT` and `LIVE_CLIENT_METRICS_PORT` when set, and runs the live client against it
-through a proxy that tampers with answers. It checks that the client's reads equal the server's and
-verify with both signatures, and that the stream's messages are confirmed by the server's
-post-quantum signatures. It also checks that the client refuses a changed byte, a replayed
-response, a missing or altered post-quantum signature on an answer or in the stream, a dropped
-stream message, and a simulated attestation in a production build. It ends with
-`PASS: signed reads verify with both signatures and frames are confirmed; tamper, a bad ML-DSA signature or chain point, replay, gap and mock-in-production are refused`.
-
-```shell
 ENGINE_DIR=../engine scripts/dev-trading.sh
 ```
 
-`dev-trading.sh` also needs Python 3.11 or later and an internet connection, and, with
-`ENGINE_BIN`, the engine's `access_source` example built beside the binary. It starts a private
-development server on port 18080, and trades against it through the console's own code for about
-twenty minutes. A wallet funds itself, declares its eligibility, executes a market order at the
-streamed price, places and cancels a limit order, and closes positions. The script checks that the
-preview of each partial close is a bound that its execution meets, and that the preview of each
-whole close equals its execution. It also trades through a close-out after a restart with moved
-prices. It ends with a line that begins `PASS: funded, declared, filled at the streamed
-quote`. `TRADING_SCENARIO=tiers` runs the volume tier scenario instead, which takes a few minutes.
-`TRADING_SCENARIO=levels` runs the take-profit and stop-loss scenario instead, in which the server
-restarts twice with moved prices so that a stop loss and then a take profit close a position.
-`TRADING_SCENARIO=trails` runs the trailing stop scenario instead, in which a long's trailing stop rises with a higher
-price after a restart, stays where it was when the price falls back, and closes the position once the price falls
-through it.
-`TRADING_SCENARIO=guaranteed` runs the guaranteed stop scenario instead, in which a long's guaranteed stop closes the
-position at exactly its level after a gap and the account pays the premium.
-`TRADING_SCENARIO=subaccounts` runs the sub-accounts scenario instead, on a server whose configuration names a
-sub-account factory: a wallet opens two sub-accounts, moves cash to the first, and trades in it after one wallet
-signature, its withdrawal is refused, and a close-out in it is noticed by name while the main account is in use.
-`TRADING_SCENARIO=oco` runs the one-cancels-other scenario instead, on a server that gives a fresh wallet four working
-order places: a breakout pair is placed and its buy stop fills after a restart, cancelling the sell stop, a pair of
-exits has one leg cancelled from Orders, which cancels both, and a take profit fills and cancels its stop loss.
-`TRADING_SCENARIO=accounts` runs the Accounts page scenario instead, on the same server: the wallet opens two
-sub-accounts, moves cash to the first, is stopped before signing for a transfer under 1 USDC or past its cash,
-reads the server's wording of each refusal, and chooses an account for the terminal to act for.
-`TRADING_SCENARIO=portfolio` runs the portfolio margin scenario instead, in which a BTC-USD and ETH-USD
-hedge earns a margin offset, closing one of its positions alone is refused, a stop order on that
-position is executed when it is triggered, and Close hedge closes the hedge whole.
-`TRADING_SCENARIO=notes` runs the senior notes scenario instead, on a server whose genesis opens the notes: a
-funded wallet is refused a subscription under 10 USDC and one above its cash, subscribes and holds the notes at
-par, and queues a redemption that the redemption queue lists with its due time.
-`TRADING_SCENARIO=bets` runs the bets scenario instead: once the operator sets the volatility levels, the server lists
-BTC-USD's and ETH-USD's daily and weekly questions, a funded wallet buys Yes at the price shown, is refused a bet at a
-moved price, a No against its Yes and a bet past its cash, and sells the bet back in full.
+`dev-live-client.sh` runs the live client through a proxy that tampers with answers. It checks that
+the client refuses a changed byte, a replayed response, a missing or altered post-quantum signature,
+a dropped stream message, and a simulated attestation in a production build.
 
-Neither script loads the browser build. To check how the page loads the verifier, and its Content
-Security Policy, run `npm run dev:live`, or a production build with the same variables, against a
-server.
+`dev-trading.sh` trades against a private development server through the console's own code, for
+about twenty minutes. The script closes part of two positions, and later the rest of each. It checks
+each of those executions against the deal ticket's preview. `TRADING_SCENARIO` runs one of ten
+other scenarios in its place.
+
+[Checking the live client](docs/live-client-checks.md) describes both scripts, their settings and
+ports, what each checks, and every trading scenario. It also says how to check the browser build,
+which neither script loads.
 
 ## Deploying it
 
@@ -338,15 +346,6 @@ host stops applying the rewrite, the same effect comes from a firewall rule in t
 dashboard. The rule matches the request's country against the list and rewrites the path to
 `/restricted`, leaving `/_next/`, `/restricted` and `/robots.txt` unmatched.
 
-### Updating the verifier
-
-`public/engine-verify/` holds the package that the engine's `scripts/build-wasm-verifier.sh`
-writes: `engine_verify_bg.wasm`, its JavaScript glue and types, and `SHA256SUMS`. The package is
-copied in unchanged, and `src/lib/engine/wasm-pin.json` records the engine commit it was built from
-and the hashes of the `.wasm` file and its glue. To update it, build the package in the engine
-repository on x86_64 Linux, the one host on which the engine's build gives the same bytes, copy the
-files over the old ones, and update `wasm-pin.json` with the new commit and hashes.
-
 ## Contributing
 
 Pull requests against `main` are welcome. For a large change, please open an issue first.
@@ -361,6 +360,7 @@ npm run build
 scripts/check-geo-block.sh
 node scripts/check-audit.mjs
 python3 scripts/check-docs.py
+python3 -I scripts/check-prose.py
 ```
 
 - `npm run lint` fails on any warning, and on a source file longer than 300 lines.
@@ -368,10 +368,13 @@ python3 scripts/check-docs.py
   for the unexpired entries in `scripts/audit-exceptions.json`.
 - The documentation check confirms that every relative link in `agents/` and in the root Markdown
   files resolves.
+- The prose check holds each page that starts with the line `<!-- prose-check -->` to at most 30
+  words a sentence and five lines a paragraph, with no contractions.
 - After you change a workflow under `.github/workflows/`, also run `actionlint`.
 
 Text that a trader reads in the console is written as a broker writes help text for its clients,
-in complete, formal sentences that use the standard terms of trading.
+in complete, formal sentences that use the standard terms of trading. This README and the pages
+under `docs/` are written in the same voice.
 
 Commit and pull request titles take the form `[<scopes>] Subject`, where the scopes are `app`,
 `workspace` and `agents`, for example `[app] Show the closing spread cap on the deal ticket`. A pull
