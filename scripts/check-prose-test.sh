@@ -383,6 +383,30 @@ expect nested-quoted-list 0 "" "> > - one
 expect quoted-indented-code 0 "" "> A sentence.
 >
 >     echo \"can't\""
+# A quotation inside a list item keeps the list open, so the item's next paragraph is prose.
+expect quote-in-list-item 1 "4: sentence of 31 words, over 30: One two three four five six ..." "10. A step.
+    > **Warning:** read this first.
+
+    $thirty thirty-one."
+# A quotation in a list item does not end the list, so the next item starts a block of its own.
+expect quote-between-items 0 "" "1. One line.
+   Two lines.
+   Three lines.
+   > A note.
+2. Four lines.
+   Five lines."
+# A \`>\` in indented code is code.
+expect prompt-in-indented-code 0 "" "Some text.
+
+    \$ node
+    > 1 + 1
+    >>> print(\"can't\")"
+# A setext heading inside a quotation is a heading, however deep.
+expect quoted-setext-heading 0 "" "> Can't stop
+> ===
+>
+> > Won't stop
+> > ---"
 
 # A marked page's first line is a comment, which the check leaves out, so its findings keep their lines.
 expect marker 1 "2: sentence of 31 words, over 30: One two three four five six ..." "<!-- prose-check -->

@@ -139,25 +139,30 @@ def fenced_lines(lines):
 
 def setext_lines(lines):
     """The line numbers of setext headings: a paragraph at the margin and the underline below it. Neither
-    the underline nor the paragraph lies in a fenced code block."""
+    the underline nor the paragraph lies in a fenced code block. A heading inside a quotation is read
+    without its quotation marks, at one quotation depth."""
     numbers = set()
     fenced = fenced_lines(lines)
-    for index, line in enumerate(lines[1:], 1):
-        above = lines[index - 1]
+    depths = [line[: len(QUOTES.match(line).group(0)) if QUOTES.match(line) else 0].count(">") for line in lines]
+    bare = [QUOTES.sub("", line) for line in lines]
+    for index in range(1, len(lines)):
+        line, above, depth = bare[index], bare[index - 1], depths[index]
         if (
             index not in fenced
             and index - 1 not in fenced
+            and depths[index - 1] == depth
             and SETEXT_UNDERLINE.match(line)
             and above.strip()
             and above[:1] not in (" ", "\t")
-            and not any(p.match(above) for p in (LIST_ITEM, HEADING, TABLE, RULE, FENCE, QUOTE))
+            and not any(p.match(above) for p in (LIST_ITEM, HEADING, TABLE, RULE, FENCE))
         ):
             start = index - 1
             while (
                 start > 0
                 and start - 1 not in fenced
-                and lines[start - 1].strip()
-                and lines[start - 1][:1] not in (" ", "\t")
+                and depths[start - 1] == depth
+                and bare[start - 1].strip()
+                and bare[start - 1][:1] not in (" ", "\t")
             ):
                 start -= 1
             numbers.update(range(start + 1, index + 2))
@@ -170,6 +175,7 @@ def blocks(lines, unclosed, skip=0):
 
     The line of a code fence still open at the end of the page is left in `unclosed`."""
     block, fence, code, in_list, list_indent, blank = [], None, 0, False, 0, True
+    code_quoted = False
     tables = table_lines(lines)
     headings = setext_lines(lines)
     front = lines[skip : skip + 1] == ["---"] and "---" in (line.strip() for line in lines[skip + 1 :])
@@ -189,16 +195,24 @@ def blocks(lines, unclosed, skip=0):
                 blank = True
                 unclosed.clear()
             continue
-        expanded = unquoted.expandtabs(4)
+        # A quotation opens within its container's indentation; past it, a `>` is part of indented code.
+        raw = line.expandtabs(4)
+        raw_indent = len(raw) - len(raw.lstrip(" "))
+        quoted = QUOTES.match(line) is not None and raw_indent < (list_indent + 4 if in_list else 4)
+        measured = unquoted if quoted else line
+        expanded = measured.expandtabs(4)
         indent = len(expanded) - len(expanded.lstrip(" "))
-        if code and (not unquoted.strip() or indent >= code):
+        empty = not measured.strip()
+        # Indented code goes on while its lines stay inside or outside the quotation it began in.
+        if code and quoted == code_quoted and (empty or indent >= code):
             continue
-        threshold = list_indent + 4 if in_list else 4
-        code = threshold if blank and unquoted.strip() and indent >= threshold else 0
-        blank = not unquoted.strip()
+        threshold = 4 if quoted else (list_indent + 4 if in_list else 4)
+        code = threshold if blank and not empty and indent >= threshold else 0
+        code_quoted = quoted
+        blank = empty
         if code:
             continue
-        outside = unquoted.strip() and unquoted[:1] not in (" ", "\t")
+        outside = line.strip() and line[:1] not in (" ", "\t")
         if opened:
             fence = opened.group(1)
             unclosed.append(number)
@@ -216,7 +230,7 @@ def blocks(lines, unclosed, skip=0):
             # An ordered item other than 1 cannot interrupt a paragraph, so "2019) ..." continues one.
             if item and block and not in_list and re.match(r"\s*\d", text) and not re.match(r"\s*1[.)]", text):
                 item = None
-            in_list = bool(item) or (in_list and unquoted[:1] in (" ", "\t"))
+            in_list = bool(item) or (in_list and line[:1] in (" ", "\t"))
             if item:
                 list_indent = item.end()
             if item and block:

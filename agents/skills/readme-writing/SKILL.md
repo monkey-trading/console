@@ -13,8 +13,8 @@ description: >
 
 # Writing a README and other public pages
 
-Every page that a person outside the project reads is held to one standard. That covers the README,
-any directory's README and the pages under `docs/`. The standard is the one that
+Every page that a person outside the project reads is held to one standard. Such pages are the
+README, any directory's README and the pages under `docs/`. The standard is the one that
 [interface-copy](../../rules/interface-copy.md) sets for the console's help text, which the owner
 has called the best written English in the project.
 
@@ -81,6 +81,8 @@ The owner's example above comes first. These pairs are adapted from this reposit
 | Orders, cancels and the two batches sign with an in-browser session key the wallet authorizes with one signature, straight after a connect for a wallet that has declared and in the setup popup for one that has not, kept in the browser's storage until it expires; deposits, withdrawals and claims always use the wallet. | Deposits, withdrawals and MONKEY claims are always signed by the wallet. Orders, cancellations, Cancel all and Close all are signed by a session key, which is a key held in this browser that places orders without a wallet prompt. The wallet authorises the session key with one signature. |
 | The block follows the visitor's IP address, so a VPN or proxy evades it, and it is not a compliance control on its own: enforcement belongs to the engine node, not to this block. | Because the block follows the IP address, a VPN or proxy bypasses it. The engine requires each account to sign an eligibility declaration before it credits a deposit or accepts an order. |
 | A promotion needs those 200 seconds and two heartbeat slots more (the schedule's heartbeat interval, tolerance and misses set both), so when less than that is left of the turn and another member holds the next one, the command says so and waits for the next turn to begin, at most five minutes, then stops that turn's operator once its engine serves, so a stop never lands on an engine that has yet to take the keys. | A promotion needs those 200 seconds and two more heartbeat slots. The schedule's heartbeat interval, tolerance and number of misses set both values. Another member may hold the next turn while less time than that remains in the current one. The command then says so, and waits for the next turn to begin, which takes at most five minutes. The command stops that turn's operator once its engine is serving, so that a stop never lands on an engine that has not yet taken the keys. |
+
+An After that leaves out a fact of its Before keeps that fact in another section of the same page.
 
 ### Words to use
 
@@ -195,8 +197,8 @@ test it. It uses these sections, in this order:
    two properties that the directory guarantees, such as pure TypeScript with no React or DOM.
 3. **Using it:** the entry points a caller uses, such as modules, functions or components, with a
    short example.
-4. **Layout:** at most a table of its subdirectories or modules, one line each. Never one row per
-   file.
+4. **Layout:** at most a table of its subdirectories or modules, one line each, saying what each is
+   responsible for. Never one row per file.
 5. **Configuration:** the environment variables it reads, with defaults. Leave the section out if
    there are none.
 6. **Testing:** the commands that test it.
@@ -244,7 +246,7 @@ Text that becomes a comment follows [code-comments](../../rules/code-comments.md
 sentences the code needs, not pasted whole.
 
 A page longer than about 300 lines opens, after its first paragraph, with a list of links to its
-`##` sections, so that a reader can go straight to their case. A shorter page has no such list.
+`##` sections, for a reader to go straight to their case. A shorter page has no such list.
 
 ## Other public pages
 
@@ -307,8 +309,9 @@ Follow [writing-style](../../rules/writing-style.md), and also:
 - Put the expected result after the command: what prints, which port listens, or which file appears.
 - Prefer the repository's `npm` scripts and the scripts in `scripts/` to long hand-written
   pipelines.
-- The body of a pull request that changes a public page ends with one line per command it ran and
-  the result. It then names each command it did not run, why, and what ran in its place.
+- A pull request that changes a public page lists each command that its author ran, with its result,
+  after the bullets of its body and before the issue line. It then names each command that was not
+  run, why, and what ran in its place.
 
 That list in the body is the evidence that [Check before it lands](#check-before-it-lands) asks for.
 It is the one exception to the rule in `agent-create-pr` against a test plan in the body.

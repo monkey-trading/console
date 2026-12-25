@@ -199,7 +199,8 @@ matches the current action.
 
 ## Commands
 
-Run from the repo root, with Node.js from `.nvmrc` and npm, and Python 3 for the docs check:
+Run from the repo root, with Node.js from `.nvmrc` and npm, Python 3 for the docs and prose checks,
+and bash and git for the prose check's test:
 
 - Install: `npm ci`
 - Dev server: `npm run dev` (`http://localhost:3000`); against a local engine dev node,
@@ -389,7 +390,7 @@ or editing a README or a page under `docs/`, also load
 - [rules/code-comments.md](rules/code-comments.md) — terse, self-documenting comments; load before writing comments / docs.
 - [rules/keep-agents-index-in-sync.md](rules/keep-agents-index-in-sync.md) — keep the nearest `AGENTS.md` in sync (structure, commands, conventions) with any change in a dir it documents, and keep `next dev`'s managed block out of it; load before changing such a dir.
 - [rules/no-deploy.md](rules/no-deploy.md) — a merge to `main` is a production deploy; never merge, trigger a deploy, or change Vercel settings, environment variables, domains, DNS, or repository settings without explicit per-action approval; load before any merge, deploy, Vercel or DNS change, or secret write.
-- [rules/git-workflow.md](rules/git-workflow.md) — branch naming (`0xjevons/<slug>[-gh<issue>]`) and worktrees under the sibling `console-worktrees/`, a new branch starting with no fix notes, commit approval and `[scopes] Subject` format (`app`, `workspace`, `agents`), no AI signatures, local checks (the docs check on every change, actionlint on a workflow change, and `npm ci`, lint, typecheck, unit tests, build, and `npm audit`; full CI runs on the PR, never publishing steps), force-push with lease; load before creating a branch, committing, pushing, or opening a PR.
+- [rules/git-workflow.md](rules/git-workflow.md) — branch naming (`0xjevons/<slug>[-gh<issue>]`) and worktrees under the sibling `console-worktrees/`, a new branch starting with no fix notes, commit approval and `[scopes] Subject` format (`app`, `workspace`, `agents`), no AI signatures, local checks (the docs and prose checks on every change, the prose check's test on a change to either prose script, actionlint on a workflow change, and `npm ci`, lint, typecheck, unit tests, build, and `npm audit`; full CI runs on the PR, never publishing steps), force-push with lease; load before creating a branch, committing, pushing, or opening a PR.
 
 ### Skills
 
