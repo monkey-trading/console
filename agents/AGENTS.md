@@ -194,7 +194,9 @@ matches the current action.
   commands and deployment notes in step with `package.json`.
 - **docs/** — `local-stack.md`, the local stack's requirements, ports and settings, wallet setup,
   trusted certificates, the launch genesis, and the walkthroughs of an election and handover,
-  parameter votes and operator rotation, which the README links.
+  parameter votes and operator rotation; `live-client-checks.md`, the live client checks and every
+  trading scenario; and `updating-the-verifier.md`, the steps that replace the vendored verifier.
+  The README links each.
 - **LICENSE** — Apache License 2.0.
 
 ## Commands

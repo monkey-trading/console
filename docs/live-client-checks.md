@@ -24,7 +24,8 @@ ENGINE_DIR=../engine scripts/dev-live-client.sh
 `LIVE_CLIENT_API_PORT` and `LIVE_CLIENT_METRICS_PORT` move those ports. The script runs the live
 client against the server through a proxy that tampers with answers.
 
-The script checks that the client's reads equal the server's and verify with both signatures. It
+The script checks that each answer the client reads equals the answer that `curl` fetches from the
+server, and that each answer verifies with both signatures. It
 also checks that the server's post-quantum signatures confirm the stream's messages. The client must
 refuse each of these:
 
@@ -51,8 +52,9 @@ twenty minutes.
 A wallet funds itself, declares its eligibility, executes a market order at the streamed price,
 places and cancels a limit order, and closes positions.
 
-When part of a position is closed, the script checks that the execution is no worse than the limit
-that the preview states. When a whole position is closed, it checks that the execution equals the
+When part of a position is closed, the script checks that the execution is no worse than each
+figure that the preview states as a limit. Those figures are the price, the realised profit or
+loss, the cash moved and the profit fee rate. When a whole position is closed, it checks that the execution equals the
 preview. It also trades through a close-out after a restart with moved prices. It ends with a line
 that begins `PASS: funded, declared, filled at the streamed quote`.
 

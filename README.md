@@ -79,8 +79,9 @@ checks the attestation:
   ML-DSA-65 key must be the vault's signer pair, `checkpointSigner()` and `checkpointSignerPq()`.
   A key that matches only one of the two is another signer.
 
-  Until the vault's release and its signer pair both match, the console reads the server but signs
-  nothing for it.
+  Until a connected wallet has read the vault and found that both match, the console reads the
+  server but signs nothing for it. When the vault names another release or another signer pair, the
+  console rejects the server and shows none of its answers.
 
 The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
 From then on, the console shows an answer only if the enclave signed it for that request with both
@@ -102,6 +103,8 @@ reads the server again from signed answers.
 The checks run in the engine's own verifier, compiled to WebAssembly. The verifier is checked in
 under `public/engine-verify/`, and pinned by SHA-256 in `src/lib/engine/wasm-pin.json`.
 `npm run build` refuses a package whose hashes do not match.
+[Updating the verifier](docs/updating-the-verifier.md) describes how to replace the verifier with a
+newer build.
 
 A development server simulates its enclave, and its attestation proves nothing. A `live` build
 refuses such an attestation. A `live-dev` build accepts one only from the servers that its build
@@ -129,8 +132,9 @@ chain id and the vault's address that the build names.
 ### Following the operator
 
 The operator who runs the trading server can change, either by an election or by the daily rotation
-of operators. When the operator registry, read through a connected wallet, names a new operator's
-registered address, the console moves to that server without a rebuild.
+of operators. With a wallet connected, the console reads the operator registry through that wallet.
+When the registry names a new operator's registered address, the console moves to that server
+without a rebuild.
 
 The console moves only to an address that the build lists, and only once that server has passed
 every check above. A console that does not list the current operator stays where it is, and says
@@ -188,7 +192,7 @@ The commands clone the repository into `console`, and install its locked depende
 | `npm run build`, `npm start` | The production build, and a server for it |
 | `scripts/dev-local-stack.sh` | A local chain, the vault, one or more trading servers and the console, for trading with a wallet |
 | `scripts/dev-local-stack-ctl.sh` | Drives the local stack's elections, handovers, votes and operator rotation |
-| `scripts/dev-live-client.sh` | Checks that the console's live client refuses tampered, replayed and missing answers |
+| `scripts/dev-live-client.sh` | Checks that the console refuses tampered, replayed and missing answers from a live trading server |
 | `scripts/dev-trading.sh` | Trades against a private development server through the console's own code |
 
 ## Running it
@@ -308,7 +312,8 @@ the client refuses a changed byte, a replayed response, a missing or altered pos
 a dropped stream message, and a simulated attestation in a production build.
 
 `dev-trading.sh` trades against a private development server through the console's own code, for
-about twenty minutes. It checks each closing of part or all of a position against its preview.
+about twenty minutes. Each time that part or all of a position is closed, the script checks the
+execution against the deal ticket's preview.
 `TRADING_SCENARIO` runs one of ten other scenarios in its place.
 
 [Checking the live client](docs/live-client-checks.md) describes both scripts, their settings and
@@ -339,11 +344,6 @@ provider's settings.
 host stops applying the rewrite, the same effect comes from a firewall rule in the host's
 dashboard. The rule matches the request's country against the list and rewrites the path to
 `/restricted`, leaving `/_next/`, `/restricted` and `/robots.txt` unmatched.
-
-### Updating the verifier
-
-[Updating the verifier](docs/updating-the-verifier.md) describes how to replace the engine's
-verifier in `public/engine-verify/` with a newer build.
 
 ## Contributing
 
