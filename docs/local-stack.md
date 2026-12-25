@@ -86,7 +86,8 @@ With Massive's or Alpaca's key, the trading server also loads that vendor's bars
 the vendor quotes, as [Market-data vendor keys](#market-data-vendor-keys) describes. A knock-out
 market shows its underlying's history.
 
-The server's marks answers label each seeded bar `seeded_from_provider`. Its log records each
+The trading server labels each seeded bar `seeded_from_provider` in the chart history that it
+returns. Its log records each
 market's backfill as the backfill completes or fails. A chart opened before its market's history
 has loaded shows that history once the page is reloaded.
 
@@ -107,9 +108,9 @@ effect. With the two-engine option, a handover moves trading to the second engin
 candidate's key pair stays in effect.
 
 The stack runs the worker against the serving engine, with the key pair that the engine has in
-effect. It starts the worker again whenever the engine or the key pair changes. A level that the
-outgoing key pair signs while the pair in effect changes is rejected. The worker under the next key
-pair then sets the level again.
+effect. It starts the worker again whenever the engine or the key pair changes. When the key pair
+in effect changes, a level that the outgoing key pair has just signed is rejected. The worker under
+the next key pair then sets the level again.
 
 ### The summary
 
@@ -516,9 +517,10 @@ nothing. With `ROTATION=1`, a passed fast-path change takes effect at once as a 
 lapses after three minutes, or after `RESTRICTION_TTL`. A normal change waits seven days of the
 engine's clock, which a local stack cannot move.
 
-As after a handover, the chain's clock is ahead of the engines' clocks, by eight days in this
-option, so withdrawals do not pay. Once a schedule exists, closing a registry period adopts a
-rotation set rather than electing an operator, so `elect` and `handover` do not apply.
+With `GOVERNANCE=1` and without `ROTATION=1`, the chain's clock is eight days ahead of the engines'
+clocks, as after a handover, so withdrawals do not pay. Once a schedule exists, closing a registry
+period adopts a rotation set rather than electing an operator, so `elect` and `handover` do not
+apply.
 
 A proposal's voting window runs on the chain's clock, while the Governance tab counts it down on
 the engine's clock. The tab therefore shows about eight days more than remain, and the contract

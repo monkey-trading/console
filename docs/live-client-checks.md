@@ -1,9 +1,16 @@
 <!-- prose-check -->
 # Checking the live client
 
-Two scripts check the console's live client against a real engine development server. This page
-describes what each script does, what it needs, and how it reports its result. Each script needs
-Node.js 24, the version in `.nvmrc`, `curl`, and `ENGINE_DIR`, the path of the engine repository.
+The live client is the part of the console that talks to a live trading server and verifies its
+answers. Two scripts check the live client against a real engine development server. This page
+describes what each script does, what it needs, and how it reports its result.
+
+Each script needs these:
+
+- Node.js 24, the version in `.nvmrc`;
+- `curl`;
+- `ENGINE_DIR`, set to the path of the engine repository.
+
 When `ENGINE_BIN` names a built `engine` binary, the scripts use it. Otherwise they build one with
 Cargo.
 
@@ -42,10 +49,12 @@ development server on port 18080, and trades against it through the console's ow
 twenty minutes.
 
 A wallet funds itself, declares its eligibility, executes a market order at the streamed price,
-places and cancels a limit order, and closes positions. The script checks that the preview of each
-partial close is a bound that its execution meets. It also checks that the preview of each whole
-close equals its execution. It also trades through a close-out after a restart with moved prices.
-It ends with a line that begins `PASS: funded, declared, filled at the streamed quote`.
+places and cancels a limit order, and closes positions.
+
+When part of a position is closed, the script checks that the execution is no worse than the limit
+that the preview states. When a whole position is closed, it checks that the execution equals the
+preview. It also trades through a close-out after a restart with moved prices. It ends with a line
+that begins `PASS: funded, declared, filled at the streamed quote`.
 
 Set `TRADING_SCENARIO` to run one of these scenarios in place of the default one. For example, to
 run the volume tier scenario:
@@ -63,7 +72,7 @@ The scenarios are these:
 | `trails` | The trailing stop scenario. A long's trailing stop rises with a higher price after a restart, and stays where it was when the price falls back. It closes the position once the price falls through it. |
 | `guaranteed` | The guaranteed stop scenario. A long's guaranteed stop closes the position at exactly its level after a gap, and the account pays the premium. |
 | `subaccounts` | The sub-accounts scenario, on a server whose configuration names a sub-account factory. A wallet opens two sub-accounts, moves cash to the first sub-account, and trades in it after one wallet signature. A withdrawal from the sub-account is rejected. A close-out in the sub-account is noticed by name while the main account is in use. |
-| `oco` | The one-cancels-other scenario, on a server that gives a fresh wallet four working order places. A breakout pair is placed, and its buy stop fills after a restart, which cancels the sell stop. One leg of a pair of exits is cancelled from Orders, which cancels both. A take profit fills and cancels its stop loss. |
+| `oco` | The one-cancels-other scenario, on a server that gives a fresh wallet four working order places. A breakout pair is placed. Its buy stop fills after a restart, and that fill cancels the sell stop. One leg of a pair of exits is cancelled from Orders, which cancels both. A take profit fills and cancels its stop loss. |
 | `accounts` | The Accounts page scenario, on a server whose configuration names a sub-account factory, as in the sub-accounts scenario. The wallet opens two sub-accounts and moves cash to the first. It is stopped before signing for a transfer under 1 USDC, or one past its cash. It reads the server's wording of each rejection, and chooses an account for the terminal to act for. |
 | `portfolio` | The portfolio margin scenario. A BTC-USD and ETH-USD hedge earns a margin offset, and closing one of its positions alone is rejected. A stop order on that position is executed when it is triggered, and Close hedge closes the hedge whole. |
 | `notes` | The senior notes scenario, on a server whose genesis opens the notes. A subscription under 10 USDC from a funded wallet is rejected. A subscription larger than the wallet's cash is rejected too. The wallet then subscribes, holds the notes at par, and queues a redemption, which the redemption queue lists with its due time. |

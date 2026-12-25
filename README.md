@@ -79,7 +79,8 @@ checks the attestation:
   ML-DSA-65 key must be the vault's signer pair, `checkpointSigner()` and `checkpointSignerPq()`.
   A key that matches only one of the two is another signer.
 
-  Until both of these checks pass, the console reads the server but signs nothing for it.
+  Until the vault's release and its signer pair both match, the console reads the server but signs
+  nothing for it.
 
 The attestation names two keys of the enclave: an ECDSA key and an ML-DSA-65 post-quantum key.
 From then on, the console shows an answer only if the enclave signed it for that request with both
@@ -127,9 +128,9 @@ chain id and the vault's address that the build names.
 
 ### Following the operator
 
-The operator who runs the trading server can change, either by an election or by the daily
-rotation of operators. When a connected wallet's reads name a new operator's registered address,
-the console moves to that server without a rebuild.
+The operator who runs the trading server can change, either by an election or by the daily rotation
+of operators. When the operator registry, read through a connected wallet, names a new operator's
+registered address, the console moves to that server without a rebuild.
 
 The console moves only to an address that the build lists, and only once that server has passed
 every check above. A console that does not list the current operator stays where it is, and says
@@ -293,7 +294,8 @@ values in the bundle:
 
 ## Verifying it
 
-Two scripts check the console's live client against a real development server. Each needs Node.js,
+The live client is the part of the console that talks to a live trading server and verifies its
+answers. Two scripts check the live client against a real development server. Each needs Node.js,
 `curl`, and `ENGINE_DIR`, the path of the engine repository.
 
 ```shell
@@ -306,7 +308,7 @@ the client refuses a changed byte, a replayed response, a missing or altered pos
 a dropped stream message, and a simulated attestation in a production build.
 
 `dev-trading.sh` trades against a private development server through the console's own code, for
-about twenty minutes. It checks each partial and whole close of a position against its preview.
+about twenty minutes. It checks each closing of part or all of a position against its preview.
 `TRADING_SCENARIO` runs one of ten other scenarios in its place.
 
 [Checking the live client](docs/live-client-checks.md) describes both scripts, their settings and
@@ -340,14 +342,8 @@ dashboard. The rule matches the request's country against the list and rewrites 
 
 ### Updating the verifier
 
-`public/engine-verify/` holds the package that the engine's `scripts/build-wasm-verifier.sh`
-writes: `engine_verify_bg.wasm`, its JavaScript glue and types, and `SHA256SUMS`. The package is
-copied in unchanged. `src/lib/engine/wasm-pin.json` records the engine commit it was built from,
-and the hashes of the `.wasm` file and its glue.
-
-To update the verifier, build the package in the engine repository on x86_64 Linux. That is the one
-host on which the engine's build gives the same bytes. Copy the files over the old ones, and update
-`wasm-pin.json` with the new commit and hashes.
+[Updating the verifier](docs/updating-the-verifier.md) describes how to replace the engine's
+verifier in `public/engine-verify/` with a newer build.
 
 ## Contributing
 
