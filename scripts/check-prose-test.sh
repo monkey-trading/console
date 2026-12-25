@@ -408,6 +408,45 @@ expect quoted-setext-heading 0 "" "> Can't stop
 > > Won't stop
 > > ---"
 
+# Code that ends at a quotation's edge leaves the next line to start a block, so indented text is code.
+expect code-out-of-quote 0 "" ">     echo one
+>
+    echo \"can't\""
+expect code-out-of-quote-unspaced 0 "" ">     echo one
+    echo \"can't\""
+expect code-into-quote 0 "" "Some text.
+
+    echo one
+>     echo \"can't\""
+# A setext heading's paragraph stops at the heading before it, so the line above that is prose.
+expect setext-after-heading 1 "1: contraction: can't" "> The server can't finish.
+> # Status
+> Next steps
+> ==="
+# Text that continues a list item lazily is the item's, and an underline cannot continue it.
+expect lazy-setext-in-list 1 "2: contraction: can't" "> 1. A step.
+> The server can't finish.
+> ==="
+# A \`>\` indented four columns is text, so it makes no underline.
+expect indented-quote-mark 1 "1: contraction: can't" "> The server can't finish.
+    > ==="
+# A quoted list keeps its indentation, so a continuation paragraph is prose and each item is a block.
+expect quoted-list-continuation 1 "3: contraction: can't" "> 10. A step.
+>
+>     The server can't finish."
+expect quoted-list-items 0 "" "> 1. One line.
+>    Two lines.
+>    Three lines.
+> 2. Four lines.
+>    Five lines.
+>    Six lines."
+expect nested-quoted-list-items 0 "" "> > 1. One line.
+> >    Two lines.
+> >    Three lines.
+> > 2. Four lines.
+> >    Five lines.
+> >    Six lines."
+
 # A marked page's first line is a comment, which the check leaves out, so its findings keep their lines.
 expect marker 1 "2: sentence of 31 words, over 30: One two three four five six ..." "<!-- prose-check -->
 $thirty extra."
