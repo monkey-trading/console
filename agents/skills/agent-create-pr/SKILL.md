@@ -75,8 +75,10 @@ marked ready, may not.
 ## Body
 
 The PR squashes into one commit, so its title and body become that commit message. Shape: a short
-overview, then `-` bullets, then the issue line — nothing else. No test plan, no review
-checklist, no restatement of the diff.
+overview, then `-` bullets, then the issue line — nothing else. No test plan, no review checklist,
+no restatement of the diff. The one exception: a PR that changes a public page lists the commands
+its author ran, after the bullets and before the issue line, as
+[readme-writing](../readme-writing/SKILL.md#commands) asks.
 
 - **Overview** — a few sentences on *why*: the cause and the constraint that shapes the design,
   whatever the diff cannot say for itself. Drop it when the bullets already carry the whole story.

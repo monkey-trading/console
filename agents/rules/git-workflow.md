@@ -60,8 +60,11 @@ CI on the PR.
 
 - Take the validation commands of the `.github/workflows/` jobs the change can affect and run
   them, each exiting zero. In `.github/workflows/ci.yaml` those are the `docs` job's
-  `python3 scripts/check-docs.test.py` and `python3 scripts/check-docs.py`, run for every change,
-  since moving or renaming a file can break a link as surely as editing a page; for a change under
+  `python3 scripts/check-docs.test.py`, `python3 scripts/check-docs.py` and
+  `python3 -I scripts/check-prose.py`, run for every change, since moving or renaming a file can
+  break a link as surely as editing a page, and an edit to a marked page can break its prose; for a
+  change to either prose script, the `docs` job's
+  `scripts/check-prose-test.sh`; for a change under
   `agents/skills/agent-code-review/scripts/`, the `review-delta` job's
   `agents/skills/agent-code-review/scripts/review-delta-test.sh`; and, for a change under
   `.github/workflows/`, the `workflows` job's actionlint, at the version `ci.yaml` pins.
