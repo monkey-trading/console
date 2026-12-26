@@ -476,6 +476,43 @@ expect quoted-sublist-outer-list 1 "4: contraction: can't" "10. A step.
 
     The server can't finish."
 
+# Quotations and lists nest as GitHub renders them: each line is read against the quotations and list items
+# open above it. A `>` indented four columns past a quoted paragraph continues it as text, so no heading follows.
+expect indented-quote-mark-continues 1 "1: contraction: can't" "> The server can't finish.
+    > ==="
+
+# A line that lazily continues a quoted list item's paragraph keeps the quotations and the item open.
+expect lazy-line-in-quoted-item 1 "5: contraction: can't" "10. A step.
+    > > 1. Inner.
+    Lazy continuation.
+    > >
+    > >     The server can't finish."
+
+# A quotation at the margin closes the list above it, so indented code after it is code.
+expect margin-quote-closes-list 0 "" "10. A step.
+
+> 1. A quoted step.
+
+    echo \"can't\""
+
+# An ordered item other than 1 starts a list after indented code, and its lazy line is no heading.
+expect item-after-code 1 "3: contraction: can't" "    echo one
+2. A step.
+The server can't finish.
+==="
+
+# An item numbered 01 starts at 1, so it interrupts a paragraph.
+expect zero-padded-item-interrupts 1 "1: contraction: can't" "The server can't finish.
+01. A step.
+Next steps
+==="
+
+# An item that holds a heading has no open paragraph, so a line at the margin after it leaves the list.
+expect heading-item-then-margin 0 "" "1. # Status
+Outside paragraph.
+
+    echo \"can't\""
+
 # A marked page's first line is a comment, which the check leaves out, so its findings keep their lines.
 expect marker 1 "2: sentence of 31 words, over 30: One two three four five six ..." "<!-- prose-check -->
 $thirty extra."
