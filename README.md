@@ -363,7 +363,8 @@ python3 scripts/check-docs.py
 python3 -I scripts/check-prose.py
 ```
 
-- `npm run lint` fails on any warning, and on a source file longer than 300 lines.
+- `npm run lint` fails on any warning, and on a source file with more than 300 lines of code.
+  Comment lines do not count, and blank lines outside comments do.
 - `node scripts/check-audit.mjs` runs `npm audit` and fails on a high or critical advisory, except
   for the unexpired entries in `scripts/audit-exceptions.json`.
 - The documentation check confirms that every relative link in `agents/` and in the root Markdown

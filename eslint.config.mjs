@@ -14,8 +14,10 @@ export default defineConfig([
   jsxA11y.flatConfigs.strict,
   {
     rules: {
-      // Every source file, tests included, stays under 300 lines; split rather than exempt.
-      "max-lines": ["error", 300],
+      // Every source file, including tests, holds at most 300 lines of code. Comment lines do not count, so that
+      // comments can be as long as plain writing needs. A blank line outside a comment counts. Split a long file
+      // rather than exempting it.
+      "max-lines": ["error", { max: 300, skipComments: true }],
       // Narrow instead; an absence our own code cannot produce throws an Error.
       "@typescript-eslint/no-non-null-assertion": "error",
       // As strict, except that a scrolling `log` may take focus, so the keyboard can scroll it in

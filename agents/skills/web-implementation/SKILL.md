@@ -469,10 +469,12 @@ Import groups appear in this order, separated by a blank line.
 
 ## File line cap and module splits
 
-Source files (`.ts`, `.tsx`, `.mjs`), tests included, are capped at 300 lines, enforced by ESLint's
-core `max-lines` rule (`"max-lines": ["error", 300]`, which counts blank lines and comments) in
-`eslint.config.mjs`, which `npm run lint` and CI run. Prefer splitting over exempting: an
-`eslint-disable` for `max-lines` needs the owner's approval.
+Each source file may hold at most 300 lines of code. The cap covers `.ts`, `.tsx` and `.mjs` files, including
+tests. ESLint's core `max-lines` rule sets it in `eslint.config.mjs`, as
+`"max-lines": ["error", { max: 300, skipComments: true }]`. `npm run lint` and CI run that rule. Comment lines do
+not count, so a file's comments can be as long as plain writing needs. A blank line outside a comment counts.
+`src/line-cap.test.ts` tests the rule. Prefer splitting over exempting. An `eslint-disable` for `max-lines`
+needs the owner's approval.
 
 ### How to split
 
