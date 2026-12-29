@@ -46,9 +46,10 @@ Load on request before creating a branch, committing, pushing, or opening or upd
     `next.config.ts`, `tsconfig.json`, lint and test config, `.nvmrc`, `.npmrc`, `.gitignore` — the
     README and LICENSE, `.github/`, and `scripts/`), `[agents]` (`agents/` and the root
     `AGENTS.md` / `CLAUDE.md` links) — e.g. `[app,workspace]`.
-  - Subject: imperative, specific, ≤ 72 chars including the tag, no trailing period.
-  - Bullets use `-`, never `*`, and start with a verb such as `Add`, `Update`, `Fix`, `Remove`, or
-    `Refactor`; logical changes, not file-by-file detail.
+  - Subject: imperative, specific, in plain words, ≤ 72 chars including the tag, no trailing period.
+  - Bullets use `-`, never `*`. Each is a complete sentence that starts with a verb such as `Add`,
+    `Update`, `Fix`, `Remove`, or `Refactor`, and describes a logical change, not file-by-file detail.
+  - The subject and bullets follow [plain-writing](plain-writing.md).
   - State what the commit does; no narration of discussion, design history, or review.
 - No AI signatures anywhere — commits, PR titles and bodies, GitHub comments, or site metadata: no
   `Co-Authored-By`, `Generated with`, or tool badges.

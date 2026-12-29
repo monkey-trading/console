@@ -126,23 +126,24 @@ change:
 
 ## Reply format
 
-**One short sentence: that it is fixed, and how.** Pushing back owes a reason and still fits in two
-sentences.
+**One or two complete sentences: that it is fixed, and how.** Pushing back owes a reason and still fits
+in two sentences.
 
 ```
-Fixed — every effect's cleanup undoes its setup, so StrictMode's second run starts no second timer.
-```
-
-```
-The same unlabelled input is already on main, so it predates this PR. Happy to file it separately.
+The timer leak is fixed. Every effect's cleanup undoes its setup, so StrictMode's second run starts no second timer.
 ```
 
 ```
-The wrapper would have one caller here, so leaving the call inline. Shout if you want it anyway.
+The same unlabelled input is already on main, so this PR did not introduce it. A separate issue can track it.
 ```
 
-Replies follow [writing-style](../../rules/writing-style.md). No commit SHAs, branch names, severity
-tags, headings, lists, code blocks, restating the comment, or AI signature.
+```
+The wrapper would have one caller here, so the call stays inline. Say if you want the wrapper anyway.
+```
+
+Replies follow [writing-style](../../rules/writing-style.md) and
+[plain-writing](../../rules/plain-writing.md). No commit SHAs, branch names, severity tags, headings, lists,
+code blocks, restating the comment, or AI signature.
 
 ## Fixing and verifying
 
@@ -179,7 +180,7 @@ Number every item and keep the numbers in later discussion:
    Severity: Medium — the missing cleanup leaks a timer each time the panel remounts.
    Changes: Every effect's cleanup undoes its setup — the ticker clears its interval, and the
    observer and listener it adds are removed.
-   Reply: Fixed — every effect's cleanup undoes its setup, so StrictMode's second run starts no second timer.
+   Reply: The timer leak is fixed. Every effect's cleanup undoes its setup, so StrictMode's second run starts no second timer.
 ```
 
 After the items, show every proposed commit message, then the exact updated PR description or
