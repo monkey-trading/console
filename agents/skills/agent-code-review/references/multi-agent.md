@@ -58,14 +58,12 @@ that names the captured diff means all three, with the surrounding source read a
 the prompt says which one is the residual and which is context. A delta round also gives each reviewer and
 each validator `.reviewed.pr.body` and `.reviewed.commits`, and permits them to read both.
 
-Launch every reviewer in a **fresh** [ask-agent](../../ask-agent/SKILL.md)
-session concurrently after saving `.branch.diff` or `.pr.diff`. Give each
-reviewer only that captured diff, with `.pr.body` and `.commits` where they exist, so it grades their text by
-plain-writing. Do not provide a session ID,
-current-conversation context, or another agent's output. Each requested level
-launches two independent review processes: one Claude and one Codex. Save each
-response as `initial-<reviewer>.md`. Name each `<reviewer>`
-`<provider>-<level>`, for example `claude-high` or `codex-low`.
+Launch every reviewer in a **fresh** [ask-agent](../../ask-agent/SKILL.md) session concurrently after saving
+`.branch.diff` or `.pr.diff`. Give each reviewer only that captured diff, and `.pr.body` and `.commits` where
+they exist. The reviewer grades the text of `.pr.body` and `.commits` by plain-writing. Do not provide a
+session ID, current-conversation context, or another agent's output. Each requested level launches two
+independent review processes: one Claude and one Codex. Save each response as `initial-<reviewer>.md`. Name
+each `<reviewer>` `<provider>-<level>`, for example `claude-high` or `codex-low`.
 
 After all independent reviews complete, resume every reviewer's own session
 concurrently. Give it the source diff, `.pr.body` and `.commits` where they exist, and every
