@@ -143,7 +143,7 @@ matches the current action.
   `agentRules: false`, so `next dev` leaves this index alone, and `devIndicators: false`, so its
   overlay does not cover the terminal.
 - **eslint.config.mjs** — ESLint flat config: `@eslint/js`, `typescript-eslint`, `react-hooks`, and
-  `jsx-a11y` strict, which lets a scrolling `log` or `tabpanel` take focus; the 300-line `max-lines` cap; and no
+  `jsx-a11y` strict, which lets a scrolling `log` or `tabpanel` take focus; the `max-lines` cap on each file's length; and no
   non-null assertions. `npm run lint` allows no warnings.
 - **tsconfig.json** — `strict` and `noUncheckedIndexedAccess`; `@/*` maps to `src/*`.
 - **vitest.config.ts** — runs `src/**/*.test.ts` in the Node environment.
