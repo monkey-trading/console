@@ -8,6 +8,11 @@ Load on request before changing anything in a directory that carries an `AGENTS.
 - The index is `AGENTS.md` and/or `CLAUDE.md`. When `CLAUDE.md` is a symlink to `AGENTS.md` (the common setup here), edit that one file — both names resolve to it. Don't duplicate content across them.
 - `next dev` writes a managed block into `AGENTS.md` unless `next.config.ts` sets `agentRules: false`. Keep that setting, and never commit the block: the index is curated by hand.
 - Before finishing a change, re-read the enclosing index and fix whatever no longer matches.
+- Write the index by [plain-writing](plain-writing.md)'s agent-index section. An entry says what a directory
+  is for, the conventions that span it, and where its detail is. A rule or a limit goes in the documentation
+  of the code that implements it, never in the index. A new module changes the index only when the entry's
+  list of areas changes. When a change alters a rule or a limit that an entry still states, the change moves
+  it into the documentation of the module that implements it. The entry then names that module.
 
 Triggers:
 

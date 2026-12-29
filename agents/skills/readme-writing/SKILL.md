@@ -122,8 +122,9 @@ Write for two readers, in this order:
    it. Everything they need for their case is under one heading, in the order they will do it.
 
 A maintainer who already knows the code is not the audience. Their reference is the code, its TSDoc
-comments and `agents/AGENTS.md`. The agent index is written for agents in a compressed style. Read
-it for facts, never for voice.
+comments and `agents/AGENTS.md`. Those follow
+[plain-writing](../../rules/plain-writing.md). An index entry or comment not yet rewritten to plain-writing is
+still compressed, so read such text for facts, never for voice.
 
 ## The model: go-ethereum's README
 

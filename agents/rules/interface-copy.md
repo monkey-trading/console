@@ -2,7 +2,8 @@
 
 Load before writing or reviewing any text a trader reads in the app: labels, tooltips, notices,
 errors, empty states, buttons, page and section intros, and `aria-label`s. This covers text built in
-code too, such as a message assembled from figures in `src/lib/`.
+code too, such as a message assembled from figures in `src/lib/`. Text an engineer reads, such as code
+comments, issues and pull requests, follows [plain-writing](plain-writing.md) instead.
 
 **Rule**: write as an experienced broker writes help text for its clients. Explain in complete,
 professional sentences, using the standard terms of trading.
