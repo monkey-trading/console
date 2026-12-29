@@ -46,7 +46,9 @@ selects multi-agent mode. A severity filter alone does not select a review level
   - `.change.diff`, the change itself in context, from [scripts/review-change.sh](scripts/review-change.sh);
   - `.reviewed.diff`, the full reviewed diff (`<reviewed-base>...<reviewed-head>`), for context;
   - `.pr.body`, the PR description;
-  - `.commits`, the message of every commit on the branch.
+  - `.commits`, the message of every commit on the branch;
+  - `.reviewed.pr.body` and `.reviewed.commits`, the description and the commit messages that the reviewed
+    round saved, copied from that round's run directory.
 
   `scope.md` records both base and head pairs and the stand-in head. The round reads source at the new head,
   and the next re-check starts from its new base and head. Save the files with:
@@ -65,6 +67,8 @@ selects multi-agent mode. A severity filter alone does not select a review level
   git diff <reviewed-base>...<reviewed-head> > <run-dir>/.reviewed.diff
   gh pr view <branch> --json body --jq .body > <run-dir>/.pr.body
   git log --right-only --format='%B' <new-base>...<new-head> > <run-dir>/.commits
+  cp <reviewed-run-dir>/.pr.body <run-dir>/.reviewed.pr.body
+  cp <reviewed-run-dir>/.commits <run-dir>/.reviewed.commits
   ```
 
 Honor a user-provided base ref, path subset, or commit range exactly. In PR scope, re-check the
@@ -291,7 +295,9 @@ finding is fixed by class before the next round.
     Critical or High. The loop then ends once those Mediums are fixed and re-checked.
   - The re-check is one delta round over the changed passages. Its reviewed base and head are those of the
     round that accepted the writing Mediums. A changed passage can be in a file, the PR description or a
-    commit message. The round's reviewers check that each passage keeps every fact and meets the standard.
+    commit message. The round's reviewers compare each rewritten passage with its earlier text in
+    `.reviewed.diff`, `.reviewed.pr.body` or `.reviewed.commits`. They check that each passage keeps every
+    fact and meets the standard.
   - A writing Medium that the delta round accepts is fixed in turn. The owning agent then checks that last
     fix in current-agent mode, confirming that each changed passage keeps every fact, and records that
     check in the round log.
