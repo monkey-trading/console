@@ -126,8 +126,8 @@ change:
 
 ## Reply format
 
-**One or two complete sentences: that it is fixed, and how.** Pushing back owes a reason and still fits
-in two sentences.
+**A reply is one or two complete sentences that say the comment is fixed, and how.** Pushing back owes a
+reason and still fits in two sentences.
 
 ```
 The timer leak is fixed. Every effect's cleanup undoes its setup, so StrictMode's second run starts no second timer.
@@ -142,8 +142,8 @@ The wrapper would have one caller here, so the call stays inline. Say if you wan
 ```
 
 Replies follow [writing-style](../../rules/writing-style.md) and
-[plain-writing](../../rules/plain-writing.md). No commit SHAs, branch names, severity tags, headings, lists,
-code blocks, restating the comment, or AI signature.
+[plain-writing](../../rules/plain-writing.md). A reply carries no commit SHA, branch name, severity tag,
+heading, list, code block or AI signature, and does not restate the comment.
 
 ## Fixing and verifying
 

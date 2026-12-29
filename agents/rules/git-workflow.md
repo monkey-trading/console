@@ -46,7 +46,8 @@ Load on request before creating a branch, committing, pushing, or opening or upd
     `next.config.ts`, `tsconfig.json`, lint and test config, `.nvmrc`, `.npmrc`, `.gitignore` — the
     README and LICENSE, `.github/`, and `scripts/`), `[agents]` (`agents/` and the root
     `AGENTS.md` / `CLAUDE.md` links) — e.g. `[app,workspace]`.
-  - Subject: imperative, specific, in plain words, ≤ 72 chars including the tag, no trailing period.
+  - The subject is imperative, specific and in plain words. It has at most 72 characters including the tag,
+    and no full stop at the end.
   - Bullets use `-`, never `*`. Each is a complete sentence that starts with a verb such as `Add`,
     `Update`, `Fix`, `Remove`, or `Refactor`, and describes a logical change, not file-by-file detail.
   - The subject and bullets follow [plain-writing](plain-writing.md).
