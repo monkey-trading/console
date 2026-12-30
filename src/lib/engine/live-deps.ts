@@ -15,7 +15,10 @@ export interface LiveDeps {
   heartbeatMs: number;
   /** The version of signed answer and stream frame the deployment asks this node for; 1 when absent. At 2 the client never reads the node in version 1. */
   answerVersion?: 1 | 2;
-  /** Where the history each verified version 2 answer and frame names is held; a client of its own when absent. One held above the client survives a move to another node. */
+  /**
+   * Where the histories that verified version 2 answers and frames name are held. When it is absent, the client holds them in a store of its own.
+   * A store given here outlives the client, so it survives a move to another node.
+   */
   evidence?: HistoryEvidence;
   /** Loads the verifier; called once, when the node is first trusted. */
   loadVerifier(): Promise<Verifier>;

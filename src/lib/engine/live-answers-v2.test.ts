@@ -49,12 +49,21 @@ describe("a deployment that marks the server as serving version 2", () => {
     for (const evidence of held) expect(evidence.history.inner).toMatch(/^0x[0-9a-f]{64}$/);
   });
 
-  it("holds a signed refusal and an answer it then refuses, since what the key signed is evidence either way", async () => {
+  it("holds the history of a signed refusal, which the console shows as a refusal", async () => {
     const { client, node: server } = node();
+    await client.house();
     server.head = { ...HEAD, seq: 1_400 };
     server.madeUp("/v1/house", 403, '{"error":"no"}', 1_402);
     await expect(client.house()).rejects.toMatchObject({ status: 403 });
-    expect(client.evidence.all().map((evidence) => evidence.history.head.seq)).toContain("1400");
+    expect(client.evidence.all().filter((e) => e.history.head.seq === "1400").map((e) => e.source)).toEqual([{ kind: "answer", method: "GET", pathAndQuery: "/v1/house", seq: 1_402 }]);
+  });
+
+  it("holds the history of an answer that verified and that the console then refuses for the device's clock", async () => {
+    const kit = setup({ answerVersion: 2, nowMs: 5_000_000_000_000 });
+    kit.node.head = HEAD;
+    kit.node.madeUp("/v1/house", 200, BODY, 1_302);
+    await expect(kit.client.house()).rejects.toThrow();
+    expect(kit.client.evidence.all().length).toBeGreaterThan(0);
   });
 
   it("never reads the server in version 1: an answer whose version header was stripped in transit is refused", async () => {

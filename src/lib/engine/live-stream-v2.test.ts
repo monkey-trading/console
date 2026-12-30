@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { connection, connectionV2, send, sendOf, started } from "./live-stream-kit";
 import { MOCK_PQ_KEY_ID } from "./test-kit";
+import { enclaveFrames } from "./test-frames";
 import { VECTORS } from "./test-vectors";
 
 describe("a version 2 stream", () => {
@@ -22,22 +23,29 @@ describe("a version 2 stream", () => {
     const held = t.evidence.all();
     expect(held.map((e) => e.history.head.seq)).toEqual(["1204", "1206"]);
     expect(held[0]).toMatchObject({
-      source: { kind: "frame", pathAndQuery: `/v1/stream?signed=1&version=2&challenge=${connectionV2.challenge}`, n: 0, text: JSON.stringify(connectionV2.frames[0]) },
+      source: { kind: "frame", pathAndQuery: `/v1/stream?signed=1&version=2&challenge=${connectionV2.challenge}`, n: 0 },
       signer: { address: VECTORS.signer, pqKeyId: MOCK_PQ_KEY_ID }, history: { head: { epoch: "1", turn: "0", position: 0 } },
     });
     expect(held[1]?.history).toMatchObject({ head: { seq: "1206", prefix: connectionV2.history?.prefix }, inner: expect.stringMatching(/^0x[0-9a-f]{64}$/) });
     expect(held.every((e) => e.signatures.ecdsa !== null && e.signatures.pq !== null)).toBe(true);
   });
 
-  it("holds a bare chain point as received once the verifier accepts it, and none it refuses", async () => {
-    // A verifier that accepts every signature takes the point; the real one refuses a point it did not sign, and nothing is held.
-    const accepted = await started({ answerVersion: 2, connection: connectionV2, accept: true });
-    const point = JSON.stringify({ type: "point", n: 1, pq: "AAAA" });
-    accepted.sockets[0]?.receive(point);
-    expect(accepted.evidence.chainPoints()).toEqual([{ pathAndQuery: `/v1/stream?signed=1&version=2&challenge=${connectionV2.challenge}`, text: point }]);
+  it("holds the frame that a bare chain point covers with the point's ML-DSA signature, and none for a point the verifier refuses", async () => {
+    const signer = enclaveFrames({ chainId: connectionV2.chain_id, vault: connectionV2.vault });
+    const time = connectionV2.frames[0]?.time ?? 0;
+    const head = { epoch: 3, turn: 9, position: 2, seq: 77, prefix: `0x${"ab".repeat(32)}` } as const;
+    const path = connectionV2.path_and_query; // the verifier checks the vector's path, which the kit gives it in place of the client's
+    const first = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 0, time, msg: '{"type":"heartbeat","head":null}', head, previous: null });
+    const t = await started({ answerVersion: 2, connection: connectionV2 });
+    t.sockets[0]?.receive(first.text);
+    expect(t.evidence.all().map((e) => e.signatures.pq)).toEqual([null]);
+    const point = signer.point(0, first.digest);
+    t.sockets[0]?.receive(point);
+    expect(t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq])).toEqual([["77", (JSON.parse(point) as { pq: string }).pq]]);
     const refused = await started({ answerVersion: 2, connection: connectionV2 });
-    refused.sockets[0]?.receive(point);
-    expect(refused.evidence.chainPoints()).toEqual([]);
+    refused.sockets[0]?.receive(first.text);
+    refused.sockets[0]?.receive(JSON.stringify({ type: "point", n: 0, pq: "AAAA" }));
+    expect(refused.evidence.all().map((e) => e.signatures.pq)).toEqual([null]);
   });
 
   it("closes the connection on a version 1 frame, which a relay could have put in its place", async () => {

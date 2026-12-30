@@ -12,7 +12,8 @@
 import { fixedToNumber, type Fixed } from "../fixed";
 import { foldQuotes, indexFixed, type QuoteBook } from "./mark-index";
 import { sessionRule, type SessionRule } from "./mark-session";
-import { isBarePoint } from "./live-frames";
+import type { Evidence } from "./history-evidence";
+import { coveredBy, isBarePoint } from "./live-frames";
 import { atOrPast, position, type ScanDeps } from "./log-scan";
 import type { MarketId, PriceRules, Schedule, SourceQuote } from "./types";
 import { parseFrameMessage, parseSignedFrame } from "./wire";
@@ -146,6 +147,8 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
     const socket = deps.openSocket(deps.origin + path);
     const folder = new MarkFolder(budget.stepMs, rules, sessions);
     let expected = 0;
+    /** The last frame this scan verified, which a bare chain point then covers. */
+    let lastEvidence: Evidence | null = null;
     let read = 0;
     let last: [number, number] | null = null;
     /** How many of the folder's marks a chain point has confirmed: only those are kept. */
@@ -190,7 +193,8 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       if (text !== null && isBarePoint(text)) {
         const point = frames.confirmPoint(text, deps.monotonicMs());
         if (!point.ok) return finish(new Error(`A log frame did not verify: ${point.reason}.`));
-        if (deps.answerVersion === 2) deps.evidence.point({ pathAndQuery: path, text });
+        const covered = coveredBy(lastEvidence, text);
+        if (covered !== null) deps.evidence.record(covered);
         confirmed = folder.marks.length;
         return watch();
       }
@@ -199,7 +203,10 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       const checked = frames.verify(text, deps.monotonicMs());
       if (!checked.ok) return finish(new Error(`A log frame did not verify: ${checked.reason}.`));
       const named = frames.history();
-      if (named !== null) deps.evidence.record({ source: { kind: "frame", pathAndQuery: path, n: frame.n, text }, timeMs: frame.time, signer: { address: deps.signer.address, pqKeyId: deps.signer.pqKeyId }, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } });
+      if (named !== null) {
+        lastEvidence = { source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, signer: { address: deps.signer.address, pqKeyId: deps.signer.pqKeyId }, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } };
+        deps.evidence.record(lastEvidence);
+      }
       // A chain point confirms its frame and every frame before it, the marks this one folds included.
       const point = !frames.waiting();
       if (point) confirmed = folder.marks.length;

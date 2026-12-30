@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Evidence, EVIDENCE_LIMIT, HistoryEvidence, POINT_LIMIT } from "./history-evidence";
+import { type Evidence, EVIDENCE_LIMIT, HistoryEvidence } from "./history-evidence";
 
 const SIGNER = { address: "0x0000000000000000000000000000000000000001", pqKeyId: `0x${"01".repeat(32)}` };
 const answer = (seq: number, pq: string | null = "pq", prefix = `0x${"aa".repeat(32)}`): Evidence => ({
@@ -45,10 +45,10 @@ describe("the history evidence", () => {
     expect(all).toHaveLength(EVIDENCE_LIMIT);
   });
 
-  it("holds the newest bare chain points, up to its limit", () => {
+  it("holds the same history of two keys apart, since each key's artefact is its own claim", () => {
     const held = new HistoryEvidence();
-    for (let i = 0; i < POINT_LIMIT + 3; i += 1) held.point({ pathAndQuery: "/v1/stream", text: String(i) });
-    expect(held.chainPoints()).toHaveLength(POINT_LIMIT);
-    expect(held.chainPoints()[0]?.text).toBe("3");
+    held.record(answer(1));
+    held.record({ ...answer(1), signer: { ...SIGNER, address: "0x0000000000000000000000000000000000000002" } });
+    expect(held.all()).toHaveLength(2);
   });
 });

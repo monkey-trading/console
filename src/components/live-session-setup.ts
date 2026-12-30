@@ -30,7 +30,7 @@ export async function createLiveSession(deploy: Deploy): Promise<Session> {
   await loadSessionKeySigner();
   const nowMs = () => Date.now();
   const browser = {
-    // Held for the whole visit, so a move to another node keeps the histories the first one's answers named.
+    // The session gives every client this one store, so a move to another node keeps the histories that the first node's answers named.
     evidence: new HistoryEvidence(),
     fetch: (input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(input, init),
     openSocket: (url: string) => new WebSocket(url),

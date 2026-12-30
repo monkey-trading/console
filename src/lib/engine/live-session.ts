@@ -24,7 +24,7 @@ export interface Browser {
   monotonicMs(): number;
   /** Imports the verifier's glue from the app's own origin. */
   loadGlue(): Promise<VerifierModule>;
-  /** Where the history each version 2 answer and frame names is held, shared by every client of the session so a move to another node keeps it. */
+  /** Where the histories that version 2 answers and frames name are held. Every client of the session shares it, so a move to another node keeps them. */
   evidence?: HistoryEvidence;
 }
 

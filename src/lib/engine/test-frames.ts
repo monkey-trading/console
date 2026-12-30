@@ -45,5 +45,7 @@ export function enclaveFrames(deployment: { chainId: number; vault: string }, ke
       const body = { v: 3, n: frame.n, time: frame.time, head, msg: frame.msg, sig: await sign({ hash, privateKey: key, to: "hex" }) };
       return { text: JSON.stringify(frame.chainPoint === true ? { ...body, pq: pqSign(pqSeed, hash) } : body), digest: hash };
     },
+    /** The bare chain point that confirms the frame with `digest` and every frame before it. */
+    point: (n: number, frameDigest: Hex): string => JSON.stringify({ type: "point", n, pq: pqSign(pqSeed, frameDigest) }),
   };
 }

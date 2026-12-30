@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { scanForMarks } from "./live-marks";
-import { BUDGET, deps, RULES, SESSIONS } from "./live-marks-kit";
+import { BUDGET, deps, prices, RULES, SESSIONS } from "./live-marks-kit";
 import { acceptAll, acceptingFrames, type FakeSocket } from "./test-kit";
 import type { Verifier } from "./verifier";
 
@@ -27,8 +27,21 @@ describe("a scan of a deployment that marks the server as serving version 2", ()
     const text = JSON.stringify({ v: 3, n: 0, time: 1_000, head: named.head, msg: JSON.stringify({ type: "heartbeat", head: null }), sig: "0x00", pq: "pq" });
     sockets[0]?.receive(text);
     expect(d.evidence.all()).toEqual([{
-      source: { kind: "frame", pathAndQuery: `/v1/stream?signed=1&version=2&challenge=${"ab".repeat(32)}&from=40`, n: 0, text }, timeMs: 1_000,
+      source: { kind: "frame", pathAndQuery: `/v1/stream?signed=1&version=2&challenge=${"ab".repeat(32)}&from=40`, n: 0 }, timeMs: 1_000,
       signer: { address: d.signer.address, pqKeyId: d.signer.pqKeyId }, history: named, signatures: { ecdsa: "0x00", pq: "pq" },
     }]);
+  });
+
+  it("holds the frame that a bare chain point covers with the point's signature, and none for a point the verifier refuses", () => {
+    for (const accepts of [true, false]) {
+      const sockets: FakeSocket[] = [];
+      const named = { head: { epoch: "1", turn: "0", position: 0, seq: "40", prefix: `0x${"aa".repeat(32)}` }, inner: `0x${"bb".repeat(32)}` };
+      const naming: Verifier = { ...acceptAll, openFrames: () => ({ ...acceptingFrames(), history: () => named, confirmPoint: () => (accepts ? { ok: true } : { ok: false, reason: "no" }) }) };
+      const d = deps(sockets, naming, 2);
+      void scanForMarks(d, 40, BUDGET, RULES, SESSIONS).catch(() => {});
+      sockets[0]?.receive(JSON.stringify({ v: 3, n: 0, time: 1_000, head: named.head, msg: JSON.stringify(prices(40, 10_000, "100")), sig: "0x00" }));
+      sockets[0]?.receive(JSON.stringify({ type: "point", n: 0, pq: "covering" }));
+      expect(d.evidence.all().map((e) => e.signatures.pq), accepts ? "accepted" : "refused").toEqual([accepts ? "covering" : null]);
+    }
   });
 });

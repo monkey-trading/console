@@ -199,9 +199,10 @@ export class SignedTransport {
       ? this.deps.verifier().verifyResponseV2({ ...received, epoch: header(EPOCH_HEADER), turn: header(TURN_HEADER), position: header(POSITION_HEADER), historySeq: header(HISTORY_SEQ_HEADER), prefix: header(PREFIX_HEADER) })
       : withoutHistory(this.deps.verifier().verifyResponse(received));
     if (!checked.ok) throw new SignatureError(`The server's response failed verification: ${checked.reason}.`);
-    // Held at once, whatever becomes of the answer next: what the key signed is evidence, even when the console refuses the answer or it is a refusal.
+    // The key signed this answer, so the console holds its history at once, even when it then refuses the answer or the answer is a refusal.
+    const stated = header(SEQ_HEADER) === null ? NaN : Number(header(SEQ_HEADER));
+    const answerSeq = Number.isSafeInteger(stated) ? stated : null;
     if (checked.history !== null) {
-      const answerSeq = Number.isSafeInteger(Number(header(SEQ_HEADER))) ? Number(header(SEQ_HEADER)) : null;
       this.deps.evidence.record({
         source: { kind: "answer", method, pathAndQuery: path, seq: answerSeq }, timeMs: checked.response.timeMs, signer: { address: signer.address, pqKeyId: signer.pqKeyId },
         history: checked.history, signatures: { ecdsa: header(SIGNATURE_HEADER), pq: header(PQ_SIGNATURE_HEADER) },
@@ -223,7 +224,6 @@ export class SignedTransport {
     } catch (cause) {
       throw new UntrustedError("The server's response could not be read.", { cause });
     }
-    const seq = header(SEQ_HEADER) === null ? NaN : Number(header(SEQ_HEADER));
-    return { body, timeMs: checked.response.timeMs, seq: Number.isSafeInteger(seq) ? seq : null, history: checked.history };
+    return { body, timeMs: checked.response.timeMs, seq: answerSeq, history: checked.history };
   }
 }

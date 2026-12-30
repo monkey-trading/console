@@ -50,7 +50,7 @@ describe("the fake node's version 2 frames", () => {
     const held = new HistoryEvidence();
     const record = (text: string, n: number) => {
       const frame = JSON.parse(text) as { sig: string; pq?: string; time: number };
-      held.record({ source: { kind: "frame", pathAndQuery: PATH, n, text }, timeMs: frame.time, signer: SIGNER, history: { head: { epoch: "3", turn: "9", position: 2, seq: "77", prefix: HEAD.prefix }, inner: `0x${"22".repeat(32)}` }, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } });
+      held.record({ source: { kind: "frame", pathAndQuery: PATH, n }, timeMs: frame.time, signer: SIGNER, history: { head: { epoch: "3", turn: "9", position: 2, seq: "77", prefix: HEAD.prefix }, inner: `0x${"22".repeat(32)}` }, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } });
     };
     record(first.text, 0);
     record(second.text, 1);

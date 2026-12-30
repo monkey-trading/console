@@ -31,14 +31,25 @@ describe("createLiveClient", () => {
     await expect(client.verify()).resolves.toEqual({ kind: "mock" });
   });
 
-  it("asks for the build's answer version, and holds the histories in the evidence the session gives every client, so a move to another node keeps them", async () => {
+  it("holds the histories in the evidence the session gives every client, so a move to another node keeps them", async () => {
     const evidence = new HistoryEvidence();
     const browser = { ...(await browserFor()), evidence };
-    const second = createLiveClient(parseDeploy({ ...raw, answerVersion: "2" }), browser);
-    const first = createLiveClient(parseDeploy({ ...raw, answerVersion: "2" }), browser);
-    expect([first.evidence, second.evidence]).toEqual([evidence, evidence]);
-    expect(first.evidence).toBe(second.evidence);
+    const first = createLiveClient(parseDeploy(raw), browser);
+    const second = createLiveClient(parseDeploy(raw), browser);
+    expect(first.evidence).toBe(evidence);
+    expect(second.evidence).toBe(evidence);
     expect(createLiveClient(parseDeploy(raw), await browserFor()).evidence).not.toBe(evidence);
+  });
+
+  it("asks for the answer version the build sets on every signed request, and for version 1 when it sets none", async () => {
+    for (const [answerVersion, asked] of [[undefined, null], ["2", "2"]] as const) {
+      const versions: (string | null)[] = [];
+      const browser = await browserFor();
+      const through = browser.fetch;
+      const spying: Browser = { ...browser, fetch: async (input, init) => { if (String(input).includes("/v1/operator")) versions.push(new Headers(init?.headers).get("X-Engine-Version")); return through(input, init); } };
+      await createLiveClient(parseDeploy({ ...raw, answerVersion }), spying).house().catch(() => {});
+      expect(versions, String(answerVersion)).toEqual([asked]);
+    }
   });
 
   it("gives a production build a verifier with no mock entry point, so a mock attestation is refused", async () => {
