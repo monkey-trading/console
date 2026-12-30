@@ -190,7 +190,7 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       const text = typeof event.data === "string" ? event.data : null;
       // The store stopped or restarted, or the signer was refused, while the read ran: close the socket and answer nothing.
       if (dead?.()) {
-        // The frame's signature stays valid, so the history it identifies is held before the scan ends.
+        // The signature of a frame or point stays valid, so `holdRefused` holds it before the scan ends.
         if (text !== null) holdRefused(frames, text, deps.monotonicMs(), lastEvidence, { evidence: deps.evidence, path, signer: { address: deps.signer.address, pqKeyId: deps.signer.pqKeyId } });
         return finish(new Error("The scan was cancelled."));
       }

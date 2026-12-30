@@ -56,7 +56,8 @@ describe("a version 2 stream", () => {
     const msg = (offset: string) => JSON.stringify({ offset, type: "command", seq: Number(offset.split(":")[0]), ts: time, cmd: { type: "tick" }, events: [] });
     const first = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 0, time, msg: msg("1205:0"), head, previous: null });
     const second = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 1, time, msg: msg("1206:0"), head: { ...head, seq: 78 }, previous: first.digest });
-    const forged = JSON.stringify({ ...(JSON.parse(second.text) as object), head: { ...head, seq: 79 } });
+    // It carries an ML-DSA half, which a console that held it without verifying would attach to the history it names.
+    const forged = JSON.stringify({ ...(JSON.parse(second.text) as object), head: { ...head, seq: 79 }, pq: "AAAA" });
     const arrivals = {
       point: [signer.point(0, first.digest), [["77", true]]],
       frame: [second.text, [["77", false], ["78", false]]],
@@ -73,6 +74,7 @@ describe("a version 2 stream", () => {
       expect(t.messages.map((m) => m.offset), name).toEqual(["1205:0"]);
       expect(t.confirmed, name).toEqual([]);
       expect(t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq !== null]), name).toEqual(held);
+      for (const entry of t.evidence.all()) expect(entry, name).toMatchObject({ source: { kind: "frame", pathAndQuery: `/v1/stream?signed=1&version=2&challenge=${connectionV2.challenge}` }, signer: { address: VECTORS.signer, pqKeyId: MOCK_PQ_KEY_ID } });
     }
   });
 

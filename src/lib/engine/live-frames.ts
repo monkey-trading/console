@@ -85,17 +85,18 @@ export function coveredBy(last: Evidence | null, point: string): Evidence | null
   }
 }
 
-/** The evidence of the frame `frame` that verified and identified the history `named`, as the connection of `path` and the key `signer` received it. */
+/** Returns the evidence of `frame`, which verified and identified the history `named`, received on the connection of `path` and signed by the key `signer`. */
 export function frameEvidence(frame: SignedFrame, named: AnswerHistory, path: string, signer: Evidence["signer"]): Evidence {
   return { source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, signer, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } };
 }
 
 /**
- * Holds as evidence the frame or bare chain point `text` of a connection that is ending, because the vault rejected its signer or the scan was cancelled.
- * The signature stays valid, so the history stays evidence against that key.
- * Only the frame checker verifies the text, so nothing that it would confirm reaches the screen.
- * A frame is held with the history it identifies.
- * A bare point identifies no history. It adds its ML-DSA signature to `last`, the last frame this connection verified.
+ * Holds the frame or bare chain point `text` as evidence when its connection is ending, because the vault rejected the signer or `scanForMarks` was cancelled.
+ * The signature stays valid, so the history stays evidence against the signer's key.
+ * This function verifies `text` with the frame checker alone and never calls `FrameSession`, so nothing from `text` reaches the screen.
+ * A frame that does not verify is held nowhere.
+ * A frame that verifies is held with the history it identifies.
+ * A bare point identifies no history, so it adds its ML-DSA signature to `last`, the last frame this connection verified, and adds nothing when `last` is null.
  */
 export function holdRefused(frames: FrameChecker, text: string, nowMs: number, last: Evidence | null, held: { evidence: HistoryEvidence; path: string; signer: Evidence["signer"] }): void {
   if (isBarePoint(text)) {
