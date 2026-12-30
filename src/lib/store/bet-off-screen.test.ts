@@ -75,6 +75,8 @@ describe("a Buy's error where its question is not on screen", () => {
     short(await said(() => ({ seq: 5, events: [{ type: "order_rejected", account: ME, client_id: 1, reason }] })));
   });
 
+  const again = new EngineError(409, "the request was refused with no reason; it may be sent again");
+  again.sendAgain = true;
   const tier = new EngineError(429, "too many requests");
   tier.tierLimit = { tier: 1, requestsPerSecond: 5 };
   it.each([
@@ -86,6 +88,7 @@ describe("a Buy's error where its question is not on screen", () => {
     ["a server not yet verified", new UntrustedError("The server has not yet been verified.")],
     ["too many requests", new EngineError(429, "too many requests")],
     ["too many requests for the volume tier", tier],
+    ["a refusal with no reason that was sent again", again],
     ["a nonce another request took", new EngineError(409, "invalid nonce", { kind: "invalid_nonce", expected: 7 })],
   ])("is within three sentences after %s", async (_name, error) => {
     short(await said(() => {
