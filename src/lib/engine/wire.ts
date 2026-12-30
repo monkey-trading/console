@@ -10,6 +10,13 @@ export const SIGNATURE_HEADER = "X-Engine-Signature";
 export const PQ_SIGNATURE_HEADER = "X-Engine-Signature-PQ";
 export const TIME_HEADER = "X-Engine-Time";
 export const SEQ_HEADER = "X-Engine-Seq";
+/** The request header that asks for a version 2 answer, which the answer repeats beside the five that name its history. */
+export const VERSION_HEADER = "X-Engine-Version";
+export const EPOCH_HEADER = "X-Engine-Epoch";
+export const TURN_HEADER = "X-Engine-Turn";
+export const POSITION_HEADER = "X-Engine-Position";
+export const HISTORY_SEQ_HEADER = "X-Engine-History-Seq";
+export const PREFIX_HEADER = "X-Engine-Prefix";
 
 const CHALLENGE_HEX = /^[0-9a-f]{64}$/;
 
@@ -29,12 +36,15 @@ export function isChallenge(value: string): boolean {
  * ML-DSA-65 signature that confirms it and every frame before it. The verifier decides which versions the expected identity takes.
  */
 export interface SignedFrame {
-  v: 1 | 2;
+  /** 1 or 2 on a version 1 connection; 3 on a version 2 connection, where the frame also names its history in `head`. */
+  v: 1 | 2 | 3;
   n: number;
   time: number;
   msg: string;
   sig: string;
   pq?: string;
+  /** On a version 2 frame (`v: 3`), the history it names, which the verifier checks. */
+  head?: object;
 }
 
 /** A signed heartbeat: `head` is the last log offset the node has flushed, or null before the first. */
@@ -52,10 +62,12 @@ export function parseSignedFrame(text: string): SignedFrame | null {
     return null;
   }
   if (typeof value !== "object" || value === null) return null;
-  const { v, n, time, msg, sig, pq } = value as Record<string, unknown>;
-  if ((v !== 1 && v !== 2) || !Number.isSafeInteger(n) || !Number.isSafeInteger(time) || typeof msg !== "string" || typeof sig !== "string") return null;
+  const { v, n, time, msg, sig, pq, head } = value as Record<string, unknown>;
+  if ((v !== 1 && v !== 2 && v !== 3) || !Number.isSafeInteger(n) || !Number.isSafeInteger(time) || typeof msg !== "string" || typeof sig !== "string") return null;
   if (pq !== undefined && typeof pq !== "string") return null;
-  return { v, n: n as number, time: time as number, msg, sig, ...(pq === undefined ? {} : { pq }) };
+  // A version 2 frame names its history; one that names none is no frame, and the verifier checks what it names.
+  if (v === 3 && (typeof head !== "object" || head === null || Array.isArray(head))) return null;
+  return { v, n: n as number, time: time as number, msg, sig, ...(pq === undefined ? {} : { pq }), ...(v === 3 ? { head: head as object } : {}) };
 }
 
 /** A refusal of the connection's `quotes` op: an uncredited account, an unknown market, too many markets. */

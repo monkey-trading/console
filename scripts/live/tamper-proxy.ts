@@ -15,6 +15,8 @@ export interface Tamper {
   pqHeader: "strip" | "alter" | null;
   /** Removes every frame's and bare point's `pq`, dropping a bare point whole, or alters one character of each. */
   pqFrames: "strip" | "alter" | null;
+  /** Removes `X-Engine-Version` from every request, as a relay might, so the node answers in version 1. */
+  stripVersion: boolean;
 }
 
 /** `pq` with its first character changed, which keeps it base64 of the same length. */
@@ -71,9 +73,17 @@ function frameAt(buffer: Buffer): { length: number; payload: number; opcode: num
   return buffer.length < length ? null : { length, payload, opcode: (buffer[0] ?? 0) & 0x0f };
 }
 
+/** The request headers the proxy forwards: the client's, less `X-Engine-Version` while `strip` holds. */
+function forwarded(headers: IncomingHttpHeaders, strip: boolean): IncomingHttpHeaders {
+  if (!strip) return headers;
+  const rest = { ...headers };
+  delete rest["x-engine-version"];
+  return rest;
+}
+
 /** Starts a plain-HTTP proxy to the TLS node at `target`, which uses a self-signed certificate. */
 export async function startProxy(target: string): Promise<Proxy> {
-  const tamper: Tamper = { flipBodyByte: false, replay: false, dropFrame: null, pqHeader: null, pqFrames: null };
+  const tamper: Tamper = { flipBodyByte: false, replay: false, dropFrame: null, pqHeader: null, pqFrames: null, stripVersion: false };
   const recorded = new Map<string, Recorded>();
   const server: Server = createServer((req, res) => {
     const path = req.url ?? "/";
@@ -83,7 +93,7 @@ export async function startProxy(target: string): Promise<Proxy> {
     };
     const earlier = recorded.get(path);
     if (tamper.replay && earlier) return send(earlier);
-    const upstream = httpsRequest(target + path, { method: req.method, headers: { ...req.headers, host: new URL(target).host }, rejectUnauthorized: false }, (answer) => {
+    const upstream = httpsRequest(target + path, { method: req.method, headers: { ...forwarded(req.headers, tamper.stripVersion), host: new URL(target).host }, rejectUnauthorized: false }, (answer) => {
       const chunks: Buffer[] = [];
       answer.on("data", (chunk: Buffer) => chunks.push(chunk));
       answer.on("end", () => {

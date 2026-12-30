@@ -4,6 +4,7 @@ import { acceptsMockAttestation, listedOrigins, streamOrigin, type Deploy } from
 import { postJsonRpc } from "./faucet";
 import { LiveEngineClient } from "./live";
 import type { Scheduler, Socket } from "./live-stream";
+import type { HistoryEvidence } from "./history-evidence";
 import { loadVerifier } from "./load-verifier";
 import type { VerifierModule } from "./wasm-verifier";
 import { PINNED_RELEASES } from "./manifests";
@@ -23,6 +24,8 @@ export interface Browser {
   monotonicMs(): number;
   /** Imports the verifier's glue from the app's own origin. */
   loadGlue(): Promise<VerifierModule>;
+  /** Where the histories that version 2 answers and frames name are held. Every client of the session shares it, so a move to another node keeps them. */
+  evidence?: HistoryEvidence;
 }
 
 /**
@@ -38,7 +41,7 @@ export function createLiveClient(deploy: Deploy, browser: Browser, load: typeof 
   if (!listedOrigins(deploy).includes(origin)) throw new Error(`This version of the app does not recognise the server at ${origin}.`);
   const allowMock = acceptsMockAttestation(deploy, origin);
   return new LiveEngineClient({
-    origin, streamOrigin: streamOrigin(origin), chainId: deploy.chainId, vault: deploy.vault, heartbeatMs: deploy.heartbeatMs,
+    origin, streamOrigin: streamOrigin(origin), chainId: deploy.chainId, vault: deploy.vault, heartbeatMs: deploy.heartbeatMs, answerVersion: deploy.answerVersion,
     loadVerifier: () => load({ allowMock, loadGlue: browser.loadGlue, fetchWasm: async () => new Uint8Array(await (await browser.fetch(WASM_PATH)).arrayBuffer()) }),
     releases: PINNED_RELEASES, devDigests: deploy.devLaunchDigests, acceptsMock: allowMock, ...browser,
   });

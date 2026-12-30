@@ -27,12 +27,24 @@ export interface MadeUpAnswer {
   seq: number;
 }
 
+/** The history a version 2 answer names, as the five headers carry it. */
+export interface FakeHead {
+  epoch: number;
+  turn: number;
+  position: number;
+  seq: number;
+  prefix: Hex;
+}
+
 /** How a fake node signs the answers it makes up: its signed time, and the ECDSA and ML-DSA signatures over an answer. */
 export interface FakeSigning {
   timeMs(): number;
   signature(answer: MadeUpAnswer): Promise<string>;
   /** Null for a node that sends no `X-Engine-Signature-PQ`. */
   pqSignature(answer: MadeUpAnswer): string | null;
+  /** The same two over a version 2 answer naming `head`; absent for a signing that makes only version 1 answers. */
+  signatureV2?(answer: MadeUpAnswer, head: FakeHead): Promise<string>;
+  pqSignatureV2?(answer: MadeUpAnswer, head: FakeHead): string | null;
 }
 
 /** For a verifier that accepts every answer: any signature, at a time near where the tests' clocks start. */
@@ -73,18 +85,26 @@ export function pqSign(seed: Hex, digest: Hex): string {
  * verifier checks both signatures.
  */
 export function enclaveSigning(deployment: { chainId: number; vault: string }, timeMs: () => number, key: () => Hex = () => MOCK_ENCLAVE_KEY, pqSeed: () => Hex = () => MOCK_PQ_SEED): FakeSigning {
-  const digest = (answer: MadeUpAnswer) => {
+  /** Values 4 to 10 of the version 1 digest: what a version 2 digest binds after its history. */
+  const fields = (answer: MadeUpAnswer) => {
     const request = sha256(concat([toBytes(answer.method), new Uint8Array([0]), toBytes(answer.pathAndQuery)]), "bytes");
-    return keccak256(concat([
-      toBytes("engine.response.v1"), numberToBytes(deployment.chainId, { size: 8 }), hexToBytes(deployment.vault as Hex), hexToBytes(`0x${answer.challenge}`),
-      numberToBytes(answer.timeMs, { size: 8 }), numberToBytes(answer.seq, { size: 8 }), numberToBytes(answer.status, { size: 2 }),
+    return concat([
+      hexToBytes(`0x${answer.challenge}`), numberToBytes(answer.timeMs, { size: 8 }), numberToBytes(answer.seq, { size: 8 }), numberToBytes(answer.status, { size: 2 }),
       request, sha256(new Uint8Array(), "bytes"), sha256(toBytes(answer.body), "bytes"),
-    ]));
+    ]);
   };
+  const digest = (answer: MadeUpAnswer) => keccak256(concat([toBytes("engine.response.v1"), numberToBytes(deployment.chainId, { size: 8 }), hexToBytes(deployment.vault as Hex), fields(answer)]));
+  /** The version 2 digest: the tag, chain, vault and history, then the hash of what version 1 binds. */
+  const digestV2 = (answer: MadeUpAnswer, head: FakeHead) => keccak256(concat([
+    toBytes("engine.response.v2"), numberToBytes(deployment.chainId, { size: 8 }), hexToBytes(deployment.vault as Hex), numberToBytes(head.epoch, { size: 8 }), numberToBytes(head.turn, { size: 8 }),
+    numberToBytes(head.position, { size: 2 }), numberToBytes(head.seq, { size: 8 }), hexToBytes(head.prefix), keccak256(fields(answer), "bytes"),
+  ]));
   return {
     timeMs,
     signature: (answer) => sign({ hash: digest(answer), privateKey: key(), to: "hex" }),
     pqSignature: (answer) => pqSign(pqSeed(), digest(answer)),
+    signatureV2: (answer, head) => sign({ hash: digestV2(answer, head), privateKey: key(), to: "hex" }),
+    pqSignatureV2: (answer, head) => pqSign(pqSeed(), digestV2(answer, head)),
   };
 }
 
@@ -126,7 +146,12 @@ export class FakeNode {
   readonly posts: { path: string; method: string; contentType: string | null; body: string }[] = [];
   /** The init each request was made with, beside `requests`. */
   readonly inits: (RequestInit | undefined)[] = [];
-  routes = new Map<string, (challenge: string | null) => Response | Promise<Response>>();
+  routes = new Map<string, (challenge: string | null, headers?: Headers) => Response | Promise<Response>>();
+  /**
+   * The history this node names in a version 2 answer: set, a request carrying `X-Engine-Version: 2` gets a version 2 answer from
+   * `madeUp`, signed with the digest the engine defines; null, or a request without the header, gets version 1.
+   */
+  head: FakeHead | null = null;
 
   constructor(private readonly signing: FakeSigning = UNCHECKED) {
     this.madeUp(OPERATOR_CLAIM, 404, '{"error":"not found"}');
@@ -140,7 +165,7 @@ export class FakeNode {
     this.inits.push(init);
     if (init?.method === "POST") this.posts.push({ path, method: init.method, contentType: headers.get("Content-Type"), body: String(init.body) });
     const route = this.routes.get(path);
-    return route ? route(headers.get("X-Engine-Challenge")) : new Response('{"error":"not found"}', { status: 404 });
+    return route ? route(headers.get("X-Engine-Challenge"), headers) : new Response('{"error":"not found"}', { status: 404 });
   };
 
   /** Serves a mock attestation naming `address()` and the key `pqPublicKey()`, the published mock enclave's by default. */
@@ -150,12 +175,15 @@ export class FakeNode {
 
   /** Answers `GET path` with `status` and `body`, signed with the node's own signing for each request's challenge. */
   madeUp(path: string, status: number, body: string, seq = 1): void {
-    this.routes.set(path, async (challenge) => {
+    this.routes.set(path, async (challenge, request) => {
       const echoed = challenge ?? "0".repeat(64);
       const timeMs = this.signing.timeMs();
       const answer = { challenge: echoed, method: "GET", pathAndQuery: path, status, body, timeMs, seq };
-      const [signature, pq] = [await this.signing.signature(answer), this.signing.pqSignature(answer)];
-      return new Response(body, { status, headers: { [SIGNATURE_HEADER]: signature, ...(pq === null ? {} : { [PQ_SIGNATURE_HEADER]: pq }), [TIME_HEADER]: String(timeMs), [SEQ_HEADER]: String(seq), [CHALLENGE_HEADER]: echoed } });
+      const { head } = this;
+      const second = head !== null && request?.get("X-Engine-Version") === "2" && this.signing.signatureV2 !== undefined;
+      const [signature, pq] = second && head !== null ? [await this.signing.signatureV2?.(answer, head) ?? "0x", this.signing.pqSignatureV2?.(answer, head) ?? null] : [await this.signing.signature(answer), this.signing.pqSignature(answer)];
+      const history: Record<string, string> = second && head !== null ? { "X-Engine-Version": "2", "X-Engine-Epoch": String(head.epoch), "X-Engine-Turn": String(head.turn), "X-Engine-Position": String(head.position), "X-Engine-History-Seq": String(head.seq), "X-Engine-Prefix": head.prefix } : {};
+      return new Response(body, { status, headers: { [SIGNATURE_HEADER]: signature, ...(pq === null ? {} : { [PQ_SIGNATURE_HEADER]: pq }), [TIME_HEADER]: String(timeMs), [SEQ_HEADER]: String(seq), [CHALLENGE_HEADER]: echoed, ...history } });
     });
   }
 
@@ -254,7 +282,7 @@ export const settle = async (): Promise<void> => {
 /** A frame checker that accepts every frame and point, each confirmed as it arrives. */
 export const acceptingFrames = (): FrameChecker => ({
   verify: (text) => ({ ok: true, msg: (JSON.parse(text) as { msg: string }).msg }), confirmPoint: () => ({ ok: true }), check: () => ({ ok: true }),
-  waiting: () => false, free: () => {},
+  waiting: () => false, history: () => null, free: () => {},
 });
 
 /**
@@ -277,7 +305,7 @@ export function scriptedFrames(budgetMs = 7_000): FrameChecker {
       return { ok: true, msg: frame.msg };
     },
     confirmPoint: (_text, nowMs) => { const checked = check(nowMs); if (checked.ok) confirm(); return checked; },
-    check, waiting: () => waitingSince !== null, free: () => {},
+    check, waiting: () => waitingSince !== null, history: () => null, free: () => {},
   };
 }
 
@@ -286,5 +314,9 @@ export const acceptAll: Verifier = {
   verifyAttestation: () => ({ ok: false, reason: "unused" }),
   verifyMockAttestation: () => ({ ok: true, enclave: { address: "0x0000000000000000000000000000000000000001", pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: MOCK_PQ_KEY, release: null, config: null } }),
   verifyResponse: (input) => ({ ok: true, response: { timeMs: Number(input.time) } }),
+  // As the real verifier, it refuses an answer that does not carry the headers naming its history.
+  verifyResponseV2: (input) => (input.epoch === null || input.turn === null || input.position === null || input.historySeq === null || input.prefix === null
+    ? { ok: false, reason: "the answer names no history" }
+    : { ok: true, response: { timeMs: Number(input.time) }, history: { head: { epoch: input.epoch, turn: input.turn, position: Number(input.position), seq: input.historySeq, prefix: input.prefix }, inner: `0x${"11".repeat(32)}` } }),
   openFrames: acceptingFrames,
 };

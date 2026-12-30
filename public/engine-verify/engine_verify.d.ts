@@ -48,6 +48,11 @@ export class FrameVerifier {
      */
     confirmPoint(point: string, now_ms: number): void;
     /**
+     * A verifier for a connection opened with `version=2`, as `new` makes one for v1: every frame must be a v2
+     * frame naming its history, and a v1 frame fails the connection.
+     */
+    static newV2(expected: ExpectedSigner, path_and_query: string, heartbeat_interval_ms?: number | null): FrameVerifier;
+    /**
      * A verifier for the connection that `GET` of `pathAndQuery`, exactly as sent, opened with
      * `expected`'s challenge, from a server whose heartbeat interval is `heartbeatIntervalMs`, or
      * 5,000, the longest a server runs, when it is not given. Frames verify under `expected`'s identity:
@@ -74,10 +79,46 @@ export class FrameVerifier {
      */
     readonly confirmed: bigint | undefined;
     /**
+     * The hash of everything but its history that the last frame verified binds (`engine_wire::frame_inner`), which
+     * a fault proof takes beside the history: `0x` and 64 lower-case hex digits; `undefined` on a v1 connection or
+     * before a frame.
+     */
+    readonly inner: string | undefined;
+    /**
+     * The history the last frame verified names; `undefined` on a v1 connection or before a frame.
+     */
+    readonly history: History | undefined;
+    /**
      * The first frame verified since the last chain point, which a connection that ends here leaves
      * unconfirmed with every frame after it; `undefined` when there is none.
      */
     readonly unconfirmedFrom: bigint | undefined;
+}
+
+/**
+ * The history a v2 answer or frame names.
+ */
+export class History {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * The vault's signer epoch the enclave signed under.
+     */
+    readonly epoch: bigint;
+    readonly position: number;
+    /**
+     * The seq of the log head it names.
+     */
+    readonly seq: bigint;
+    /**
+     * The turn assignment the enclave held: the turn, zero while none runs, and its position.
+     */
+    readonly turn: bigint;
+    /**
+     * The cumulative command prefix at `seq`: `0x` and 64 lower-case hex digits.
+     */
+    readonly prefix: string;
 }
 
 /**
@@ -147,6 +188,33 @@ export class VerifiedResponse {
 }
 
 /**
+ * What a verified v2 response's signature vouches for besides its body.
+ */
+export class VerifiedResponseV2 {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * The seq of the last command the log had stored when it answered.
+     */
+    readonly headSeq: bigint;
+    /**
+     * The history it names.
+     */
+    readonly history: History;
+    readonly status: number;
+    /**
+     * The node's time when it answered, in Unix milliseconds.
+     */
+    readonly timeMs: number;
+    /**
+     * The hash of everything but its history that it binds (`engine_wire::response_inner`), which a fault proof takes
+     * beside the history: `0x` and 64 lower-case hex digits.
+     */
+    readonly inner: string;
+}
+
+/**
  * Verifies the attestation `/v1/attestation` served against the release manifests' TOML texts, with
  * the collateral `/v1/attestation/collateral` served, checking every date at `nowMs`, and pinning
  * the chain to the vendor roots plus `extraRootPem` when given (a test or private chain only). A
@@ -178,12 +246,27 @@ export function verifyMockAttestation(attestation: string): VerifiedAttestation;
  */
 export function verifyResponse(expected: ExpectedSigner, method: string, path_and_query: string, request_body: Uint8Array, status: number, signature: string | null | undefined, pq_signature: string | null | undefined, time: string | null | undefined, seq: string | null | undefined, challenge: string | null | undefined, body: Uint8Array): VerifiedResponse;
 
+/**
+ * Verifies a response as `expected`'s v2 answer to the request sent with `X-Engine-Version: 2`: its method, path
+ * and query, and body exactly as sent; the status; the values of `X-Engine-Signature`, `X-Engine-Signature-PQ`,
+ * `X-Engine-Time`, `X-Engine-Seq`, `X-Engine-Challenge`, `X-Engine-Epoch`, `X-Engine-Turn`, `X-Engine-Position`,
+ * `X-Engine-History-Seq` and `X-Engine-Prefix` (`null` or `undefined` when absent); and the body as received. A v1
+ * answer, which names no history, is refused.
+ * Error cases:
+ * - see `engine_wire::verify_received_v2`
+ */
+export function verifyResponseV2(expected: ExpectedSigner, method: string, path_and_query: string, request_body: Uint8Array, status: number, signature: string | null | undefined, pq_signature: string | null | undefined, time: string | null | undefined, seq: string | null | undefined, challenge: string | null | undefined, epoch: string | null | undefined, turn: string | null | undefined, position: string | null | undefined, history_seq: string | null | undefined, prefix: string | null | undefined, body: Uint8Array): VerifiedResponseV2;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_expectedsigner_free: (a: number, b: number) => void;
     readonly __wbg_frameverifier_free: (a: number, b: number) => void;
+    readonly __wbg_get_history_epoch: (a: number) => bigint;
+    readonly __wbg_get_history_position: (a: number) => number;
+    readonly __wbg_get_history_seq: (a: number) => bigint;
+    readonly __wbg_get_history_turn: (a: number) => bigint;
     readonly __wbg_get_verifiedattestation_configName: (a: number) => [number, number];
     readonly __wbg_get_verifiedattestation_enclaveAddress: (a: number) => [number, number];
     readonly __wbg_get_verifiedattestation_mock: (a: number) => number;
@@ -196,19 +279,31 @@ export interface InitOutput {
     readonly __wbg_get_verifiedresponse_headSeq: (a: number) => bigint;
     readonly __wbg_get_verifiedresponse_status: (a: number) => number;
     readonly __wbg_get_verifiedresponse_timeMs: (a: number) => number;
+    readonly __wbg_get_verifiedresponsev2_headSeq: (a: number) => bigint;
+    readonly __wbg_get_verifiedresponsev2_history: (a: number) => number;
+    readonly __wbg_get_verifiedresponsev2_status: (a: number) => number;
+    readonly __wbg_get_verifiedresponsev2_timeMs: (a: number) => number;
+    readonly __wbg_history_free: (a: number, b: number) => void;
     readonly __wbg_verifiedattestation_free: (a: number, b: number) => void;
     readonly __wbg_verifiedresponse_free: (a: number, b: number) => void;
+    readonly __wbg_verifiedresponsev2_free: (a: number, b: number) => void;
     readonly expectedsigner_new: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number, h: number, i: number) => [number, number, number];
     readonly frameverifier_check: (a: number, b: number) => [number, number];
     readonly frameverifier_confirmPoint: (a: number, b: number, c: number, d: number) => [number, number];
     readonly frameverifier_confirmed: (a: number) => [number, bigint];
     readonly frameverifier_confirmedOffset: (a: number) => [number, number];
+    readonly frameverifier_frame_inner: (a: number) => [number, number];
+    readonly frameverifier_history: (a: number) => number;
     readonly frameverifier_new: (a: number, b: number, c: number, d: number) => number;
+    readonly frameverifier_newV2: (a: number, b: number, c: number, d: number) => number;
     readonly frameverifier_unconfirmedFrom: (a: number) => [number, bigint];
     readonly frameverifier_verifyFrame: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly history_prefix: (a: number) => [number, number];
+    readonly verifiedresponsev2_inner: (a: number) => [number, number];
     readonly verifyAttestation: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number];
     readonly verifyMockAttestation: (a: number, b: number) => [number, number, number];
     readonly verifyResponse: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => [number, number, number];
+    readonly verifyResponseV2: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number, y: number, z: number, a1: number, b1: number, c1: number, d1: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;

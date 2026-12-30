@@ -12,7 +12,8 @@
 import { fixedToNumber, type Fixed } from "../fixed";
 import { foldQuotes, indexFixed, type QuoteBook } from "./mark-index";
 import { sessionRule, type SessionRule } from "./mark-session";
-import { isBarePoint } from "./live-frames";
+import type { Evidence } from "./history-evidence";
+import { coveredBy, isBarePoint } from "./live-frames";
 import { atOrPast, position, type ScanDeps } from "./log-scan";
 import type { MarketId, PriceRules, Schedule, SourceQuote } from "./types";
 import { parseFrameMessage, parseSignedFrame } from "./wire";
@@ -141,11 +142,13 @@ export class MarkFolder {
 export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget, rules: Readonly<Record<number, PriceRules>>, sessions: Readonly<Record<number, SessionRule>>, dead?: () => boolean): Promise<ScannedMark[]> {
   return new Promise((resolve, reject) => {
     const challenge = deps.challenge();
-    const path = `/v1/stream?signed=1&challenge=${challenge}&from=${fromSeq}`;
-    const frames = deps.verifier.openFrames({ signer: deps.signer, chainId: deps.chainId, vault: deps.vault, challenge, pathAndQuery: path, heartbeatMs: deps.heartbeatMs });
+    const path = `/v1/stream?signed=1${deps.answerVersion === 2 ? "&version=2" : ""}&challenge=${challenge}&from=${fromSeq}`;
+    const frames = deps.verifier.openFrames({ signer: deps.signer, chainId: deps.chainId, vault: deps.vault, challenge, pathAndQuery: path, heartbeatMs: deps.heartbeatMs, version: deps.answerVersion });
     const socket = deps.openSocket(deps.origin + path);
     const folder = new MarkFolder(budget.stepMs, rules, sessions);
     let expected = 0;
+    /** The last frame this scan verified, which a bare chain point then covers. */
+    let lastEvidence: Evidence | null = null;
     let read = 0;
     let last: [number, number] | null = null;
     /** How many of the folder's marks a chain point has confirmed: only those are kept. */
@@ -190,6 +193,8 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       if (text !== null && isBarePoint(text)) {
         const point = frames.confirmPoint(text, deps.monotonicMs());
         if (!point.ok) return finish(new Error(`A log frame did not verify: ${point.reason}.`));
+        const covered = coveredBy(lastEvidence, text);
+        if (covered !== null) deps.evidence.record(covered);
         confirmed = folder.marks.length;
         return watch();
       }
@@ -197,6 +202,11 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       if (text === null || frame === null || frame.n !== expected) return finish(new Error("The node's log stream skipped or sent an unsigned frame."));
       const checked = frames.verify(text, deps.monotonicMs());
       if (!checked.ok) return finish(new Error(`A log frame did not verify: ${checked.reason}.`));
+      const named = frames.history();
+      if (named !== null) {
+        lastEvidence = { source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, signer: { address: deps.signer.address, pqKeyId: deps.signer.pqKeyId }, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } };
+        deps.evidence.record(lastEvidence);
+      }
       // A chain point confirms its frame and every frame before it, the marks this one folds included.
       const point = !frames.waiting();
       if (point) confirmed = folder.marks.length;

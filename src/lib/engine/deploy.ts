@@ -24,6 +24,8 @@ export interface Deploy {
   monkey: string | null;
   /** The node's `[api] heartbeat_interval`, which the attestation binds. */
   heartbeatMs: number;
+  /** The version of signed answers and stream frames the console asks the build's nodes for: 2 only once the engine release that serves version 2 is deployed, and 1 until then. */
+  answerVersion: 1 | 2;
   /** Node origins a `live-dev` build may accept a mock attestation from. */
   devOrigins: readonly string[];
   /** The chain's RPC URL a wallet that does not know the chain is offered, such as a local Anvil chain's; null when wallets know it. */
@@ -51,6 +53,7 @@ export interface RawDeploy {
   minter?: string | undefined;
   monkey?: string | undefined;
   heartbeatMs?: string | undefined;
+  answerVersion?: string | undefined;
   devOrigins?: string | undefined;
   rpcUrl?: string | undefined;
   walletConnectProjectId?: string | undefined;
@@ -82,6 +85,7 @@ export function rawDeploy(): RawDeploy {
     minter: process.env.NEXT_PUBLIC_ENGINE_MINTER,
     monkey: process.env.NEXT_PUBLIC_ENGINE_MONKEY,
     heartbeatMs: process.env.NEXT_PUBLIC_ENGINE_HEARTBEAT_MS,
+    answerVersion: process.env.NEXT_PUBLIC_ENGINE_ANSWER_VERSION,
     devOrigins: process.env.NEXT_PUBLIC_ENGINE_DEV_ORIGINS,
     rpcUrl: process.env.NEXT_PUBLIC_ENGINE_RPC_URL,
     walletConnectProjectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID,
@@ -157,13 +161,15 @@ function address(value: string | undefined, name: string): string {
 export function parseDeploy(raw: RawDeploy): Deploy {
   const mode = raw.mode === undefined || raw.mode === "" ? "mock" : raw.mode;
   if (mode !== "mock" && mode !== "live-dev" && mode !== "live") throw new Error(`NEXT_PUBLIC_ENGINE_MODE must be mock, live-dev or live: ${mode}`);
-  if (mode === "mock") return { mode, origin: null, chainId: null, vault: null, usdc: null, staking: null, minter: null, monkey: null, heartbeatMs: DEFAULT_HEARTBEAT_MS, devOrigins: [], rpcUrl: null, walletConnectProjectId: null, registry: null, subAccountFactory: null, candidateOrigins: [], devLaunchDigests: [] };
+  if (mode === "mock") return { mode, origin: null, chainId: null, vault: null, usdc: null, staking: null, minter: null, monkey: null, heartbeatMs: DEFAULT_HEARTBEAT_MS, answerVersion: 1, devOrigins: [], rpcUrl: null, walletConnectProjectId: null, registry: null, subAccountFactory: null, candidateOrigins: [], devLaunchDigests: [] };
   if (raw.origin === undefined) throw new Error(`NEXT_PUBLIC_ENGINE_ORIGIN is required in ${mode} mode`);
   const origin = httpsOrigin(raw.origin, "NEXT_PUBLIC_ENGINE_ORIGIN");
   const chain = Number(raw.chainId);
   if (raw.chainId === undefined || !Number.isSafeInteger(chain) || chain <= 0) throw new Error(`NEXT_PUBLIC_ENGINE_CHAIN_ID must be a positive integer: ${raw.chainId ?? "unset"}`);
   const heartbeatMs = raw.heartbeatMs === undefined ? DEFAULT_HEARTBEAT_MS : Number(raw.heartbeatMs);
   if (!Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1_000 || heartbeatMs > MAX_HEARTBEAT_MS) throw new Error(`NEXT_PUBLIC_ENGINE_HEARTBEAT_MS must be from 1000 to ${MAX_HEARTBEAT_MS}: ${raw.heartbeatMs ?? ""}`);
+  if (raw.answerVersion !== undefined && raw.answerVersion !== "" && raw.answerVersion !== "1" && raw.answerVersion !== "2") throw new Error(`NEXT_PUBLIC_ENGINE_ANSWER_VERSION must be 1 or 2: ${raw.answerVersion}`);
+  const answerVersion = raw.answerVersion === "2" ? 2 : 1;
   const devOrigins = listOf(raw.devOrigins).map((item) => httpsOrigin(item, "NEXT_PUBLIC_ENGINE_DEV_ORIGINS"));
   if (mode === "live-dev" && !devOrigins.includes(origin)) throw new Error(`NEXT_PUBLIC_ENGINE_ORIGIN ${origin} is not in NEXT_PUBLIC_ENGINE_DEV_ORIGINS, so a dev build will not talk to it`);
   const projectId = raw.walletConnectProjectId === undefined || raw.walletConnectProjectId === "" ? null : raw.walletConnectProjectId;
@@ -175,7 +181,7 @@ export function parseDeploy(raw: RawDeploy): Deploy {
     mode, origin, chainId: chain, vault: address(raw.vault, "NEXT_PUBLIC_ENGINE_VAULT"),
     usdc: raw.usdc === undefined ? null : address(raw.usdc, "NEXT_PUBLIC_ENGINE_USDC"),
     staking: raw.staking === undefined ? null : address(raw.staking, "NEXT_PUBLIC_ENGINE_STAKING"),
-    minter: address(raw.minter, "NEXT_PUBLIC_ENGINE_MINTER"), monkey: raw.monkey === undefined ? null : address(raw.monkey, "NEXT_PUBLIC_ENGINE_MONKEY"), heartbeatMs, devOrigins,
+    minter: address(raw.minter, "NEXT_PUBLIC_ENGINE_MINTER"), monkey: raw.monkey === undefined ? null : address(raw.monkey, "NEXT_PUBLIC_ENGINE_MONKEY"), heartbeatMs, answerVersion, devOrigins,
     rpcUrl: raw.rpcUrl === undefined || raw.rpcUrl === "" ? null : httpUrl(raw.rpcUrl, "NEXT_PUBLIC_ENGINE_RPC_URL"), walletConnectProjectId: projectId,
     registry: raw.registry === undefined || raw.registry === "" ? null : address(raw.registry, "NEXT_PUBLIC_ENGINE_REGISTRY"), subAccountFactory: raw.subAccountFactory === undefined || raw.subAccountFactory === "" ? null : address(raw.subAccountFactory, "NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY"),
     candidateOrigins: listOf(raw.candidateOrigins).map(candidateOrigin), devLaunchDigests,

@@ -1,7 +1,7 @@
 /** The engine's browser verifier, wrapped to the console's `Verifier` interface. */
 
 import type * as Glue from "../../../public/engine-verify/engine_verify";
-import type { EnclaveIdentity, FrameChecker, FrameConnection, Verdict, Verifier } from "./verifier";
+import type { AnswerHistory, EnclaveIdentity, FrameChecker, FrameConnection, Verdict, Verifier } from "./verifier";
 
 /** The module `wasm-bindgen` generated, after `init` ran. */
 export type VerifierModule = typeof Glue;
@@ -52,9 +52,32 @@ export function createWasmVerifier(wasm: VerifierModule, settings: VerifierSetti
           signer.free();
         }
       }),
+    verifyResponseV2: (input) =>
+      judge(() => {
+        const signer = expected(input.signer, input.chainId, input.vault, input.challenge);
+        try {
+          const verified = wasm.verifyResponseV2(
+            signer, input.method, input.pathAndQuery, input.requestBody, input.status, input.signature, input.pqSignature, input.time, input.seq, input.echoedChallenge,
+            input.epoch, input.turn, input.position, input.historySeq, input.prefix, input.body,
+          );
+          const timeMs = verified.timeMs;
+          const history = namedBy(verified.history, verified.inner);
+          verified.free();
+          return { response: { timeMs }, history };
+        } finally {
+          signer.free();
+        }
+      }),
     openFrames: (connection: FrameConnection) => openFrames(wasm, connection, () => expected(connection.signer, connection.chainId, connection.vault, connection.challenge)),
   };
   return settings.allowMock ? { ...verifier, verifyMockAttestation: (attestation) => judge(() => enclave(wasm.verifyMockAttestation(attestation))) } : verifier;
+}
+
+/** The history `named` holds, copied out of the verifier's memory and released. */
+function namedBy(named: Glue.History, inner: string): AnswerHistory {
+  const head = { epoch: named.epoch.toString(), turn: named.turn.toString(), position: named.position, seq: named.seq.toString(), prefix: named.prefix };
+  named.free();
+  return { head, inner };
 }
 
 /** A frame checker for `connection`; a signer the verifier cannot read gives a checker that refuses every frame. */
@@ -63,17 +86,23 @@ function openFrames(wasm: VerifierModule, connection: FrameConnection, signer: (
   try {
     const expected = signer();
     // The verifier keeps its own copy of the identity.
-    frames = new wasm.FrameVerifier(expected, connection.pathAndQuery, connection.heartbeatMs);
+    // A version 2 connection takes only version 2 frames: the verifier fails a version 1 frame, so a relay cannot lower it.
+    frames = connection.version === 2 ? wasm.FrameVerifier.newV2(expected, connection.pathAndQuery, connection.heartbeatMs) : new wasm.FrameVerifier(expected, connection.pathAndQuery, connection.heartbeatMs);
     expected.free();
   } catch (error) {
     const refused = refusal(error);
-    return { verify: () => refused, confirmPoint: () => refused, check: () => refused, waiting: () => false, free: () => {} };
+    return { verify: () => refused, confirmPoint: () => refused, check: () => refused, waiting: () => false, history: () => null, free: () => {} };
   }
   return {
     verify: (text, nowMs) => judge(() => ({ msg: frames.verifyFrame(text, nowMs) })),
     confirmPoint: (text, nowMs) => judge(() => (frames.confirmPoint(text, nowMs), {})),
     check: (nowMs) => judge(() => (frames.check(nowMs), {})),
     waiting: () => frames.unconfirmedFrom !== undefined,
+    history: () => {
+      const named = frames.history;
+      const inner = frames.inner;
+      return named === undefined || inner === undefined ? null : namedBy(named, inner);
+    },
     free: () => frames.free(),
   };
 }

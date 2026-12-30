@@ -110,6 +110,8 @@
 #   STACK_INFO_FILE  a path to write the stack's addresses and keys to as JSON while it is up (with
 #                    SECOND_ENGINE=1 or LAUNCH_VALUES=1, default `monkey-local-stack.json` in the temporary
 #                    directory, which `dev-local-stack-ctl.sh` reads)
+#   ANSWER_VERSION   `2` builds the console to ask the stack's engines for version 2 signed answers and stream frames and to
+#                    read nothing from them in version 1; `1` (default) asks for version 1. The engine must serve version 2
 #   KEEP_WORK=1      keep the private work directory (configs and logs) on exit
 #   VENDOR_KEYS_FILE a file of `NAME=value` lines setting MASSIVE_API_KEY, TRADERMADE_API_KEY, or ALPACA_KEY_ID and
 #                    ALPACA_SECRET_KEY together, whose vendors' feeds the node then opens for every market of the genesis they
@@ -1608,6 +1610,7 @@ export NEXT_PUBLIC_ENGINE_STAKING="$staking"
 export NEXT_PUBLIC_ENGINE_REGISTRY="$registry"
 export NEXT_PUBLIC_ENGINE_MONKEY="$monkey"
 export NEXT_PUBLIC_ENGINE_HEARTBEAT_MS="$heartbeat_ms"
+export NEXT_PUBLIC_ENGINE_ANSWER_VERSION="${ANSWER_VERSION:-1}"
 export NEXT_PUBLIC_ENGINE_RPC_URL="$rpc"
 export NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY="$sub_account_factory"
 if [[ "$second_engine" == 1 ]]; then

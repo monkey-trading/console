@@ -7,6 +7,7 @@
 
 import { MultiConnector } from "@/lib/engine/connectors";
 import type { Deploy } from "@/lib/engine/deploy";
+import { HistoryEvidence } from "@/lib/engine/history-evidence";
 import { InjectedConnector } from "@/lib/engine/injected";
 import { createLiveClient, GLUE_PATH, walletDeps } from "@/lib/engine/live-session";
 import { OperatorFollower } from "@/lib/engine/operator-follow";
@@ -29,6 +30,8 @@ export async function createLiveSession(deploy: Deploy): Promise<Session> {
   await loadSessionKeySigner();
   const nowMs = () => Date.now();
   const browser = {
+    // The session gives every client this one store, so a move to another node keeps the histories that the first node's answers named.
+    evidence: new HistoryEvidence(),
     fetch: (input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(input, init),
     openSocket: (url: string) => new WebSocket(url),
     scheduler, nowMs, monotonicMs: () => performance.now(),

@@ -46,6 +46,7 @@ function realVerifier(seen: (readonly string[])[]): Verifier {
     },
     // The one signed answer these tests read is the node's 404 for its word on the vault's signer, which `predatesRoute` makes up.
     verifyResponse: acceptAll.verifyResponse,
+    verifyResponseV2: acceptAll.verifyResponseV2,
     openFrames: () => { throw new Error("no frames in these tests"); },
   };
 }

@@ -55,6 +55,12 @@ if (Symbol.dispose) ExpectedSigner.prototype[Symbol.dispose] = ExpectedSigner.pr
  * connection.
  */
 export class FrameVerifier {
+    static __wrap(ptr) {
+        const obj = Object.create(FrameVerifier.prototype);
+        obj.__wbg_ptr = ptr;
+        FrameVerifierFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -124,6 +130,44 @@ export class FrameVerifier {
         return ret[0] === 0 ? undefined : BigInt.asUintN(64, ret[1]);
     }
     /**
+     * The hash of everything but its history that the last frame verified binds (`engine_wire::frame_inner`), which
+     * a fault proof takes beside the history: `0x` and 64 lower-case hex digits; `undefined` on a v1 connection or
+     * before a frame.
+     * @returns {string | undefined}
+     */
+    get inner() {
+        const ret = wasm.frameverifier_frame_inner(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * The history the last frame verified names; `undefined` on a v1 connection or before a frame.
+     * @returns {History | undefined}
+     */
+    get history() {
+        const ret = wasm.frameverifier_history(this.__wbg_ptr);
+        return ret === 0 ? undefined : History.__wrap(ret);
+    }
+    /**
+     * A verifier for a connection opened with `version=2`, as `new` makes one for v1: every frame must be a v2
+     * frame naming its history, and a v1 frame fails the connection.
+     * @param {ExpectedSigner} expected
+     * @param {string} path_and_query
+     * @param {number | null} [heartbeat_interval_ms]
+     * @returns {FrameVerifier}
+     */
+    static newV2(expected, path_and_query, heartbeat_interval_ms) {
+        _assertClass(expected, ExpectedSigner);
+        const ptr0 = passStringToWasm0(path_and_query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.frameverifier_newV2(expected.__wbg_ptr, ptr0, len0, isLikeNone(heartbeat_interval_ms) ? Number.MAX_SAFE_INTEGER : (heartbeat_interval_ms) >>> 0);
+        return FrameVerifier.__wrap(ret);
+    }
+    /**
      * A verifier for the connection that `GET` of `pathAndQuery`, exactly as sent, opened with
      * `expected`'s challenge, from a server whose heartbeat interval is `heartbeatIntervalMs`, or
      * 5,000, the longest a server runs, when it is not given. Frames verify under `expected`'s identity:
@@ -182,6 +226,76 @@ export class FrameVerifier {
     }
 }
 if (Symbol.dispose) FrameVerifier.prototype[Symbol.dispose] = FrameVerifier.prototype.free;
+
+/**
+ * The history a v2 answer or frame names.
+ */
+export class History {
+    static __wrap(ptr) {
+        const obj = Object.create(History.prototype);
+        obj.__wbg_ptr = ptr;
+        HistoryFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        HistoryFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_history_free(ptr, 0);
+    }
+    /**
+     * The vault's signer epoch the enclave signed under.
+     * @returns {bigint}
+     */
+    get epoch() {
+        const ret = wasm.__wbg_get_history_epoch(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
+     * @returns {number}
+     */
+    get position() {
+        const ret = wasm.__wbg_get_history_position(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The seq of the log head it names.
+     * @returns {bigint}
+     */
+    get seq() {
+        const ret = wasm.__wbg_get_history_seq(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
+     * The turn assignment the enclave held: the turn, zero while none runs, and its position.
+     * @returns {bigint}
+     */
+    get turn() {
+        const ret = wasm.__wbg_get_history_turn(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
+     * The cumulative command prefix at `seq`: `0x` and 64 lower-case hex digits.
+     * @returns {string}
+     */
+    get prefix() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.history_prefix(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+}
+if (Symbol.dispose) History.prototype[Symbol.dispose] = History.prototype.free;
 
 /**
  * What an attestation proves: the enclave whose signed answers the page then accepts.
@@ -370,6 +484,77 @@ export class VerifiedResponse {
 if (Symbol.dispose) VerifiedResponse.prototype[Symbol.dispose] = VerifiedResponse.prototype.free;
 
 /**
+ * What a verified v2 response's signature vouches for besides its body.
+ */
+export class VerifiedResponseV2 {
+    static __wrap(ptr) {
+        const obj = Object.create(VerifiedResponseV2.prototype);
+        obj.__wbg_ptr = ptr;
+        VerifiedResponseV2Finalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        VerifiedResponseV2Finalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_verifiedresponsev2_free(ptr, 0);
+    }
+    /**
+     * The seq of the last command the log had stored when it answered.
+     * @returns {bigint}
+     */
+    get headSeq() {
+        const ret = wasm.__wbg_get_verifiedresponsev2_headSeq(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
+     * The history it names.
+     * @returns {History}
+     */
+    get history() {
+        const ret = wasm.__wbg_get_verifiedresponsev2_history(this.__wbg_ptr);
+        return History.__wrap(ret);
+    }
+    /**
+     * @returns {number}
+     */
+    get status() {
+        const ret = wasm.__wbg_get_verifiedresponsev2_status(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The node's time when it answered, in Unix milliseconds.
+     * @returns {number}
+     */
+    get timeMs() {
+        const ret = wasm.__wbg_get_verifiedresponsev2_timeMs(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The hash of everything but its history that it binds (`engine_wire::response_inner`), which a fault proof takes
+     * beside the history: `0x` and 64 lower-case hex digits.
+     * @returns {string}
+     */
+    get inner() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.verifiedresponsev2_inner(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+}
+if (Symbol.dispose) VerifiedResponseV2.prototype[Symbol.dispose] = VerifiedResponseV2.prototype.free;
+
+/**
  * Verifies the attestation `/v1/attestation` served against the release manifests' TOML texts, with
  * the collateral `/v1/attestation/collateral` served, checking every date at `nowMs`, and pinning
  * the chain to the vendor roots plus `extraRootPem` when given (a test or private chain only). A
@@ -467,6 +652,69 @@ export function verifyResponse(expected, method, path_and_query, request_body, s
     }
     return VerifiedResponse.__wrap(ret[0]);
 }
+
+/**
+ * Verifies a response as `expected`'s v2 answer to the request sent with `X-Engine-Version: 2`: its method, path
+ * and query, and body exactly as sent; the status; the values of `X-Engine-Signature`, `X-Engine-Signature-PQ`,
+ * `X-Engine-Time`, `X-Engine-Seq`, `X-Engine-Challenge`, `X-Engine-Epoch`, `X-Engine-Turn`, `X-Engine-Position`,
+ * `X-Engine-History-Seq` and `X-Engine-Prefix` (`null` or `undefined` when absent); and the body as received. A v1
+ * answer, which names no history, is refused.
+ * Error cases:
+ * - see `engine_wire::verify_received_v2`
+ * @param {ExpectedSigner} expected
+ * @param {string} method
+ * @param {string} path_and_query
+ * @param {Uint8Array} request_body
+ * @param {number} status
+ * @param {string | null | undefined} signature
+ * @param {string | null | undefined} pq_signature
+ * @param {string | null | undefined} time
+ * @param {string | null | undefined} seq
+ * @param {string | null | undefined} challenge
+ * @param {string | null | undefined} epoch
+ * @param {string | null | undefined} turn
+ * @param {string | null | undefined} position
+ * @param {string | null | undefined} history_seq
+ * @param {string | null | undefined} prefix
+ * @param {Uint8Array} body
+ * @returns {VerifiedResponseV2}
+ */
+export function verifyResponseV2(expected, method, path_and_query, request_body, status, signature, pq_signature, time, seq, challenge, epoch, turn, position, history_seq, prefix, body) {
+    _assertClass(expected, ExpectedSigner);
+    const ptr0 = passStringToWasm0(method, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(path_and_query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArray8ToWasm0(request_body, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    var ptr3 = isLikeNone(signature) ? 0 : passStringToWasm0(signature, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len3 = WASM_VECTOR_LEN;
+    var ptr4 = isLikeNone(pq_signature) ? 0 : passStringToWasm0(pq_signature, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len4 = WASM_VECTOR_LEN;
+    var ptr5 = isLikeNone(time) ? 0 : passStringToWasm0(time, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len5 = WASM_VECTOR_LEN;
+    var ptr6 = isLikeNone(seq) ? 0 : passStringToWasm0(seq, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len6 = WASM_VECTOR_LEN;
+    var ptr7 = isLikeNone(challenge) ? 0 : passStringToWasm0(challenge, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len7 = WASM_VECTOR_LEN;
+    var ptr8 = isLikeNone(epoch) ? 0 : passStringToWasm0(epoch, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len8 = WASM_VECTOR_LEN;
+    var ptr9 = isLikeNone(turn) ? 0 : passStringToWasm0(turn, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len9 = WASM_VECTOR_LEN;
+    var ptr10 = isLikeNone(position) ? 0 : passStringToWasm0(position, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len10 = WASM_VECTOR_LEN;
+    var ptr11 = isLikeNone(history_seq) ? 0 : passStringToWasm0(history_seq, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len11 = WASM_VECTOR_LEN;
+    var ptr12 = isLikeNone(prefix) ? 0 : passStringToWasm0(prefix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len12 = WASM_VECTOR_LEN;
+    const ptr13 = passArray8ToWasm0(body, wasm.__wbindgen_malloc);
+    const len13 = WASM_VECTOR_LEN;
+    const ret = wasm.verifyResponseV2(expected.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, status, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, ptr11, len11, ptr12, len12, ptr13, len13);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return VerifiedResponseV2.__wrap(ret[0]);
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -508,12 +756,18 @@ const ExpectedSignerFinalization = (typeof FinalizationRegistry === 'undefined')
 const FrameVerifierFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_frameverifier_free(ptr, 1));
+const HistoryFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_history_free(ptr, 1));
 const VerifiedAttestationFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_verifiedattestation_free(ptr, 1));
 const VerifiedResponseFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_verifiedresponse_free(ptr, 1));
+const VerifiedResponseV2Finalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_verifiedresponsev2_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();

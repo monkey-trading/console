@@ -29,16 +29,16 @@ beforeAll(async () => {
   production = await realVerifier(false);
 });
 beforeEach(() => {
-  Object.assign(proxy.tamper, { flipBodyByte: false, replay: false, dropFrame: null, pqHeader: null, pqFrames: null });
+  Object.assign(proxy.tamper, { flipBodyByte: false, replay: false, dropFrame: null, pqHeader: null, pqFrames: null, stripVersion: false });
 });
 afterAll(async () => {
   for (const stop of unsubscribes) stop();
   await proxy.close();
 });
 
-function clientFor(origin: string, options: { production?: boolean } = {}) {
+function clientFor(origin: string, options: { production?: boolean; answerVersion?: 1 | 2 } = {}) {
   const client = new LiveEngineClient({
-    origin, streamOrigin: origin.replace(/^http/, "ws"), chainId: 31337, vault: VAULT, heartbeatMs: 5_000,
+    origin, streamOrigin: origin.replace(/^http/, "ws"), chainId: 31337, vault: VAULT, heartbeatMs: 5_000, answerVersion: options.answerVersion ?? 1,
     loadVerifier: async () => (options.production ? production : dev), releases: [], acceptsMock: !options.production,
     fetch: (input, init) => fetch(input, init), openSocket: (url) => new WebSocket(url),
     scheduler: { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
@@ -158,5 +158,36 @@ describe("the stream", () => {
     await until(() => seen.problems.length > 0);
     expect(seen.problems[0]).toContain("out of order");
     expect(seen.feed).toContain("stale");
+  });
+});
+
+describe("version 2 answers and frames", () => {
+  it("verify under the attested identity, each naming a history at or before the log head it was answered at", async () => {
+    const client = clientFor(proxy.url, { answerVersion: 2 });
+    expect(steady(await client.house())).toEqual(steady(curl("/v1/house")));
+    await client.markets();
+    const answers = client.evidence.all().flatMap((evidence) => (evidence.source.kind === "answer" ? [{ source: evidence.source, history: evidence.history }] : []));
+    expect(answers.length).toBeGreaterThanOrEqual(2);
+    for (const { source, history } of answers) {
+      expect(history.inner).toMatch(/^0x[0-9a-f]{64}$/);
+      expect(Number(history.head.seq), source.pathAndQuery).toBeLessThanOrEqual(source.seq ?? -1);
+    }
+  });
+
+  it("verify twenty stream frames at their arrivals, and a chain point confirms them", async () => {
+    const client = clientFor(proxy.url, { answerVersion: 2 });
+    const frames = () => client.evidence.all().filter((evidence) => evidence.source.kind === "frame").length;
+    const problems: string[] = [];
+    client.watch((event: ClientEvent) => { if (event.type === "problem") problems.push(event.reason); });
+    unsubscribes.push(client.subscribe(() => {}));
+    await until(() => frames() >= 20 && client.confirmedOffset() !== null, 60_000);
+    expect(problems).toEqual([]);
+  });
+
+  it("are never read in version 1: an answer to a request that a relay stripped of its version header is refused", async () => {
+    const client = clientFor(proxy.url, { answerVersion: 2 });
+    await client.house();
+    proxy.tamper.stripVersion = true;
+    await expect(client.house()).rejects.toBeInstanceOf(SignatureError);
   });
 });

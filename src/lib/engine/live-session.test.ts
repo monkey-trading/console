@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseDeploy, type RawDeploy } from "./deploy";
+import { HistoryEvidence } from "./history-evidence";
 import { loadVerifier } from "./load-verifier";
 import type { Verifier } from "./verifier";
 import { createLiveClient, WASM_PATH, type Browser } from "./live-session";
@@ -28,6 +29,27 @@ describe("createLiveClient", () => {
     const client = createLiveClient(parseDeploy(raw), await browserFor());
     expect(client.signatures).toBe("checked");
     await expect(client.verify()).resolves.toEqual({ kind: "mock" });
+  });
+
+  it("holds the histories in the evidence the session gives every client, so a move to another node keeps them", async () => {
+    const evidence = new HistoryEvidence();
+    const browser = { ...(await browserFor()), evidence };
+    const first = createLiveClient(parseDeploy(raw), browser);
+    const second = createLiveClient(parseDeploy(raw), browser);
+    expect(first.evidence).toBe(evidence);
+    expect(second.evidence).toBe(evidence);
+    expect(createLiveClient(parseDeploy(raw), await browserFor()).evidence).not.toBe(evidence);
+  });
+
+  it("asks for the answer version the build sets on every signed request, and for version 1 when it sets none", async () => {
+    for (const [answerVersion, asked] of [[undefined, null], ["2", "2"]] as const) {
+      const versions: (string | null)[] = [];
+      const browser = await browserFor();
+      const through = browser.fetch;
+      const spying: Browser = { ...browser, fetch: async (input, init) => { if (String(input).includes("/v1/operator")) versions.push(new Headers(init?.headers).get("X-Engine-Version")); return through(input, init); } };
+      await createLiveClient(parseDeploy({ ...raw, answerVersion }), spying).house().catch(() => {});
+      expect(versions, String(answerVersion)).toEqual([asked]);
+    }
   });
 
   it("gives a production build a verifier with no mock entry point, so a mock attestation is refused", async () => {

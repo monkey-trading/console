@@ -2,6 +2,7 @@
 
 import { scanForMarks, type ScanBudget } from "./live-marks";
 import { sessionRule } from "./mark-session";
+import { HistoryEvidence } from "./history-evidence";
 import { acceptAll, acceptingFrames, FakeScheduler, FakeSocket, MOCK_PQ_KEY_ID } from "./test-kit";
 import { VECTORS, vectorResponse } from "./test-vectors";
 import type { MarketId, PriceRules } from "./types";
@@ -12,6 +13,7 @@ export const rejectFrames: Verifier = {
   verifyAttestation: () => ({ ok: false, reason: "unused" }),
   verifyMockAttestation: () => ({ ok: false, reason: "unused" }),
   verifyResponse: (input) => ({ ok: true, response: { timeMs: Number(input.time) } }),
+  verifyResponseV2: acceptAll.verifyResponseV2,
   openFrames: () => ({ ...acceptingFrames(), verify: () => ({ ok: false, reason: "bad signature" }) }),
 };
 
@@ -31,12 +33,12 @@ export function sessionRulesFor(ids: readonly MarketId[]): Record<number, Return
   return Object.fromEntries(ids.map((id) => [id, sessionRule({ kind: "always_open" })]));
 }
 
-function deps(sockets: FakeSocket[], verifier: Verifier = acceptAll) {
+export function deps(sockets: FakeSocket[], verifier: Verifier = acceptAll, answerVersion: 1 | 2 = 1) {
   const scheduler = new FakeScheduler();
   return {
     origin: "wss://node.test", chainId: 31337, vault: conflict.vault, signer: { address: VECTORS.signer, pqKeyId: MOCK_PQ_KEY_ID, pqPublicKey: VECTORS.pq_public_key }, verifier, heartbeatMs: 5_000, monotonicMs: () => scheduler.now,
     openSocket: (url: string) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
-    scheduler, challenge: () => "ab".repeat(32),
+    scheduler, challenge: () => "ab".repeat(32), answerVersion, evidence: new HistoryEvidence(),
   };
 }
 

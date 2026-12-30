@@ -5,6 +5,7 @@ import type { StatusNotice } from "./notice-types";
 import type { ServerStatus } from "./status-types";
 import type { NodeTrust } from "./trust";
 import type { Address, MarketId, MarketQuote, SignedWithdrawal, StreamMessage } from "./types";
+import type { HistoryEvidence } from "./history-evidence";
 import type { Verifier } from "./verifier";
 import type { CheckpointEntry } from "./wire";
 
@@ -28,6 +29,10 @@ export interface StreamDeps {
   chainId: number;
   vault: string;
   heartbeatMs: number;
+  /** The version the connection is opened for: 2 adds `version=2` to its query and takes only version 2 frames. */
+  answerVersion: 1 | 2;
+  /** Where the history each verified version 2 frame names is held. */
+  evidence: HistoryEvidence;
   /** The verifier, loaded by the time a connection opens. */
   verifier(): Verifier;
   trust: NodeTrust;

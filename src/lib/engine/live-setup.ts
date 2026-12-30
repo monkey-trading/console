@@ -27,7 +27,7 @@ const constant = (value: number) => () => value;
 /** How the vectors' node signs the answers it makes up: for its own deployment, at the vectors' time, with the keys of the enclave it attests. */
 export const vectorSigning = (key: () => Hex = () => MOCK_ENCLAVE_KEY, pqSeed: () => Hex = () => MOCK_PQ_SEED): FakeSigning => enclaveSigning({ chainId: markets.chain_id, vault: markets.vault }, () => markets.time_ms, key, pqSeed);
 
-export function setup(options: { verifier?: Verifier; acceptsMock?: boolean; address?: () => string; challenge?: string; nowMs?: number | (() => number); chainId?: number } = {}) {
+export function setup(options: { verifier?: Verifier; acceptsMock?: boolean; address?: () => string; challenge?: string; nowMs?: number | (() => number); chainId?: number; answerVersion?: 1 | 2 } = {}) {
   const address = options.address ?? (() => VECTORS.signer);
   const other = () => address() === OTHER;
   const node = new FakeNode(vectorSigning(() => (other() ? OTHER_KEY : MOCK_ENCLAVE_KEY), () => (other() ? OTHER_PQ_SEED : MOCK_PQ_SEED)));
@@ -36,7 +36,7 @@ export function setup(options: { verifier?: Verifier; acceptsMock?: boolean; add
   const events: ClientEvent[] = [];
   const verifier = options.verifier ?? dev;
   const client = new LiveEngineClient({
-    origin: "https://node.test", streamOrigin: "wss://node.test", chainId: options.chainId ?? 31337, vault: markets.vault, heartbeatMs: 5_000,
+    origin: "https://node.test", streamOrigin: "wss://node.test", chainId: options.chainId ?? 31337, vault: markets.vault, heartbeatMs: 5_000, answerVersion: options.answerVersion ?? 1,
     loadVerifier: async () => verifier, releases: [], acceptsMock: options.acceptsMock ?? true,
     fetch: node.fetch, openSocket: () => { throw new Error("no stream in these tests"); }, scheduler: new FakeScheduler(),
     nowMs: typeof options.nowMs === "function" ? options.nowMs : constant(options.nowMs ?? markets.time_ms), monotonicMs: () => 0, challenge: () => options.challenge ?? markets.challenge,

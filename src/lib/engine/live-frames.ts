@@ -7,6 +7,7 @@
  * after it again unchanged, or what was shown is withdrawn. Nothing unconfirmed steers where a stream resumes.
  */
 
+import type { Evidence } from "./history-evidence";
 import { atOrPast, position } from "./log-scan";
 import type { Scheduler } from "./live-stream";
 import type { FrameChecker, Verdict } from "./verifier";
@@ -65,6 +66,21 @@ export function isBarePoint(text: string): boolean {
     return typeof value === "object" && value !== null && (value as { type?: unknown }).type === "point";
   } catch {
     return false;
+  }
+}
+
+/**
+ * Returns the evidence of the last verified frame with the ML-DSA signature of the bare chain point that covers it.
+ * That signature signs the last frame's digest.
+ * Returns null when no frame was verified, or when the point carries no signature.
+ */
+export function coveredBy(last: Evidence | null, point: string): Evidence | null {
+  if (last === null) return null;
+  try {
+    const { pq } = JSON.parse(point) as { pq?: unknown };
+    return typeof pq === "string" ? { ...last, signatures: { ...last.signatures, pq } } : null;
+  } catch {
+    return null;
   }
 }
 

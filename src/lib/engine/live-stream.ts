@@ -1,7 +1,8 @@
 /** The signed WebSocket stream: verifies each frame in order with its chain points, tracks staleness, and reconnects after what was confirmed. */
 
 import type { FeedStatus } from "./attestation";
-import { FrameSession, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
+import type { Evidence } from "./history-evidence";
+import { coveredBy, FrameSession, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
 import { NoticeWatch } from "./live-notice";
 import type { QuoteRequest, Socket, StreamDeps } from "./live-stream-deps";
 import type { SignerPair } from "./signer-pair";
@@ -149,8 +150,8 @@ export class LiveStream {
     // outage, starts at the live end, and the store reads what the outage missed.
     const { query, withdrawn } = resumeQuery(this.resume, this.deps.nowMs());
     if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn, this.confirmedOffset()));
-    const path = `/v1/stream?signed=1${status ? "&status=1" : ""}${notice ? "&notice=1" : ""}${query}&challenge=${challenge}`;
-    const frames = this.deps.verifier().openFrames({ signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, pathAndQuery: path, heartbeatMs: this.deps.heartbeatMs });
+    const path = `/v1/stream?signed=1${this.deps.answerVersion === 2 ? "&version=2" : ""}${status ? "&status=1" : ""}${notice ? "&notice=1" : ""}${query}&challenge=${challenge}`;
+    const frames = this.deps.verifier().openFrames({ signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, pathAndQuery: path, heartbeatMs: this.deps.heartbeatMs, version: this.deps.answerVersion });
     // A live-end connection keeps the newest confirmed offset as its floor, so no frame of it can reuse a confirmed line's offset.
     const session = new FrameSession(frames, query === "" ? liveEnd(this.resume) : this.resume, {
       scheduler: this.deps.scheduler, monotonicMs: () => this.deps.monotonicMs(), heartbeatMs: this.deps.heartbeatMs,
@@ -163,6 +164,8 @@ export class LiveStream {
     this.session = session;
     this.resume = null;
     let expected = 0;
+    /** The last frame this connection verified, which a bare chain point then covers. */
+    let lastEvidence: Evidence | null = null;
     const socket = this.deps.openSocket(this.deps.origin + path);
     this.socket = socket;
     this.connected = false;
@@ -180,7 +183,10 @@ export class LiveStream {
       // and nothing they would confirm is passed on until a connection to the signer named is verified.
       if (this.deps.trust.refuses(signer)) return this.fail(this.deps.trust.whyRefused(signer));
       if (text !== null && isBarePoint(text)) {
-        return session.confirmPoint(text).ok ? undefined : this.fail(UNCONFIRMED, signer);
+        if (!session.confirmPoint(text).ok) return this.fail(UNCONFIRMED, signer);
+        const covered = coveredBy(lastEvidence, text);
+        if (covered !== null) this.deps.evidence.record(covered);
+        return undefined;
       }
       const frame = text === null ? null : parseSignedFrame(text);
       if (text === null || frame === null) return this.fail("The server sent an update that was not signed.");
@@ -188,6 +194,11 @@ export class LiveStream {
       this.frameTime = frame.time;
       const checked = session.verify(text);
       if (!checked.ok) return this.fail(UNCONFIRMED, signer);
+      const named = frames.history();
+      if (named !== null) {
+        lastEvidence = { source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, signer: { address: signer.address, pqKeyId: signer.pqKeyId }, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } };
+        this.deps.evidence.record(lastEvidence);
+      }
       const skewMs = frame.time - this.deps.nowMs();
       if (Math.abs(skewMs) > CLOCK_TOLERANCE_MS) {
         this.deps.trust.clockWrong(skewMs);

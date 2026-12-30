@@ -4,8 +4,9 @@ import { EngineError } from "./client";
 import type { Reject } from "./types";
 import { SignatureError, UntrustedError, type NodeTrust } from "./trust";
 import { SupersededAnswer, UnsignedAnswer } from "./trust-errors";
-import { CHALLENGE_HEADER, PQ_SIGNATURE_HEADER, SEQ_HEADER, SIGNATURE_HEADER, TIME_HEADER } from "./wire";
-import type { EnclaveIdentity, Verifier } from "./verifier";
+import type { HistoryEvidence } from "./history-evidence";
+import { CHALLENGE_HEADER, EPOCH_HEADER, HISTORY_SEQ_HEADER, POSITION_HEADER, PQ_SIGNATURE_HEADER, PREFIX_HEADER, SEQ_HEADER, SIGNATURE_HEADER, TIME_HEADER, TURN_HEADER, VERSION_HEADER } from "./wire";
+import type { AnswerHistory, EnclaveIdentity, ResponseInput, Verdict, VerifiedResponse, Verifier } from "./verifier";
 
 /** How far the node's signed time may be from the device clock, in milliseconds. */
 export const CLOCK_TOLERANCE_MS = 30_000;
@@ -22,6 +23,10 @@ export interface TransportDeps {
   challenge(): string;
   /** A signal that aborts a request, and the read of its body, when the node stalls. */
   signal(): AbortSignal;
+  /** The version of answer the deployment asks this node for: 2 asks every request for a version 2 answer and takes nothing else from it. */
+  answerVersion: 1 | 2;
+  /** Where the history each verified version 2 answer names is held. */
+  evidence: HistoryEvidence;
 }
 
 const decoder = new TextDecoder();
@@ -61,6 +66,11 @@ function earlierForm(status: number, message: string): Reject | null {
   return null;
 }
 
+/** A version 1 verdict in the shape of a version 2 one, which names no history. */
+function withoutHistory(verdict: Verdict<{ response: VerifiedResponse }>): Verdict<{ response: VerifiedResponse; history: AnswerHistory | null }> {
+  return verdict.ok ? { ...verdict, history: null } : verdict;
+}
+
 /** The error a signed non-2xx answer stands for. */
 function refusal(status: number, text: string, retryAfter: string | null = null): EngineError {
   let body: unknown;
@@ -95,6 +105,8 @@ export interface SignedAnswer {
   body: unknown;
   timeMs: number;
   seq: number | null;
+  /** The history a version 2 answer named, with its inner hash; null for a version 1 answer. */
+  history: AnswerHistory | null;
 }
 
 export class SignedTransport {
@@ -165,6 +177,7 @@ export class SignedTransport {
     let bytes: Uint8Array;
     try {
       const headers: Record<string, string> = { [CHALLENGE_HEADER]: challenge };
+      if (this.deps.answerVersion === 2) headers[VERSION_HEADER] = "2";
       if (requestBody !== null) headers["Content-Type"] = "application/json";
       // No `cache` mode: Chrome skips its preflight cache for `no-store` and `no-cache`, so the node's
       // `Access-Control-Max-Age` would never apply. A cached answer still cannot pass: the challenge is new per request and signed.
@@ -177,11 +190,24 @@ export class SignedTransport {
     }
     const header = (name: string) => response.headers.get(name);
     if (header(SIGNATURE_HEADER) === null) throw unsigned(response.status);
-    const checked = this.deps.verifier().verifyResponse({
+    const received: ResponseInput = {
       signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, method, pathAndQuery: path, requestBody: requestBody === null ? new Uint8Array() : encoder.encode(requestBody),
       status: response.status, signature: header(SIGNATURE_HEADER), pqSignature: header(PQ_SIGNATURE_HEADER), time: header(TIME_HEADER), seq: header(SEQ_HEADER), echoedChallenge: header(CHALLENGE_HEADER), body: bytes,
-    });
+    };
+    // A server the deployment marks as serving version 2 is never read in version 1, since a relay could strip the request header: an answer without the version 2 headers fails here.
+    const checked = this.deps.answerVersion === 2
+      ? this.deps.verifier().verifyResponseV2({ ...received, epoch: header(EPOCH_HEADER), turn: header(TURN_HEADER), position: header(POSITION_HEADER), historySeq: header(HISTORY_SEQ_HEADER), prefix: header(PREFIX_HEADER) })
+      : withoutHistory(this.deps.verifier().verifyResponse(received));
     if (!checked.ok) throw new SignatureError(`The server's response failed verification: ${checked.reason}.`);
+    // The key signed this answer, so the console holds its history at once, even when it then refuses the answer or the answer is a refusal.
+    const stated = header(SEQ_HEADER) === null ? NaN : Number(header(SEQ_HEADER));
+    const answerSeq = Number.isSafeInteger(stated) ? stated : null;
+    if (checked.history !== null) {
+      this.deps.evidence.record({
+        source: { kind: "answer", method, pathAndQuery: path, seq: answerSeq }, timeMs: checked.response.timeMs, signer: { address: signer.address, pqKeyId: signer.pqKeyId },
+        history: checked.history, signatures: { ecdsa: header(SIGNATURE_HEADER), pq: header(PQ_SIGNATURE_HEADER) },
+      });
+    }
     const skewMs = checked.response.timeMs - this.deps.nowMs();
     // The vault named another signer while this request was in flight: an answer from the key it no longer names is discarded, valid as its signature is.
     if (judged && this.deps.trust.refuses(signer)) throw superseded(this.deps.trust.whyRefused(signer), response.ok && Math.abs(skewMs) <= CLOCK_TOLERANCE_MS, bytes, signer.address);
@@ -198,7 +224,6 @@ export class SignedTransport {
     } catch (cause) {
       throw new UntrustedError("The server's response could not be read.", { cause });
     }
-    const seq = header(SEQ_HEADER) === null ? NaN : Number(header(SEQ_HEADER));
-    return { body, timeMs: checked.response.timeMs, seq: Number.isSafeInteger(seq) ? seq : null };
+    return { body, timeMs: checked.response.timeMs, seq: answerSeq, history: checked.history };
   }
 }
