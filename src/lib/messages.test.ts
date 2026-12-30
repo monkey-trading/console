@@ -49,6 +49,17 @@ describe("screening refusals", () => {
   });
 });
 
+describe("the refusals logged from V123", () => {
+  it("says a request that found no free screening slot was not processed and can be sent again", () => {
+    expect(describeReject({ kind: "access", reason: "screening_capacity" })).toBe("Your request could not be checked at the moment because the server is handling a high number of requests. Please try again in a few seconds.");
+  });
+
+  it("says a revoked or an expired trading session ended, in full formal sentences", () => {
+    expect(describeReject({ kind: "session_key_revoked" })).toBe("This browser's trading session has been revoked, so the request was not accepted. Connect your wallet again to start a new session.");
+    expect(describeReject({ kind: "session_key_expired", expires_at: 1_792_540_800_000 })).toBe("This browser's trading session has expired, so the request was not accepted. Connect your wallet again to start a new session.");
+  });
+});
+
 describe("describeReject", () => {
   it("tells the live-key cap from the budget of new keys, which a revocation does not refill", () => {
     expect(describeReject({ kind: "too_many_session_keys", max: 10 })).toBe("This account already has the maximum number of session keys.");

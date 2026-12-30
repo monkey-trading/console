@@ -44,9 +44,16 @@ export function describeReverifying(): { lead: string; rest: string } {
 /** The screening refusals that say the request could not be checked, which a later attempt can pass, rather than a decision about the trader. */
 const UNCHECKED: ReadonlySet<AccessReject> = new Set(["protocol_inactive", "policy_missing", "evidence_missing", "source_not_configured", "peer_unknown", "source_unavailable", "source_invalid", "evidence_mismatch", "evidence_stale"]);
 
+/** What a request says that found no free screening slot, whether it was answered 503 or 429 before the log or logged as a refusal from V123. */
+export const SCREENING_BUSY = "Your request could not be checked at the moment because the server is handling a high number of requests. Please try again in a few seconds.";
+
+/** What a request says that the server refused with no reason and asked to be sent again, after one resend. */
+export const SENT_AGAIN_FAILED = "Your request could not be processed at the moment. Please try again in a few moments.";
+
 /** What a screening refusal says: the eligibility steps, a request that could not be checked at the moment, or else the region refusal. */
 function describeAccessReject(reason: AccessReject): string {
   if (reason === "eligibility_required") return "Your eligibility has not been declared. Sign the eligibility declaration to continue.";
+  if (reason === "screening_capacity") return SCREENING_BUSY;
   if (reason === "already_attested") return "Your eligibility declaration has already been recorded.";
   if (UNCHECKED.has(reason)) return "Your eligibility could not be confirmed at the moment, so the request was not accepted. Please try again in a few moments.";
   return "This service is not available in your region.";
@@ -82,6 +89,8 @@ export function describeReject(reject: Reject): string {
     case "session_key_unsupported": return "This server does not support session keys yet.";
     case "expired": return "The request expired before it reached the server. Try again.";
     case "expiry_too_far": return "The request was rejected because its expiry time was too far ahead of the server's time. Check that your device clock is correct, then try again.";
+    case "session_key_revoked": return "This browser's trading session has been revoked, so the request was not accepted. Connect your wallet again to start a new session.";
+    case "session_key_expired": return "This browser's trading session has expired, so the request was not accepted. Connect your wallet again to start a new session.";
     case "too_many_session_keys": return reject.max === MAX_SESSION_KEYS_PER_ACCOUNT ? "This account already has the maximum number of session keys." : "This account has added too many session keys in a short time. One more can be added each hour.";
     case "batch_unsupported": return "This server does not yet support cancelling or closing everything in a single request.";
     case "oco_unsupported": return "This server does not yet support placing a pair of linked orders.";

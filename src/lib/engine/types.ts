@@ -210,6 +210,10 @@ export type Reject =
   | { kind: "session_key_unsupported" }
   | { kind: "expired"; expires_at: number }
   | { kind: "expiry_too_far"; latest: number }
+  /** From V123, a request signed by a session key that was revoked, logged with its nonce used; before it, a 401. */
+  | { kind: "session_key_revoked" }
+  /** From V123, a request signed by a session key whose own expiry `expires_at` had passed; before it, a 401. */
+  | { kind: "session_key_expired"; expires_at: number }
   | { kind: "too_many_session_keys"; max: number }
   /** A cancel-all or close-all sequenced before the node's protocol reached V44; it used no nonce. */
   | { kind: "batch_unsupported" }

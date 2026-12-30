@@ -16,6 +16,7 @@ import type { SessionKeySigner } from "../engine/session-key";
 import { sessionKeySigner } from "../engine/session-key-class";
 import type { Wallet } from "../engine/wallet";
 import { formatStamp } from "../time";
+import type { Reject } from "../engine/types";
 import { describeReject } from "../messages";
 import { actingAddress, accountNameOf, isActing, MAIN_NAME } from "../sub-accounts";
 import { notifyFor } from "./acting";
@@ -94,10 +95,12 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
     if (store.liveWallet !== wallet) return false;
     const refused = result.events.find((e) => e.type === "session_key_rejected");
     if (refused && refused.type === "session_key_rejected") {
+      // A refusal that a second attempt passes is said where the login was asked for and holds nothing: the wallet would otherwise be asked to approve every order until the account was read again.
+      const passes = passesOnRetry(refused.reason);
       // Said, and held for signing, only while the account the login was for is the one in use.
-      if (isActing(store.getSnapshot(), account)) store.patch({ sessionRefusal: refused.reason });
-      // The setup step shows the refusal itself, with the way out; anywhere else it is said where the login was asked for.
-      if (surface !== "setup") notifyFor(store, account, surface, describeReject(refused.reason));
+      if (!passes && isActing(store.getSnapshot(), account)) store.patch({ sessionRefusal: refused.reason });
+      // The setup step shows a lasting refusal itself, with the way out; anywhere else it is said where the login was asked for.
+      if (passes || surface !== "setup") notifyFor(store, account, surface, describeReject(refused.reason));
       return false;
     }
     if (!result.events.some((e) => e.type === "session_key_registered")) throw new Error("The server did not authorize this browser to trade.");
@@ -112,6 +115,11 @@ export async function loginSession(store: ConsoleStore, surface: NoticeSurface):
     if (!store.noteAccess(error)) notifyFor(store, account, surface, errorText(error));
     return false;
   }
+}
+
+/** Whether a refused registration says nothing about the account: its expiry was off, or no screening slot was free, and the next attempt may pass. */
+function passesOnRetry(reason: Reject): boolean {
+  return reason.kind === "expired" || reason.kind === "expiry_too_far" || (reason.kind === "access" && reason.reason === "screening_capacity");
 }
 
 /** The login a caller may kick freely: concurrent calls share one attempt, so two presses never open two wallet prompts. */

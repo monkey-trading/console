@@ -164,6 +164,25 @@ describe("a key that dies while connected", () => {
     expect(liveSessionKey(store)).not.toBeNull();
   });
 
+  it.each([
+    ["revoked", { kind: "session_key_revoked" }],
+    ["expired", { kind: "session_key_expired", expires_at: EXPIRES }],
+  ] as const)("disconnects the same way when the refusal of a %s key is logged with a 200 (from V123)", async (_name, reason) => {
+    const { client, provider, storage, store } = await authorizedTab();
+    saveChoice(storage, { kind: "injected" });
+    const prompts = signatures(provider).length;
+    client.answer = (posted) => {
+      if (posted.route === "order") return { seq: 2, events: [{ type: "order_rejected", account: ACCOUNT, client_id: 1, reason }] };
+      return { seq: 1, events: [{ type: "session_key_registered", account: ACCOUNT, session_key: (posted.body as { session_key: string }).session_key, expires_at: EXPIRES }] };
+    };
+    expect(await order(store)).toBe(false);
+    expect(client.posted.filter((p) => p.route === "order")).toHaveLength(1);
+    expect(store.getSnapshot().wallet).toBeNull();
+    expect(storage.held.has(NAME)).toBe(false);
+    expect(store.getSnapshot().notices.wallet).toMatchObject({ tone: "info", text: "The server no longer accepts this browser's trading session, so your wallet has been disconnected. Connect your wallet again to start a new session." });
+    expect(signatures(provider)).toHaveLength(prompts);
+  });
+
   it("is refused the first time when it never landed: a stored key the node does not know", async () => {
     const storage = memoryStorage();
     saveSessionKey(storage, SCOPE, SessionKeySigner.generate(), EXPIRES);
