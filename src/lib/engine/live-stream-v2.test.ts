@@ -48,21 +48,31 @@ describe("a version 2 stream", () => {
     expect(refused.evidence.all().map((e) => e.signatures.pq)).toEqual([null]);
   });
 
-  it("holds what a frame and a bare chain point of a signer the vault put aside name, since their signatures stay valid, and shows nothing of them", async () => {
+  it("holds what a frame and a bare chain point of a rejected signer identify, shows nothing of them, and holds nothing that does not verify", async () => {
     const signer = enclaveFrames({ chainId: connectionV2.chain_id, vault: connectionV2.vault });
     const time = connectionV2.frames[0]?.time ?? 0;
     const head = { epoch: 3, turn: 9, position: 2, seq: 77, prefix: `0x${"ab".repeat(32)}` } as const;
     const path = connectionV2.path_and_query;
-    const first = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 0, time, msg: '{"type":"heartbeat","head":null}', head, previous: null });
-    const second = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 1, time, msg: '{"type":"heartbeat","head":null}', head: { ...head, seq: 78 }, previous: first.digest });
-    for (const arrival of ["point", "frame"] as const) {
+    const msg = (offset: string) => JSON.stringify({ offset, type: "command", seq: Number(offset.split(":")[0]), ts: time, cmd: { type: "tick" }, events: [] });
+    const first = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 0, time, msg: msg("1205:0"), head, previous: null });
+    const second = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 1, time, msg: msg("1206:0"), head: { ...head, seq: 78 }, previous: first.digest });
+    const forged = JSON.stringify({ ...(JSON.parse(second.text) as object), head: { ...head, seq: 79 } });
+    const arrivals = {
+      point: [signer.point(0, first.digest), [["77", true]]],
+      frame: [second.text, [["77", false], ["78", false]]],
+      "forged point": [JSON.stringify({ type: "point", n: 0, pq: "AAAA" }), [["77", false]]],
+      "forged frame": [forged, [["77", false]]],
+    } as const;
+    for (const [name, [text, held]] of Object.entries(arrivals)) {
       const t = await started({ answerVersion: 2, connection: connectionV2 });
       t.sockets[0]?.receive(first.text);
+      expect(t.messages.map((m) => m.offset)).toEqual(["1205:0"]);
       t.trust.heedSigner({ epoch: 2, address: OTHER });
-      t.sockets[0]?.receive(arrival === "point" ? signer.point(0, first.digest) : second.text);
-      expect(t.sockets[0]?.closed, arrival).toBe(true);
-      expect(t.messages, arrival).toEqual([]);
-      expect(t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq !== null]), arrival).toEqual(arrival === "point" ? [["77", true]] : [["77", false], ["78", false]]);
+      t.sockets[0]?.receive(text);
+      expect(t.sockets[0]?.closed, name).toBe(true);
+      expect(t.messages.map((m) => m.offset), name).toEqual(["1205:0"]);
+      expect(t.confirmed, name).toEqual([]);
+      expect(t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq !== null]), name).toEqual(held);
     }
   });
 

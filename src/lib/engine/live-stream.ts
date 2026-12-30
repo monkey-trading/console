@@ -2,7 +2,7 @@
 
 import type { FeedStatus } from "./attestation";
 import type { Evidence } from "./history-evidence";
-import { coveredBy, FrameSession, holdRefused, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
+import { coveredBy, frameEvidence, FrameSession, holdRefused, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
 import { NoticeWatch } from "./live-notice";
 import type { QuoteRequest, Socket, StreamDeps } from "./live-stream-deps";
 import type { SignerPair } from "./signer-pair";
@@ -199,7 +199,7 @@ export class LiveStream {
       if (!checked.ok) return this.fail(UNCONFIRMED, signer);
       const named = frames.history();
       if (named !== null) {
-        lastEvidence = { source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, signer: { address: signer.address, pqKeyId: signer.pqKeyId }, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } };
+        lastEvidence = frameEvidence(frame, named, path, { address: signer.address, pqKeyId: signer.pqKeyId });
         this.deps.evidence.record(lastEvidence);
       }
       const skewMs = frame.time - this.deps.nowMs();
