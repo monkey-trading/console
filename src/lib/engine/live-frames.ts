@@ -90,24 +90,48 @@ export function frameEvidence(frame: SignedFrame, named: AnswerHistory, path: st
   return { source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, signer, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } };
 }
 
+/** What `holdRefused` holds and needs: where evidence goes, the connection's path and signer key, and the last frame the connection verified, which a bare chain point covers. */
+export interface RefusedHold {
+  evidence: HistoryEvidence;
+  path: string;
+  signer: Evidence["signer"];
+  last: Evidence | null;
+}
+
+/** Whether the frame is a heartbeat, which a connection whose signer is rejected may still read. */
+const isHeartbeat = (frame: SignedFrame): boolean => {
+  try {
+    return (JSON.parse(frame.msg) as { type?: unknown }).type === "heartbeat";
+  } catch {
+    return false;
+  }
+};
+
 /**
- * Holds the frame or bare chain point `text` as evidence when its connection is ending, because the vault rejected the signer or `scanForMarks` was cancelled.
+ * Holds the chain point `text` as evidence when its connection is ending, because the vault rejected the signer or `scanForMarks` was cancelled.
  * The signature stays valid, so the history stays evidence against the signer's key.
  * This function verifies `text` with the frame checker alone and never calls `FrameSession`, so nothing from `text` reaches the screen.
- * A frame that does not verify is held nowhere.
- * A frame that verifies is held with the history it identifies.
- * A bare point identifies no history, so it adds its ML-DSA signature to `last`, the last frame this connection verified, and adds nothing when `last` is null.
+ * A chain point is a bare point or a frame with an ML-DSA signature.
+ * A frame with an ML-DSA signature is held with the history it identifies.
+ * A bare point identifies no history, so it adds its ML-DSA signature to `hold.last`, the last frame this connection verified, and adds nothing when that is null.
+ * Anything that does not verify is held nowhere.
+ * Returns whether the connection may go on reading, which it may only after a heartbeat between chain points.
+ * Any other message ends it at once.
  */
-export function holdRefused(frames: FrameChecker, text: string, nowMs: number, last: Evidence | null, held: { evidence: HistoryEvidence; path: string; signer: Evidence["signer"] }): void {
+export function holdRefused(frames: FrameChecker, text: string, nowMs: number, hold: RefusedHold): boolean {
   if (isBarePoint(text)) {
-    const covered = frames.confirmPoint(text, nowMs).ok ? coveredBy(last, text) : null;
-    if (covered !== null) held.evidence.record(covered);
-    return;
+    const covered = frames.confirmPoint(text, nowMs).ok ? coveredBy(hold.last, text) : null;
+    if (covered !== null) hold.evidence.record(covered);
+    return false;
   }
   const frame = parseSignedFrame(text);
-  if (frame === null || !frames.verify(text, nowMs).ok) return;
+  if (frame === null || (frame.pq === undefined && !isHeartbeat(frame)) || !frames.verify(text, nowMs).ok) return false;
   const named = frames.history();
-  if (named !== null) held.evidence.record(frameEvidence(frame, named, held.path, held.signer));
+  if (named === null) return false;
+  hold.last = frameEvidence(frame, named, hold.path, hold.signer);
+  if (frame.pq === undefined) return true;
+  hold.evidence.record(hold.last);
+  return false;
 }
 
 /** One connection's frames against its checker, opened to resume `resume`. */
