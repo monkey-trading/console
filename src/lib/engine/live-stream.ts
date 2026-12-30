@@ -1,8 +1,7 @@
 /** The signed WebSocket stream: verifies each frame in order with its chain points, tracks staleness, and reconnects after what was confirmed. */
 
 import type { FeedStatus } from "./attestation";
-import type { Evidence } from "./history-evidence";
-import { coveredBy, frameEvidence, FrameSession, holdRefused, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
+import { coveredBy, frameEvidence, FrameSession, holdRefused, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type RefusedHold, type Resume } from "./live-frames";
 import { NoticeWatch } from "./live-notice";
 import type { QuoteRequest, Socket, StreamDeps } from "./live-stream-deps";
 import type { SignerPair } from "./signer-pair";
@@ -33,6 +32,13 @@ export class LiveStream {
   private reported = false;
   /** Bumped on each connection, so a late event from a closed socket is ignored. */
   private generation = 0;
+  /**
+   * Ends the open connection when the node's verdict ends.
+   * The connection fails at once, unless the vault rejected its signer on a version 2 stream.
+   * Then it reads for one heartbeat interval first.
+   * It is null when no connection is open.
+   */
+  private windDown: ((reason: string) => void) | null = null;
   /** The quotes the page wants, sent on each connection once it opens. */
   private quotes: QuoteRequest | null = null;
   /**
@@ -87,7 +93,9 @@ export class LiveStream {
 
   /** The node's verdict ended: an open connection stops, marks the feed stale and comes back only through the next verdict, since its frames are checked against the signer it opened with. */
   distrust(reason: string): void {
-    if (!this.stopped && this.socket !== null) this.fail(reason);
+    if (this.stopped || this.socket === null) return;
+    if (this.windDown === null) this.fail(reason);
+    else this.windDown(reason);
   }
 
   /** The offset of the newest log message a chain point confirmed, which a connection that ends is resumed after; null before one. */
@@ -152,10 +160,17 @@ export class LiveStream {
     if (withdrawn.length > 0) this.deps.onUnconfirmed(withdrawnSpan(withdrawn, this.confirmedOffset()));
     const path = `/v1/stream?signed=1${this.deps.answerVersion === 2 ? "&version=2" : ""}${status ? "&status=1" : ""}${notice ? "&notice=1" : ""}${query}&challenge=${challenge}`;
     const frames = this.deps.verifier().openFrames({ signer, chainId: this.deps.chainId, vault: this.deps.vault, challenge, pathAndQuery: path, heartbeatMs: this.deps.heartbeatMs, version: this.deps.answerVersion });
+    /** The reason the connection is winding down after the vault rejected its signer, or null while it is not. */
+    let ended: string | null = null;
     // A live-end connection keeps the newest confirmed offset as its floor, so no frame of it can reuse a confirmed line's offset.
     const session = new FrameSession(frames, query === "" ? liveEnd(this.resume) : this.resume, {
       scheduler: this.deps.scheduler, monotonicMs: () => this.deps.monotonicMs(), heartbeatMs: this.deps.heartbeatMs,
-      onDeadline: () => { if (generation === this.generation) this.fail(UNCONFIRMED, signer); },
+      // A connection that is winding down ends for that reason alone, and the rejected signer is not checked again.
+      onDeadline: () => {
+        if (generation !== this.generation) return;
+        if (ended === null) this.fail(UNCONFIRMED, signer);
+        else this.fail(ended);
+      },
       onConfirmed: (confirmed) => {
         this.confirmedTime = this.frameTime;
         for (const shown of confirmed) this.confirmed(shown.msg);
@@ -164,8 +179,21 @@ export class LiveStream {
     this.session = session;
     this.resume = null;
     let expected = 0;
-    /** The last frame this connection verified, which a bare chain point then covers. */
-    let lastEvidence: Evidence | null = null;
+    /** What the connection holds as evidence, and the last frame it verified, which a bare chain point then covers. */
+    const hold: RefusedHold = { evidence: this.deps.evidence, path, signer: { address: signer.address, pqKeyId: signer.pqKeyId }, last: null };
+    // The chain points that cover the signer's last frames may still be on their way, and their signatures stay valid evidence.
+    // So a version 2 connection whose signer was rejected reads for one heartbeat interval before it closes.
+    // It shows nothing in that time and holds what verifies, and it closes at once on any message except a heartbeat without a chain point.
+    this.windDown = (reason) => {
+      if (ended !== null) return;
+      if (this.deps.answerVersion !== 2 || !this.deps.trust.refuses(signer)) return this.fail(reason);
+      ended = reason;
+      this.connected = false;
+      if (this.watchdog !== null) this.deps.scheduler.clearTimeout(this.watchdog);
+      this.watchdog = null;
+      this.setFeed("stale", this.confirmedTime ?? this.deps.nowMs());
+      this.deps.scheduler.setTimeout(() => { if (generation === this.generation) this.fail(reason); }, this.deps.heartbeatMs);
+    };
     const socket = this.deps.openSocket(this.deps.origin + path);
     this.socket = socket;
     this.connected = false;
@@ -179,15 +207,17 @@ export class LiveStream {
     socket.onmessage = (event) => {
       if (generation !== this.generation) return;
       const text = typeof event.data === "string" ? event.data : null;
-      // The vault named another signer since this connection opened: its frames and points are refused, valid as their signatures are,
-      // and nothing they would confirm is passed on until a connection to the signer named is verified.
-      if (this.deps.trust.refuses(signer)) {
-        if (text !== null) holdRefused(frames, text, this.deps.monotonicMs(), lastEvidence, { evidence: this.deps.evidence, path, signer: { address: signer.address, pqKeyId: signer.pqKeyId } });
-        return this.fail(this.deps.trust.whyRefused(signer));
+      // The vault named another signer since this connection opened.
+      // The signatures of its frames and points stay valid, but nothing they would confirm is passed on until a connection to the signer named is verified.
+      if (ended !== null || this.deps.trust.refuses(signer)) {
+        this.windDown?.(this.deps.trust.whyRefused(signer));
+        if (ended === null) return undefined; // the wind-down failed the connection at once
+        const reading = text !== null && holdRefused(frames, text, this.deps.monotonicMs(), hold);
+        return reading ? undefined : this.fail(ended);
       }
       if (text !== null && isBarePoint(text)) {
         if (!session.confirmPoint(text).ok) return this.fail(UNCONFIRMED, signer);
-        const covered = coveredBy(lastEvidence, text);
+        const covered = coveredBy(hold.last, text);
         if (covered !== null) this.deps.evidence.record(covered);
         return undefined;
       }
@@ -199,8 +229,8 @@ export class LiveStream {
       if (!checked.ok) return this.fail(UNCONFIRMED, signer);
       const named = frames.history();
       if (named !== null) {
-        lastEvidence = frameEvidence(frame, named, path, { address: signer.address, pqKeyId: signer.pqKeyId });
-        this.deps.evidence.record(lastEvidence);
+        hold.last = frameEvidence(frame, named, path, hold.signer);
+        this.deps.evidence.record(hold.last);
       }
       const skewMs = frame.time - this.deps.nowMs();
       if (Math.abs(skewMs) > CLOCK_TOLERANCE_MS) {
@@ -277,6 +307,7 @@ export class LiveStream {
   private fail(reason: string, signer?: SignerPair): void {
     if (this.stopped) return;
     this.generation++;
+    this.windDown = null;
     this.connected = false;
     this.endSession();
     this.socket?.close();

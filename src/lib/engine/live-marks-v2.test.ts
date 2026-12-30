@@ -46,7 +46,7 @@ describe("a scan of a deployment that marks the server as serving version 2", ()
     }
   });
 
-  it("holds a frame and then a bare chain point that arrive once the scan's signer was rejected, then ends the scan", () => {
+  it("holds a frame that arrives once the scan's signer was rejected, with its ML-DSA signature when it has one, then ends the scan", () => {
     const sockets: FakeSocket[] = [];
     const heads = [40, 41].map((seq) => ({ head: { epoch: "1", turn: "0", position: 0, seq: String(seq), prefix: `0x${"aa".repeat(32)}` }, inner: `0x${"bb".repeat(32)}` }));
     let verified = 0;
@@ -54,12 +54,12 @@ describe("a scan of a deployment that marks the server as serving version 2", ()
     const d = deps(sockets, naming, 2);
     let refused = false;
     const settled = scanForMarks(d, 40, BUDGET, RULES, SESSIONS, () => refused).catch((error: Error) => error.message);
-    const frameAt = (n: number) => JSON.stringify({ v: 3, n, time: 1_000, head: heads[n]?.head, msg: JSON.stringify(prices(40 + n, 10_000 + n, "100")), sig: "0x00" });
+    const frameAt = (n: number, pq?: string) => JSON.stringify({ v: 3, n, time: 1_000, head: heads[n]?.head, msg: JSON.stringify(prices(40 + n, 10_000 + n, "100")), sig: "0x00", ...(pq === undefined ? {} : { pq }) });
     sockets[0]?.receive(frameAt(0));
     refused = true;
-    // The scan ends at the first message after the rejection, so the frame and the point are two scans' endings.
-    sockets[0]?.receive(frameAt(1));
-    expect(d.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq])).toEqual([["40", null], ["41", null]]);
+    // The scan ends at the first message after the rejection.
+    sockets[0]?.receive(frameAt(1, "covering"));
+    expect(d.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq])).toEqual([["40", null], ["41", "covering"]]);
     expect(d.evidence.all()[1]).toMatchObject({ source: { kind: "frame", n: 1 }, signer: { address: d.signer.address, pqKeyId: d.signer.pqKeyId } });
     return expect(settled).resolves.toBe("The scan was cancelled.");
   });

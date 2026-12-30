@@ -2,8 +2,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { connection, connectionV2, OTHER, send, sendOf, started } from "./live-stream-kit";
-import { MOCK_PQ_KEY_ID } from "./test-kit";
+import { connection, connectionV2, HEARTBEAT_MS, OTHER, send, sendOf, started } from "./live-stream-kit";
+import type { Hex } from "viem";
+import { MOCK_PQ_KEY_ID, pairOf } from "./test-kit";
 import { enclaveFrames } from "./test-frames";
 import { VECTORS } from "./test-vectors";
 
@@ -51,34 +52,125 @@ describe("a version 2 stream", () => {
     expect(refused.evidence.all().map((e) => e.signatures.pq)).toEqual([null]);
   });
 
-  it("holds what a frame and a bare chain point of a rejected signer identify, shows nothing of them, and holds nothing that does not verify", async () => {
+  describe("once the vault rejects the signer", () => {
     const signer = enclaveFrames({ chainId: connectionV2.chain_id, vault: connectionV2.vault });
     const time = connectionV2.frames[0]?.time ?? 0;
     const head = { epoch: 3, turn: 9, position: 2, seq: 77, prefix: `0x${"ab".repeat(32)}` } as const;
     const path = connectionV2.path_and_query;
-    const msg = (offset: string) => JSON.stringify({ offset, type: "command", seq: Number(offset.split(":")[0]), ts: time, cmd: { type: "tick" }, events: [] });
-    const first = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 0, time, msg: msg("1205:0"), head, previous: null });
-    const second = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 1, time, msg: msg("1206:0"), head: { ...head, seq: 78 }, previous: first.digest });
-    // It carries an ML-DSA half, which a console that held it without verifying would attach to the history it names.
-    const forged = JSON.stringify({ ...(JSON.parse(second.text) as object), head: { ...head, seq: 79 }, pq: "AAAA" });
-    const arrivals = {
-      point: [signer.point(0, first.digest), [["77", true]]],
-      frame: [second.text, [["77", false], ["78", false]]],
-      "forged point": [JSON.stringify({ type: "point", n: 0, pq: "AAAA" }), [["77", false]]],
-      "forged frame": [forged, [["77", false]]],
-    } as const;
-    for (const [name, [text, held]] of Object.entries(arrivals)) {
+    const command = (offset: string) => JSON.stringify({ offset, type: "command", seq: Number(offset.split(":")[0]), ts: time, cmd: { type: "tick" }, events: [] });
+    const beat = '{"type":"heartbeat","head":null}';
+    const frame = (n: number, msg: string, previous: Hex | null, seq = 77 + n, chainPoint = false) => signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n, time, msg, head: { ...head, seq }, previous, chainPoint });
+
+    /** A stream that showed its first frame, a command, and then had its signer rejected; `then` runs against it. */
+    async function rejected(reported = true) {
+      const first = await frame(0, command("1205:0"), null, 77);
       const t = await started({ answerVersion: 2, connection: connectionV2 });
       t.sockets[0]?.receive(first.text);
-      expect(t.messages.map((m) => m.offset)).toEqual(["1205:0"]);
       t.trust.heedSigner({ epoch: 2, address: OTHER });
-      t.sockets[0]?.receive(text);
-      expect(t.sockets[0]?.closed, name).toBe(true);
-      expect(t.messages.map((m) => m.offset), name).toEqual(["1205:0"]);
-      expect(t.confirmed, name).toEqual([]);
-      expect(t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq !== null]), name).toEqual(held);
-      for (const entry of t.evidence.all()) expect(entry, name).toMatchObject({ source: { kind: "frame", pathAndQuery: `/v1/stream?signed=1&version=2&challenge=${connectionV2.challenge}` }, signer: { address: VECTORS.signer, pqKeyId: MOCK_PQ_KEY_ID } });
+      // The page hears the verdict that ends the signer, which the kit's trust does not report by itself.
+      if (reported) t.stream.distrust(t.trust.whyRefused(pairOf(VECTORS.signer)));
+      return { t, first, socket: t.sockets[0] };
     }
+    const held = (t: Awaited<ReturnType<typeof started>>) => t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq !== null]);
+
+    it("keeps the connection open and the feed stale, shows nothing, and closes after one heartbeat interval", async () => {
+      const { t, socket } = await rejected();
+      expect(t.feeds.at(-1)).toBe("stale");
+      expect(socket?.closed).toBe(false);
+      t.scheduler.advance(HEARTBEAT_MS - 1);
+      expect(socket?.closed).toBe(false);
+      t.scheduler.advance(1);
+      expect(socket?.closed).toBe(true);
+      expect(t.messages.map((m) => m.offset)).toEqual(["1205:0"]);
+    });
+
+    it("starts the same wind-down at its next message when no verdict was reported", async () => {
+      const { t, first, socket } = await rejected(false);
+      const second = await frame(1, beat, first.digest, 78);
+      socket?.receive(second.text);
+      expect(socket?.closed).toBe(false);
+      t.scheduler.advance(HEARTBEAT_MS);
+      expect(socket?.closed).toBe(true);
+    });
+
+    it("holds the point that covers the last frame, with its signature, and closes", async () => {
+      const { t, first, socket } = await rejected();
+      socket?.receive(signer.point(0, first.digest));
+      expect(socket?.closed).toBe(true);
+      expect(held(t)).toEqual([["77", true]]);
+      expect(t.confirmed).toEqual([]);
+    });
+
+    it("reads a heartbeat between chain points, then holds the bare point that covers it and the history it identifies", async () => {
+      const { t, first, socket } = await rejected();
+      const second = await frame(1, beat, first.digest, 78);
+      socket?.receive(second.text);
+      expect(socket?.closed).toBe(false);
+      expect(held(t)).toEqual([["77", false], ["78", false]]);
+      socket?.receive(signer.point(1, second.digest));
+      expect(socket?.closed).toBe(true);
+      expect(held(t)).toEqual([["77", false], ["78", true]]);
+    });
+
+    it("holds a frame that is a chain point and closes", async () => {
+      const { t, first, socket } = await rejected();
+      socket?.receive((await frame(1, beat, first.digest, 78, true)).text);
+      expect(socket?.closed).toBe(true);
+      expect(held(t)).toEqual([["77", false], ["78", true]]);
+    });
+
+    it.each([["a command", [["77", false], ["78", false]]], ["a point that does not verify", [["77", false]]], ["a frame that does not verify", [["77", false]]]] as const)("closes at once on %s and holds only what verified", async (what, expected) => {
+      const { t, first, socket } = await rejected();
+      const next = await frame(1, command("1206:0"), first.digest, 78);
+      const forged = JSON.stringify({ ...(JSON.parse((await frame(1, beat, first.digest, 78, true)).text) as object), head: { ...head, seq: 79 } });
+      socket?.receive(what === "a command" ? next.text : what === "a point that does not verify" ? JSON.stringify({ type: "point", n: 0, pq: "AAAA" }) : forged);
+      expect(socket?.closed).toBe(true);
+      expect(held(t)).toEqual(expected);
+      expect(t.messages.map((m) => m.offset)).toEqual(["1205:0"]);
+      expect(t.confirmed).toEqual([]);
+    });
+
+    it("ends for the rejected signer alone when the chain-point deadline of an earlier frame falls during the wait", async () => {
+      const first = await frame(0, command("1205:0"), null, 77);
+      const t = await started({ answerVersion: 2, connection: connectionV2 });
+      t.sockets[0]?.receive(first.text); // a command without a chain point: its deadline is the heartbeat interval and two seconds
+      t.scheduler.advance(3_000);
+      t.trust.heedSigner({ epoch: 2, address: OTHER });
+      const reason = t.trust.whyRefused(pairOf(VECTORS.signer));
+      t.stream.distrust(reason);
+      t.scheduler.advance(4_001); // past the deadline at 7,001 ms, before the wait ends at 8,000 ms
+      expect(t.sockets[0]?.closed).toBe(true);
+      expect(t.problems).toEqual([reason]);
+    });
+
+    it("sends no quote request on the rejected signer's socket, and a second verdict does not extend the wait", async () => {
+      const { t, socket } = await rejected();
+      t.stream.setQuotes({ account: "0x0000000000000000000000000000000000000abc", markets: [1] });
+      expect(socket?.sent).toEqual([]);
+      t.scheduler.advance(3_000);
+      t.stream.distrust("again");
+      t.scheduler.advance(2_000);
+      expect(socket?.closed).toBe(true);
+    });
+
+    it("closes at once for a verdict that does not name a rejected signer", async () => {
+      const t = await started({ answerVersion: 2, connection: connectionV2 });
+      t.stream.distrust("The server could not be verified.");
+      expect(t.sockets[0]?.closed).toBe(true);
+    });
+
+    it("does not wind down a version 1 stream", async () => {
+      const t = await started();
+      t.trust.heedSigner({ epoch: 2, address: OTHER });
+      t.stream.distrust(t.trust.whyRefused(pairOf(VECTORS.signer)));
+      expect(t.sockets[0]?.closed).toBe(true);
+    });
+
+    it("holds each artefact with the key that signed it and the path of the connection", async () => {
+      const { t, first, socket } = await rejected();
+      socket?.receive(signer.point(0, first.digest));
+      expect(t.evidence.all()[0]).toMatchObject({ source: { kind: "frame", pathAndQuery: `/v1/stream?signed=1&version=2&challenge=${connectionV2.challenge}` }, signer: { address: VECTORS.signer, pqKeyId: MOCK_PQ_KEY_ID } });
+    });
   });
 
   it("closes the connection on a version 1 frame, which a relay could have put in its place", async () => {
