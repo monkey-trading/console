@@ -36,12 +36,15 @@ describe("a version 2 stream", () => {
     const head = { epoch: 3, turn: 9, position: 2, seq: 77, prefix: `0x${"ab".repeat(32)}` } as const;
     const path = connectionV2.path_and_query; // the verifier checks the vector's path, which the kit gives it in place of the client's
     const first = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 0, time, msg: '{"type":"heartbeat","head":null}', head, previous: null });
+    const second = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 1, time, msg: '{"type":"heartbeat","head":null}', head: { ...head, seq: 78 }, previous: first.digest });
     const t = await started({ answerVersion: 2, connection: connectionV2 });
     t.sockets[0]?.receive(first.text);
-    expect(t.evidence.all().map((e) => e.signatures.pq)).toEqual([null]);
-    const point = signer.point(0, first.digest);
+    t.sockets[0]?.receive(second.text);
+    expect(t.evidence.all().map((e) => e.signatures.pq)).toEqual([null, null]);
+    // The point signs the digest of the last frame only, so only the second history gets its signature.
+    const point = signer.point(1, second.digest);
     t.sockets[0]?.receive(point);
-    expect(t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq])).toEqual([["77", (JSON.parse(point) as { pq: string }).pq]]);
+    expect(t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq])).toEqual([["77", null], ["78", (JSON.parse(point) as { pq: string }).pq]]);
     const refused = await started({ answerVersion: 2, connection: connectionV2 });
     refused.sockets[0]?.receive(first.text);
     refused.sockets[0]?.receive(JSON.stringify({ type: "point", n: 0, pq: "AAAA" }));
