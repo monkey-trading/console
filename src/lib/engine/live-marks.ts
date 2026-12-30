@@ -141,8 +141,8 @@ export class MarkFolder {
 export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget, rules: Readonly<Record<number, PriceRules>>, sessions: Readonly<Record<number, SessionRule>>, dead?: () => boolean): Promise<ScannedMark[]> {
   return new Promise((resolve, reject) => {
     const challenge = deps.challenge();
-    const path = `/v1/stream?signed=1&challenge=${challenge}&from=${fromSeq}`;
-    const frames = deps.verifier.openFrames({ signer: deps.signer, chainId: deps.chainId, vault: deps.vault, challenge, pathAndQuery: path, heartbeatMs: deps.heartbeatMs });
+    const path = `/v1/stream?signed=1${deps.answerVersion === 2 ? "&version=2" : ""}&challenge=${challenge}&from=${fromSeq}`;
+    const frames = deps.verifier.openFrames({ signer: deps.signer, chainId: deps.chainId, vault: deps.vault, challenge, pathAndQuery: path, heartbeatMs: deps.heartbeatMs, version: deps.answerVersion });
     const socket = deps.openSocket(deps.origin + path);
     const folder = new MarkFolder(budget.stepMs, rules, sessions);
     let expected = 0;
@@ -197,6 +197,8 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       if (text === null || frame === null || frame.n !== expected) return finish(new Error("The node's log stream skipped or sent an unsigned frame."));
       const checked = frames.verify(text, deps.monotonicMs());
       if (!checked.ok) return finish(new Error(`A log frame did not verify: ${checked.reason}.`));
+      const named = frames.history();
+      if (named !== null) deps.evidence.record({ source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, history: named });
       // A chain point confirms its frame and every frame before it, the marks this one folds included.
       const point = !frames.waiting();
       if (point) confirmed = folder.marks.length;

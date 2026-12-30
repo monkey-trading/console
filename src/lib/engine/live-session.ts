@@ -38,7 +38,7 @@ export function createLiveClient(deploy: Deploy, browser: Browser, load: typeof 
   if (!listedOrigins(deploy).includes(origin)) throw new Error(`This version of the app does not recognise the server at ${origin}.`);
   const allowMock = acceptsMockAttestation(deploy, origin);
   return new LiveEngineClient({
-    origin, streamOrigin: streamOrigin(origin), chainId: deploy.chainId, vault: deploy.vault, heartbeatMs: deploy.heartbeatMs,
+    origin, streamOrigin: streamOrigin(origin), chainId: deploy.chainId, vault: deploy.vault, heartbeatMs: deploy.heartbeatMs, answerVersion: deploy.answerVersion,
     loadVerifier: () => load({ allowMock, loadGlue: browser.loadGlue, fetchWasm: async () => new Uint8Array(await (await browser.fetch(WASM_PATH)).arrayBuffer()) }),
     releases: PINNED_RELEASES, devDigests: deploy.devLaunchDigests, acceptsMock: allowMock, ...browser,
   });

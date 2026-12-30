@@ -12,6 +12,8 @@ export interface LiveDeps {
   chainId: number;
   vault: string;
   heartbeatMs: number;
+  /** The version of signed answer and stream frame the deployment asks this node for; 1 when absent. At 2 the client never reads the node in version 1. */
+  answerVersion?: 1 | 2;
   /** Loads the verifier; called once, when the node is first trusted. */
   loadVerifier(): Promise<Verifier>;
   /** The releases this build pins. */

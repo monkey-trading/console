@@ -20,6 +20,7 @@ import { scanForMarks, type ScanBudget, type ScannedMark } from "./live-marks";
 import type { SessionRule } from "./mark-session";
 import { StatusWatch } from "./live-status";
 import type { LiveDeps } from "./live-deps";
+import { HistoryEvidence } from "./history-evidence";
 import { LiveStream, type QuoteRequest } from "./live-stream";
 import { VaultReads, VerifierLoader } from "./live-verifier";
 import { SignedTransport } from "./transport";
@@ -63,7 +64,12 @@ export class LiveEngineClient implements EngineClient {
   readonly holdSigner: EngineClient["holdSigner"] = (signer) => this.trust.holdSigner(signer);
   readonly emissions: (address: Address) => Promise<EntitlementProof | null>;
 
+  /** The history each verified version 2 answer and frame named, held for a later export as evidence; nothing in it is shown to a trader. */
+  readonly evidence = new HistoryEvidence();
+  private readonly answerVersion: 1 | 2;
+
   constructor(private readonly deps: LiveDeps) {
+    this.answerVersion = deps.answerVersion ?? 1;
     this.deployment = { chainId: deps.chainId, vault: deps.vault };
     const challenge = deps.challenge ?? (() => newChallenge());
     this.verifiers = new VerifierLoader(deps.loadVerifier, deps.scheduler);
@@ -81,7 +87,7 @@ export class LiveEngineClient implements EngineClient {
       onSignerNamed: () => this.emit({ type: "signer" }),
       operatorClaim: (signer) => readClaim(() => this.transport.getUnder("/v1/operator?limit=1", signer), this.lastRoute),
     });
-    this.transport = new SignedTransport({ ...deps, verifier: () => this.verifiers.loaded(), trust: this.trust, challenge, signal: this.signal });
+    this.transport = new SignedTransport({ ...deps, verifier: () => this.verifiers.loaded(), trust: this.trust, challenge, signal: this.signal, answerVersion: this.answerVersion, evidence: this.evidence });
     const trusted = () => ["mock", "verified", "attested"].includes(this.trust.status.kind);
     this.status = new StatusWatch({ read: () => this.transport.get("/v1/status"), scheduler: deps.scheduler, report: (server) => this.emit({ type: "server", server }), trusted });
     this.totalsWalk = new QueueTotalsWalk(this.transport, deps.nowMs);
@@ -228,7 +234,7 @@ export class LiveEngineClient implements EngineClient {
 
   /** The deps a signed log scan takes: the stream origin, a verified signer, and a fresh challenge. */
   private scanDeps(signer: EnclaveIdentity): import("./log-scan").ScanDeps {
-    return { ...this.deps, origin: this.deps.streamOrigin, signer, verifier: this.verifiers.loaded(), challenge: this.deps.challenge ?? (() => newChallenge()) };
+    return { ...this.deps, origin: this.deps.streamOrigin, signer, verifier: this.verifiers.loaded(), challenge: this.deps.challenge ?? (() => newChallenge()), answerVersion: this.answerVersion, evidence: this.evidence };
   }
 
   /** The market's index-mark history, one signed page; the enclave signs the shape, as every answer. */
@@ -262,7 +268,7 @@ export class LiveEngineClient implements EngineClient {
     this.subscribers.add(onMessage);
     if (this.stream === null) {
       const stream = new LiveStream({
-        ...this.deps, verifier: () => this.verifiers.loaded(), origin: this.deps.streamOrigin, trust: this.trust, challenge: this.deps.challenge ?? (() => newChallenge()),
+        ...this.deps, answerVersion: this.answerVersion, evidence: this.evidence, verifier: () => this.verifiers.loaded(), origin: this.deps.streamOrigin, trust: this.trust, challenge: this.deps.challenge ?? (() => newChallenge()),
         onMessage: (message) => { for (const subscriber of this.subscribers) subscriber(message); },
         onConfirmedCommand: (message) => {
           this.confirmedTs = Math.max(this.confirmedTs, message.ts);

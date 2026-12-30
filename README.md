@@ -292,6 +292,7 @@ values in the bundle:
 | `NEXT_PUBLIC_ENGINE_SUB_ACCOUNT_FACTORY` | The sub-account factory. Without it, the exit panel can sweep only a sub-account whose contract already stands |
 | `NEXT_PUBLIC_ENGINE_CANDIDATE_ORIGINS` | A comma-separated list of the `https://` origins of every approved operator candidate, which the build may move to |
 | `NEXT_PUBLIC_ENGINE_HEARTBEAT_MS` | The server's `[api] heartbeat_interval`, in milliseconds, from 1000 to 5000. The default is 5000 |
+| `NEXT_PUBLIC_ENGINE_ANSWER_VERSION` | The version of signed answers and stream frames that the build asks the server for, 1 or 2. Set it to 2 only after the server's release serves version 2, because the build then reads nothing from the server in version 1. The default is 1 |
 | `NEXT_PUBLIC_ENGINE_RPC_URL` | An RPC address to offer a wallet that does not know the chain, such as a local Anvil chain. In a `live-dev` build, the faucet also uses it. Optional |
 | `NEXT_PUBLIC_ENGINE_DEV_ORIGINS` | In a `live-dev` build, the comma-separated servers whose simulated attestation the build accepts |
 | `NEXT_PUBLIC_ENGINE_DEV_LAUNCH_DIGESTS` | In a `live-dev` build, comma-separated 48-byte values that stand in for the launch digest a simulated attestation cannot measure, so that a local stack can run the vault's release check |

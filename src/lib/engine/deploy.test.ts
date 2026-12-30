@@ -30,6 +30,15 @@ describe("parseDeploy", () => {
     expect(() => parseDeploy({ ...live, mode: "staging" })).toThrow("must be mock, live-dev or live");
   });
 
+  it("asks for version 1 answers unless the build marks the server as serving version 2, and refuses any other version", () => {
+    expect(parseDeploy({})).toMatchObject({ answerVersion: 1 });
+    expect(parseDeploy(live).answerVersion).toBe(1);
+    expect(parseDeploy({ ...live, answerVersion: "" }).answerVersion).toBe(1);
+    expect(parseDeploy({ ...live, answerVersion: "1" }).answerVersion).toBe(1);
+    expect(parseDeploy({ ...live, answerVersion: "2" }).answerVersion).toBe(2);
+    expect(() => parseDeploy({ ...live, answerVersion: "3" })).toThrow("NEXT_PUBLIC_ENGINE_ANSWER_VERSION must be 1 or 2: 3");
+  });
+
   it("reads an optional RPC URL and WalletConnect project id, refusing malformed ones", () => {
     expect(parseDeploy(live)).toMatchObject({ rpcUrl: null, walletConnectProjectId: null });
     expect(parseDeploy({ ...live, rpcUrl: "http://127.0.0.1:8545", walletConnectProjectId: "0123456789abcdef0123456789abcdef" })).toMatchObject({ rpcUrl: "http://127.0.0.1:8545/", walletConnectProjectId: "0123456789abcdef0123456789abcdef" });

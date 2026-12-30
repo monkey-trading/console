@@ -39,6 +39,17 @@ describe("the stream envelope", () => {
     }
   });
 
+  it("reads every frame of the version 2 connections the vectors ship, each with the head it names", () => {
+    for (const connection of VECTORS.connections_v2) {
+      for (const frame of connection.frames) {
+        const read = parseSignedFrame(JSON.stringify(frame));
+        // A frame whose head was removed is no frame; every other one, an altered head included, is read for the verifier to judge.
+        if (frame.v === 3 && "head" in frame) expect(read, connection.name).toEqual(frame);
+        else expect(read, connection.name).toEqual(frame.v === 3 ? null : read);
+      }
+    }
+  });
+
   it("reads a heartbeat and a command from a frame's message, whose head and offset are strings", () => {
     expect(parseFrameMessage(frames[0]?.msg ?? "")).toEqual({ type: "heartbeat", head: "1204:0" });
     expect(parseFrameMessage(frames[1]?.msg ?? "")).toMatchObject({ type: "command", offset: "1205:0", seq: 1205, cmd: { type: "tick" } });
@@ -58,7 +69,9 @@ describe("the stream envelope", () => {
   it("refuses anything that is not a signed envelope or a known message", () => {
     expect(parseSignedFrame("not json")).toBeNull();
     expect(parseSignedFrame("[]")).toBeNull();
+    expect(parseSignedFrame(JSON.stringify({ ...frames[0], v: 4 }))).toBeNull();
     expect(parseSignedFrame(JSON.stringify({ ...frames[0], v: 3 }))).toBeNull();
+    expect(parseSignedFrame(JSON.stringify({ ...frames[0], v: 3, head: "no" }))).toBeNull();
     expect(parseSignedFrame(JSON.stringify({ ...frames[0], pq: 7 }))).toBeNull();
     expect(parseSignedFrame(JSON.stringify({ ...frames[0], n: 1.5 }))).toBeNull();
     expect(parseSignedFrame(JSON.stringify({ ...frames[0], msg: { type: "heartbeat" } }))).toBeNull();

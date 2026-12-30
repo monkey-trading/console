@@ -62,6 +62,35 @@ export interface VerifiedResponse {
   timeMs: number;
 }
 
+/**
+ * The history a version 2 answer or frame names, as the enclave signed it: the vault's signer epoch, the operator turn it holds and its
+ * position in the turn (both 0 while none runs), and the log head with its cumulative command prefix. The numbers are decimal text, since
+ * a u64 does not always fit a JavaScript number.
+ */
+export interface HistoryHead {
+  epoch: string;
+  turn: string;
+  position: number;
+  seq: string;
+  /** `0x` and 64 lowercase hex digits. */
+  prefix: string;
+}
+
+/** What a verified version 2 answer or frame names beside its body: the history, and the hash of everything else it binds, which a fault proof takes beside it. */
+export interface AnswerHistory {
+  head: HistoryHead;
+  inner: string;
+}
+
+/** A version 2 answer as the console received it: a signed response with the five headers that name its history, null when absent. */
+export interface ResponseInputV2 extends ResponseInput {
+  epoch: string | null;
+  turn: string | null;
+  position: string | null;
+  historySeq: string | null;
+  prefix: string | null;
+}
+
 /** The connection a stream's frames belong to. */
 export interface FrameConnection {
   signer: EnclaveIdentity;
@@ -72,6 +101,8 @@ export interface FrameConnection {
   pathAndQuery: string;
   /** The node's heartbeat interval, which with 2 s bounds how long a frame may wait for its chain point. */
   heartbeatMs: number;
+  /** The version the connection was opened for: 2 takes only version 2 frames, each naming its history, and refuses a version 1 frame. */
+  version: 1 | 2;
 }
 
 /**
@@ -87,6 +118,8 @@ export interface FrameChecker {
   check(nowMs: number): Verdict<object>;
   /** Whether a frame verified since the last chain point waits for one. */
   waiting(): boolean;
+  /** The history the last verified frame names, with its inner hash; null on a version 1 connection and before a frame. */
+  history(): AnswerHistory | null;
   /** Releases the checker once its connection has ended. */
   free(): void;
 }
@@ -99,5 +132,7 @@ export interface Verifier {
    */
   verifyMockAttestation?: (attestation: string) => Verdict<{ enclave: AttestedEnclave }>;
   verifyResponse(input: ResponseInput): Verdict<{ response: VerifiedResponse }>;
+  /** As `verifyResponse` for an answer the console asked to be in version 2: one that names no history, or whose history headers are missing, is refused. */
+  verifyResponseV2(input: ResponseInputV2): Verdict<{ response: VerifiedResponse; history: AnswerHistory }>;
   openFrames(connection: FrameConnection): FrameChecker;
 }
