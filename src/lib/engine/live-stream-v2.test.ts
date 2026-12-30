@@ -106,7 +106,7 @@ describe("a version 2 stream", () => {
       const second = await frame(1, beat, first.digest, 78);
       socket?.receive(second.text);
       expect(socket?.closed).toBe(false);
-      expect(held(t)).toEqual([["77", false]]);
+      expect(held(t)).toEqual([["77", false], ["78", false]]);
       socket?.receive(signer.point(1, second.digest));
       expect(socket?.closed).toBe(true);
       expect(held(t)).toEqual([["77", false], ["78", true]]);
@@ -119,15 +119,51 @@ describe("a version 2 stream", () => {
       expect(held(t)).toEqual([["77", false], ["78", true]]);
     });
 
-    it.each(["a command", "a point that does not verify", "a frame that does not verify"])("closes at once on %s and holds nothing of it", async (what) => {
+    it.each([["a command", [["77", false], ["78", false]]], ["a point that does not verify", [["77", false]]], ["a frame that does not verify", [["77", false]]]] as const)("closes at once on %s and holds only what verified", async (what, expected) => {
       const { t, first, socket } = await rejected();
       const next = await frame(1, command("1206:0"), first.digest, 78);
       const forged = JSON.stringify({ ...(JSON.parse((await frame(1, beat, first.digest, 78, true)).text) as object), head: { ...head, seq: 79 } });
       socket?.receive(what === "a command" ? next.text : what === "a point that does not verify" ? JSON.stringify({ type: "point", n: 0, pq: "AAAA" }) : forged);
       expect(socket?.closed).toBe(true);
-      expect(held(t)).toEqual([["77", false]]);
+      expect(held(t)).toEqual(expected);
       expect(t.messages.map((m) => m.offset)).toEqual(["1205:0"]);
       expect(t.confirmed).toEqual([]);
+    });
+
+    it("ends for the rejected signer alone when the chain-point deadline of an earlier frame falls during the wait", async () => {
+      const first = await frame(0, command("1205:0"), null, 77);
+      const t = await started({ answerVersion: 2, connection: connectionV2 });
+      t.sockets[0]?.receive(first.text); // a command without a chain point: its deadline is the heartbeat interval and two seconds
+      t.scheduler.advance(3_000);
+      t.trust.heedSigner({ epoch: 2, address: OTHER });
+      const reason = t.trust.whyRefused(pairOf(VECTORS.signer));
+      t.stream.distrust(reason);
+      t.scheduler.advance(4_001); // past the deadline at 7,001 ms, before the wait ends at 8,000 ms
+      expect(t.sockets[0]?.closed).toBe(true);
+      expect(t.problems).toEqual([reason]);
+    });
+
+    it("sends no quote request on the rejected signer's socket, and a second verdict does not extend the wait", async () => {
+      const { t, socket } = await rejected();
+      t.stream.setQuotes({ account: "0x0000000000000000000000000000000000000abc", markets: [1] });
+      expect(socket?.sent).toEqual([]);
+      t.scheduler.advance(3_000);
+      t.stream.distrust("again");
+      t.scheduler.advance(2_000);
+      expect(socket?.closed).toBe(true);
+    });
+
+    it("closes at once for a verdict that does not name a rejected signer", async () => {
+      const t = await started({ answerVersion: 2, connection: connectionV2 });
+      t.stream.distrust("The server could not be verified.");
+      expect(t.sockets[0]?.closed).toBe(true);
+    });
+
+    it("does not wind down a version 1 stream", async () => {
+      const t = await started();
+      t.trust.heedSigner({ epoch: 2, address: OTHER });
+      t.stream.distrust(t.trust.whyRefused(pairOf(VECTORS.signer)));
+      expect(t.sockets[0]?.closed).toBe(true);
     });
 
     it("holds each artefact with the key that signed it and the path of the connection", async () => {

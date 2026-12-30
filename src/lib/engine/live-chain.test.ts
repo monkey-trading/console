@@ -122,7 +122,7 @@ describe("heedVault", () => {
     }
   });
 
-  it("marks the feed stale when the verdict ends, closes the open stream after one heartbeat interval, and does not reopen it under the old signer", async () => {
+  it("closes an open stream when the verdict ends, marks the feed stale, and does not reopen it under the old signer", async () => {
     const sockets: FakeSocket[] = [];
     const { client, scheduler } = rig([DIGEST], sockets);
     const feeds: string[] = [];
@@ -132,11 +132,8 @@ describe("heedVault", () => {
     client.subscribe(() => {});
     await vi.waitFor(() => expect(sockets).toHaveLength(1));
     await client.heedVault({ ...NAMED, signer: pairOf("0x00000000000000000000000000000000000000ff") }, reads);
-    // The signer's last frames may still be covered by chain points on their way, so the stream reads for one heartbeat interval, shows nothing and then closes.
-    expect(sockets[0]?.closed).toBe(false);
-    expect(feeds).toEqual(["stale"]);
-    scheduler.advance(5_000);
     expect(sockets[0]?.closed).toBe(true);
+    expect(feeds).toEqual(["stale"]);
     scheduler.advance(1_000);
     await settle();
     expect(sockets).toHaveLength(1); // the next attempt finds no trusted signer, and opens nothing

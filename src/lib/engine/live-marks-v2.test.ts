@@ -46,7 +46,7 @@ describe("a scan of a deployment that marks the server as serving version 2", ()
     }
   });
 
-  it("holds a frame with an ML-DSA signature that arrives once the scan's signer was rejected, and a frame without one is not held, then ends the scan", () => {
+  it("holds a frame that arrives once the scan's signer was rejected, with its ML-DSA signature when it has one, then ends the scan", () => {
     const sockets: FakeSocket[] = [];
     const heads = [40, 41].map((seq) => ({ head: { epoch: "1", turn: "0", position: 0, seq: String(seq), prefix: `0x${"aa".repeat(32)}` }, inner: `0x${"bb".repeat(32)}` }));
     let verified = 0;

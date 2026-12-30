@@ -98,7 +98,7 @@ export interface RefusedHold {
   last: Evidence | null;
 }
 
-/** Whether the frame is a heartbeat, which a connection whose signer is rejected may still read. */
+/** Returns whether the frame is a heartbeat. */
 const isHeartbeat = (frame: SignedFrame): boolean => {
   try {
     return (JSON.parse(frame.msg) as { type?: unknown }).type === "heartbeat";
@@ -111,12 +111,12 @@ const isHeartbeat = (frame: SignedFrame): boolean => {
  * Holds the chain point `text` as evidence when its connection is ending, because the vault rejected the signer or `scanForMarks` was cancelled.
  * The signature stays valid, so the history stays evidence against the signer's key.
  * This function verifies `text` with the frame checker alone and never calls `FrameSession`, so nothing from `text` reaches the screen.
- * A chain point is a bare point or a frame with an ML-DSA signature.
- * A frame with an ML-DSA signature is held with the history it identifies.
+ * A frame that verifies is held with the history it identifies, and with an ML-DSA signature when it is a chain point.
  * A bare point identifies no history, so it adds its ML-DSA signature to `hold.last`, the last frame this connection verified, and adds nothing when that is null.
  * Anything that does not verify is held nowhere.
- * Returns whether the connection may go on reading, which it may only after a heartbeat between chain points.
- * Any other message ends it at once.
+ * Returns whether the connection may go on reading.
+ * It may only after a heartbeat without an ML-DSA signature, which a server that follows the protocol does not send.
+ * Any other message ends it.
  */
 export function holdRefused(frames: FrameChecker, text: string, nowMs: number, hold: RefusedHold): boolean {
   if (isBarePoint(text)) {
@@ -125,13 +125,12 @@ export function holdRefused(frames: FrameChecker, text: string, nowMs: number, h
     return false;
   }
   const frame = parseSignedFrame(text);
-  if (frame === null || (frame.pq === undefined && !isHeartbeat(frame)) || !frames.verify(text, nowMs).ok) return false;
+  if (frame === null || !frames.verify(text, nowMs).ok) return false;
   const named = frames.history();
   if (named === null) return false;
   hold.last = frameEvidence(frame, named, hold.path, hold.signer);
-  if (frame.pq === undefined) return true;
   hold.evidence.record(hold.last);
-  return false;
+  return frame.pq === undefined && isHeartbeat(frame);
 }
 
 /** One connection's frames against its checker, opened to resume `resume`. */
