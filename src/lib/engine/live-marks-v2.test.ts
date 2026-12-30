@@ -44,4 +44,19 @@ describe("a scan of a deployment that marks the server as serving version 2", ()
       expect(d.evidence.all().map((e) => e.signatures.pq), accepts ? "accepted" : "refused").toEqual([accepts ? "covering" : null]);
     }
   });
+
+  it("holds the frame and the bare chain point that arrive once the scan's signer was refused, then ends the scan", () => {
+    const sockets: FakeSocket[] = [];
+    const named = { head: { epoch: "1", turn: "0", position: 0, seq: "40", prefix: `0x${"aa".repeat(32)}` }, inner: `0x${"bb".repeat(32)}` };
+    const naming: Verifier = { ...acceptAll, openFrames: () => ({ ...acceptingFrames(), history: () => named }) };
+    const d = deps(sockets, naming, 2);
+    let refused = false;
+    const scan = scanForMarks(d, 40, BUDGET, RULES, SESSIONS, () => refused);
+    const settled = scan.catch((error: Error) => error.message);
+    sockets[0]?.receive(JSON.stringify({ v: 3, n: 0, time: 1_000, head: named.head, msg: JSON.stringify(prices(40, 10_000, "100")), sig: "0x00" }));
+    refused = true;
+    sockets[0]?.receive(JSON.stringify({ type: "point", n: 0, pq: "covering" }));
+    expect(d.evidence.all().map((e) => e.signatures.pq)).toEqual(["covering"]);
+    return expect(settled).resolves.toBe("The scan was cancelled.");
+  });
 });

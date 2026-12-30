@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { connection, connectionV2, send, sendOf, started } from "./live-stream-kit";
+import { connection, connectionV2, OTHER, send, sendOf, started } from "./live-stream-kit";
 import { MOCK_PQ_KEY_ID } from "./test-kit";
 import { enclaveFrames } from "./test-frames";
 import { VECTORS } from "./test-vectors";
@@ -46,6 +46,24 @@ describe("a version 2 stream", () => {
     refused.sockets[0]?.receive(first.text);
     refused.sockets[0]?.receive(JSON.stringify({ type: "point", n: 0, pq: "AAAA" }));
     expect(refused.evidence.all().map((e) => e.signatures.pq)).toEqual([null]);
+  });
+
+  it("holds what a frame and a bare chain point of a signer the vault put aside name, since their signatures stay valid, and shows nothing of them", async () => {
+    const signer = enclaveFrames({ chainId: connectionV2.chain_id, vault: connectionV2.vault });
+    const time = connectionV2.frames[0]?.time ?? 0;
+    const head = { epoch: 3, turn: 9, position: 2, seq: 77, prefix: `0x${"ab".repeat(32)}` } as const;
+    const path = connectionV2.path_and_query;
+    const first = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 0, time, msg: '{"type":"heartbeat","head":null}', head, previous: null });
+    const second = await signer.frame({ challenge: connectionV2.challenge, pathAndQuery: path, n: 1, time, msg: '{"type":"heartbeat","head":null}', head: { ...head, seq: 78 }, previous: first.digest });
+    for (const arrival of ["point", "frame"] as const) {
+      const t = await started({ answerVersion: 2, connection: connectionV2 });
+      t.sockets[0]?.receive(first.text);
+      t.trust.heedSigner({ epoch: 2, address: OTHER });
+      t.sockets[0]?.receive(arrival === "point" ? signer.point(0, first.digest) : second.text);
+      expect(t.sockets[0]?.closed, arrival).toBe(true);
+      expect(t.messages, arrival).toEqual([]);
+      expect(t.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq !== null]), arrival).toEqual(arrival === "point" ? [["77", true]] : [["77", false], ["78", false]]);
+    }
   });
 
   it("closes the connection on a version 1 frame, which a relay could have put in its place", async () => {

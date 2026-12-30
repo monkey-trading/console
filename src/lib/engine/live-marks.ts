@@ -13,7 +13,7 @@ import { fixedToNumber, type Fixed } from "../fixed";
 import { foldQuotes, indexFixed, type QuoteBook } from "./mark-index";
 import { sessionRule, type SessionRule } from "./mark-session";
 import type { Evidence } from "./history-evidence";
-import { coveredBy, isBarePoint } from "./live-frames";
+import { coveredBy, holdRefused, isBarePoint } from "./live-frames";
 import { atOrPast, position, type ScanDeps } from "./log-scan";
 import type { MarketId, PriceRules, Schedule, SourceQuote } from "./types";
 import { parseFrameMessage, parseSignedFrame } from "./wire";
@@ -188,8 +188,12 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
     socket.onmessage = (event) => {
       if (done) return;
       // The store stopped or restarted, or the signer was refused, while the read ran: close the socket and answer nothing.
-      if (dead?.()) return finish(new Error("The scan was cancelled."));
       const text = typeof event.data === "string" ? event.data : null;
+      if (dead?.()) {
+        // The signer's frame stays valid evidence, so it is held before the scan ends.
+        if (text !== null) holdRefused(frames, text, deps.monotonicMs(), lastEvidence, { evidence: deps.evidence, path, signer: { address: deps.signer.address, pqKeyId: deps.signer.pqKeyId } });
+        return finish(new Error("The scan was cancelled."));
+      }
       if (text !== null && isBarePoint(text)) {
         const point = frames.confirmPoint(text, deps.monotonicMs());
         if (!point.ok) return finish(new Error(`A log frame did not verify: ${point.reason}.`));
