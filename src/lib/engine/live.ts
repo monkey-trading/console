@@ -65,11 +65,12 @@ export class LiveEngineClient implements EngineClient {
   readonly emissions: (address: Address) => Promise<EntitlementProof | null>;
 
   /** The history each verified version 2 answer and frame named, held for a later export as evidence; nothing in it is shown to a trader. */
-  readonly evidence = new HistoryEvidence();
+  readonly evidence: HistoryEvidence;
   private readonly answerVersion: 1 | 2;
 
   constructor(private readonly deps: LiveDeps) {
     this.answerVersion = deps.answerVersion ?? 1;
+    this.evidence = deps.evidence ?? new HistoryEvidence();
     this.deployment = { chainId: deps.chainId, vault: deps.vault };
     const challenge = deps.challenge ?? (() => newChallenge());
     this.verifiers = new VerifierLoader(deps.loadVerifier, deps.scheduler);

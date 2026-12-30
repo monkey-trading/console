@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import { setup } from "./live-setup";
+import { MOCK_PQ_KEY_ID } from "./test-kit";
+import { VECTORS } from "./test-vectors";
 import { SignatureError } from "./trust";
 import type { FakeHead } from "./test-kit";
 
@@ -25,19 +27,34 @@ describe("a deployment that marks the server as serving version 2", () => {
     const asked = server.inits.flatMap((init, i) => (server.requests[i]?.path.startsWith("/v1/attestation") === true ? [] : [new Headers(init?.headers).get("X-Engine-Version")]));
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.every((version) => version === "2")).toBe(true);
-    expect(client.evidence.all().at(-1)).toMatchObject({
-      source: { kind: "answer", method: "GET", pathAndQuery: "/v1/house", seq: 1_302 },
+    // Every answer names this one history, so one is held, with the key that signed it and both signature halves.
+    const [held, ...others] = client.evidence.all();
+    expect(others).toEqual([]);
+    expect(held).toMatchObject({
+      source: { kind: "answer", method: "GET" },
+      signer: { address: VECTORS.signer, pqKeyId: MOCK_PQ_KEY_ID },
       history: { head: { epoch: "2", turn: "20765", position: 1, seq: "1300", prefix: HEAD.prefix } },
     });
+    expect(held?.signatures.ecdsa).toMatch(/^0x[0-9a-f]{130}$/);
+    expect(held?.signatures.pq).toEqual(expect.any(String));
   });
 
-  it("holds the inner hash beside the history of each answer it verifies", async () => {
-    const { client } = node();
+  it("holds one answer for each distinct history, with the inner hash beside it", async () => {
+    const { client, node: server } = node();
     await client.house();
+    server.head = { ...HEAD, seq: 1_301 };
     await client.house();
     const held = client.evidence.all();
-    expect(held).toHaveLength(2);
+    expect(held.map((evidence) => evidence.history.head.seq)).toEqual(["1300", "1301"]);
     for (const evidence of held) expect(evidence.history.inner).toMatch(/^0x[0-9a-f]{64}$/);
+  });
+
+  it("holds a signed refusal and an answer it then refuses, since what the key signed is evidence either way", async () => {
+    const { client, node: server } = node();
+    server.head = { ...HEAD, seq: 1_400 };
+    server.madeUp("/v1/house", 403, '{"error":"no"}', 1_402);
+    await expect(client.house()).rejects.toMatchObject({ status: 403 });
+    expect(client.evidence.all().map((evidence) => evidence.history.head.seq)).toContain("1400");
   });
 
   it("never reads the server in version 1: an answer whose version header was stripped in transit is refused", async () => {

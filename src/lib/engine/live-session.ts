@@ -4,6 +4,7 @@ import { acceptsMockAttestation, listedOrigins, streamOrigin, type Deploy } from
 import { postJsonRpc } from "./faucet";
 import { LiveEngineClient } from "./live";
 import type { Scheduler, Socket } from "./live-stream";
+import type { HistoryEvidence } from "./history-evidence";
 import { loadVerifier } from "./load-verifier";
 import type { VerifierModule } from "./wasm-verifier";
 import { PINNED_RELEASES } from "./manifests";
@@ -23,6 +24,8 @@ export interface Browser {
   monotonicMs(): number;
   /** Imports the verifier's glue from the app's own origin. */
   loadGlue(): Promise<VerifierModule>;
+  /** Where the history each version 2 answer and frame names is held, shared by every client of the session so a move to another node keeps it. */
+  evidence?: HistoryEvidence;
 }
 
 /**

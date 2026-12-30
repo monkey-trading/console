@@ -180,7 +180,9 @@ export class LiveStream {
       // and nothing they would confirm is passed on until a connection to the signer named is verified.
       if (this.deps.trust.refuses(signer)) return this.fail(this.deps.trust.whyRefused(signer));
       if (text !== null && isBarePoint(text)) {
-        return session.confirmPoint(text).ok ? undefined : this.fail(UNCONFIRMED, signer);
+        if (!session.confirmPoint(text).ok) return this.fail(UNCONFIRMED, signer);
+        if (this.deps.answerVersion === 2) this.deps.evidence.point({ pathAndQuery: path, text });
+        return undefined;
       }
       const frame = text === null ? null : parseSignedFrame(text);
       if (text === null || frame === null) return this.fail("The server sent an update that was not signed.");
@@ -189,7 +191,7 @@ export class LiveStream {
       const checked = session.verify(text);
       if (!checked.ok) return this.fail(UNCONFIRMED, signer);
       const named = frames.history();
-      if (named !== null) this.deps.evidence.record({ source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, history: named });
+      if (named !== null) this.deps.evidence.record({ source: { kind: "frame", pathAndQuery: path, n: frame.n, text }, timeMs: frame.time, signer: { address: signer.address, pqKeyId: signer.pqKeyId }, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } });
       const skewMs = frame.time - this.deps.nowMs();
       if (Math.abs(skewMs) > CLOCK_TOLERANCE_MS) {
         this.deps.trust.clockWrong(skewMs);

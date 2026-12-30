@@ -45,7 +45,7 @@ describe("the stream envelope", () => {
         const read = parseSignedFrame(JSON.stringify(frame));
         // A frame whose head was removed is no frame; every other one, an altered head included, is read for the verifier to judge.
         if (frame.v === 3 && "head" in frame) expect(read, connection.name).toEqual(frame);
-        else expect(read, connection.name).toEqual(frame.v === 3 ? null : read);
+        else expect(read, connection.name).toEqual(frame.v === 3 ? null : frame);
       }
     }
   });

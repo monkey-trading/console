@@ -59,19 +59,37 @@ function inputV2(v: (typeof VECTORS.responses_v2)[number], overrides: Partial<Re
   };
 }
 
-/** Each frame of the version 2 `connection` at its arrival, then its bare point if it has one: the first failure's reason, or null. */
+/** The verifier's words for each kind of refusal the vectors record. */
+const REFUSED: Record<string, string> = {
+  wrong_signer: "the signature is not the attested key's over these bytes",
+  wrong_pq_signer: "the ML-DSA signature is not the attested key's over these bytes",
+  missing_pq_signature: "no ML-DSA signature, which the attested identity requires",
+  frame_head: "a version 3 frame names no head, or a version 2 frame names one",
+  unsupported_version: "frame version 2 is not 3",
+};
+
+/** Each frame of the version 2 `connection` at its arrival, stopping at the first failure: how many verified, why the next did not, and what the verifier then holds. */
 function replayV2(connection: (typeof VECTORS.connections_v2)[number]) {
   const frames = hybrid.openFrames({ signer: ATTESTED, chainId: connection.chain_id, vault: connection.vault, challenge: connection.challenge, pathAndQuery: connection.path_and_query, heartbeatMs: connection.heartbeat_interval_ms, version: 2 });
-  const verdicts = connection.frames.map((frame, i) => frames.verify(JSON.stringify(frame), connection.arrivals[i] ?? 0));
-  const failed = verdicts.find((verdict) => !verdict.ok);
-  return { failed: failed === undefined || failed.ok ? null : failed.reason, waiting: frames.waiting(), history: frames.history() };
+  let verified = 0;
+  let failed: string | null = null;
+  for (const [i, frame] of connection.frames.entries()) {
+    const verdict = frames.verify(JSON.stringify(frame), connection.arrivals[i] ?? 0);
+    if (!verdict.ok) {
+      failed = verdict.reason;
+      break;
+    }
+    verified += 1;
+  }
+  return { verified, failed, waiting: frames.waiting(), history: frames.history() };
 }
 
 describe("the engine's known version 2 answers", () => {
-  it("verifies each version 2 answer vector, naming the history and inner hash it records, and refuses each that names an error", () => {
+  it("verifies each version 2 answer vector, naming the history and inner hash it records, and refuses each that names an error for that reason", () => {
     for (const v of VECTORS.responses_v2) {
       const verdict = hybrid.verifyResponseV2(inputV2(v));
       expect(verdict.ok, v.name).toBe(v.error === null);
+      if (!verdict.ok) expect(verdict.reason, v.name).toBe(REFUSED[v.error ?? ""]);
       if (verdict.ok) {
         expect(verdict.history, v.name).toEqual({ head: { epoch: String(v.head.epoch), turn: String(v.head.turn), position: v.head.position, seq: String(v.head.seq), prefix: v.head.prefix }, inner: v.inner });
         expect(verdict.response.timeMs, v.name).toBe(v.time_ms);
@@ -93,13 +111,13 @@ describe("the engine's known version 2 answers", () => {
     expect(hybrid.verifyResponseV2(inputV2(v, { prefix: `0x${"00".repeat(32)}` })).ok).toBe(false);
   });
 
-  it("confirms each version 2 connection vector, naming the history of its last frame, and refuses each that names an error", () => {
+  it("replays each version 2 connection vector as recorded: its frames verified, the history of the last, and the reason the next was refused", () => {
     for (const connection of VECTORS.connections_v2) {
-      const { failed, waiting, history } = replayV2(connection);
-      expect(failed === null, connection.name).toBe(connection.error === null);
-      if (connection.error !== null) continue;
-      expect(waiting, connection.name).toBe(connection.unconfirmed !== null);
-      expect(history?.head, connection.name).toEqual({ ...connection.history, epoch: String(connection.history?.epoch), turn: String(connection.history?.turn), seq: String(connection.history?.seq) });
+      const { verified, failed, waiting, history } = replayV2(connection);
+      expect(verified, connection.name).toBe(connection.verified);
+      expect(failed, connection.name).toBe(connection.error === null ? null : REFUSED[connection.error]);
+      expect(history?.head ?? null, connection.name).toEqual(connection.history === null ? null : { ...connection.history, epoch: String(connection.history.epoch), turn: String(connection.history.turn), seq: String(connection.history.seq) });
+      if (connection.error === null) expect(waiting, connection.name).toBe(connection.unconfirmed !== null);
     }
   });
 

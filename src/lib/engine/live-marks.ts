@@ -190,6 +190,7 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       if (text !== null && isBarePoint(text)) {
         const point = frames.confirmPoint(text, deps.monotonicMs());
         if (!point.ok) return finish(new Error(`A log frame did not verify: ${point.reason}.`));
+        if (deps.answerVersion === 2) deps.evidence.point({ pathAndQuery: path, text });
         confirmed = folder.marks.length;
         return watch();
       }
@@ -198,7 +199,7 @@ export function scanForMarks(deps: ScanDeps, fromSeq: number, budget: ScanBudget
       const checked = frames.verify(text, deps.monotonicMs());
       if (!checked.ok) return finish(new Error(`A log frame did not verify: ${checked.reason}.`));
       const named = frames.history();
-      if (named !== null) deps.evidence.record({ source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, history: named });
+      if (named !== null) deps.evidence.record({ source: { kind: "frame", pathAndQuery: path, n: frame.n, text }, timeMs: frame.time, signer: { address: deps.signer.address, pqKeyId: deps.signer.pqKeyId }, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } });
       // A chain point confirms its frame and every frame before it, the marks this one folds included.
       const point = !frames.waiting();
       if (point) confirmed = folder.marks.length;

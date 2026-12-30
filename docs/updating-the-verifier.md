@@ -24,6 +24,10 @@ them.
 
 ## Steps
 
+You can also copy the four files from the engine's CI build of the commit instead of building them
+yourself. That build gives the same bytes as the script on the one kind of host that the script
+supports. If you copy them, skip step 1 and continue at step 2.
+
 1. In the engine repository, at the commit you want, build the package into a new or empty
    directory:
 
