@@ -32,16 +32,17 @@ describe("a scan of a deployment that marks the server as serving version 2", ()
     }]);
   });
 
-  it("holds the frame that a bare chain point covers with the point's signature, and none for a point the verifier refuses", () => {
+  it("holds the frame that a bare chain point covers, the last one verified, with the point's signature, and none for a point the verifier refuses", () => {
     for (const accepts of [true, false]) {
       const sockets: FakeSocket[] = [];
-      const named = { head: { epoch: "1", turn: "0", position: 0, seq: "40", prefix: `0x${"aa".repeat(32)}` }, inner: `0x${"bb".repeat(32)}` };
-      const naming: Verifier = { ...acceptAll, openFrames: () => ({ ...acceptingFrames(), history: () => named, confirmPoint: () => (accepts ? { ok: true } : { ok: false, reason: "no" }) }) };
+      const heads = [40, 41].map((seq) => ({ head: { epoch: "1", turn: "0", position: 0, seq: String(seq), prefix: `0x${"aa".repeat(32)}` }, inner: `0x${"bb".repeat(32)}` }));
+      let verified = 0;
+      const naming: Verifier = { ...acceptAll, openFrames: () => ({ ...acceptingFrames(), history: () => heads[verified - 1] ?? null, verify: (text) => { verified += 1; return { ok: true, msg: (JSON.parse(text) as { msg: string }).msg }; }, confirmPoint: () => (accepts ? { ok: true } : { ok: false, reason: "no" }) }) };
       const d = deps(sockets, naming, 2);
       void scanForMarks(d, 40, BUDGET, RULES, SESSIONS).catch(() => {});
-      sockets[0]?.receive(JSON.stringify({ v: 3, n: 0, time: 1_000, head: named.head, msg: JSON.stringify(prices(40, 10_000, "100")), sig: "0x00" }));
-      sockets[0]?.receive(JSON.stringify({ type: "point", n: 0, pq: "covering" }));
-      expect(d.evidence.all().map((e) => e.signatures.pq), accepts ? "accepted" : "refused").toEqual([accepts ? "covering" : null]);
+      for (const [n, entry] of heads.entries()) sockets[0]?.receive(JSON.stringify({ v: 3, n, time: 1_000, head: entry.head, msg: JSON.stringify(prices(40 + n, 10_000 + n, "100")), sig: "0x00" }));
+      sockets[0]?.receive(JSON.stringify({ type: "point", n: 1, pq: "covering" }));
+      expect(d.evidence.all().map((e) => [e.history.head.seq, e.signatures.pq]), accepts ? "accepted" : "refused").toEqual([["40", null], ["41", accepts ? "covering" : null]]);
     }
   });
 });
