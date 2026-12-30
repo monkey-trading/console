@@ -27,7 +27,8 @@ them.
 Instead of building the package, you can copy it from the engine's CI. Each CI run that builds the
 package uploads it as the `wasm-verifier-first` artifact of that run, until GitHub expires the
 artifact. That build gives the same bytes as the script gives on an x86_64 Linux machine. If you
-copy the package, skip step 1 and continue at step 2.
+copy the package, download the artifact, skip step 1, and read `<out-dir>` in step 2 as the
+directory that holds the downloaded files. Use the commit of the CI run as the commit in step 3.
 
 1. In the engine repository, at the commit you want, build the package into a new or empty
    directory:

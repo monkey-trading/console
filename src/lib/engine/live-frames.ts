@@ -70,8 +70,9 @@ export function isBarePoint(text: string): boolean {
 }
 
 /**
- * What a verified bare chain point makes of the last frame it covers: that frame's evidence with the point's ML-DSA signature, which
- * signs that frame's digest, or null when no frame was verified or the point carries none.
+ * Returns the evidence of the last verified frame with the ML-DSA signature of the bare chain point that covers it.
+ * That signature signs the last frame's digest.
+ * Returns null when no frame was verified, or when the point carries no signature.
  */
 export function coveredBy(last: Evidence | null, point: string): Evidence | null {
   if (last === null) return null;
