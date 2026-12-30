@@ -36,7 +36,7 @@ const ACCESS: Record<AccessReject, true> = {
   united_states: true, sanctioned_jurisdiction: true, eligibility_required: true, already_attested: true, jurisdiction_unknown: true, account_sanctioned: true,
   account_unknown: true, payer_sanctioned: true, payer_unknown: true, payer_missing: true, deposit_held: true, deposit_pending: true, protocol_inactive: true,
   policy_missing: true, evidence_missing: true, source_not_configured: true, peer_unknown: true, source_unavailable: true, source_invalid: true,
-  evidence_mismatch: true, evidence_stale: true,
+  evidence_mismatch: true, evidence_stale: true, screening_capacity: true,
 };
 /** Every refusal the engine gives a bet order (`Engine::place_order`): its authorisation, its screening, an account never credited, and the binary rules. */
 const REFUSALS: Reject[] = [

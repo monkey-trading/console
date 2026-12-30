@@ -11,7 +11,7 @@ import { noPriceClose } from "./unpriced";
  */
 const REQUEST_LEVEL: ReadonlySet<Reject["kind"]> = new Set([
   "batch_unsupported", "missing_signature", "invalid_signature", "invalid_nonce", "expired", "expiry_too_far",
-  "session_key_scope", "invalid_session_key", "session_key_unsupported", "too_many_session_keys", "access",
+  "session_key_scope", "invalid_session_key", "session_key_revoked", "session_key_expired", "session_key_unsupported", "too_many_session_keys", "access",
 ]);
 
 /**

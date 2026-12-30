@@ -40,6 +40,8 @@ export class EngineError extends Error {
   retryAfterMs: number | null = null;
   /** Set on a refusal of the screening step before the log: every screening slot in use (503), or a copy of the request still being screened (409); null on every other error. */
   screening: "busy" | "duplicate" | null = null;
+  /** Set on a 409 that says the request was refused with no reason and used no nonce, so the same signed request may be sent again; false on every other error. */
+  sendAgain = false;
 
   constructor(status: number, message: string, reject: Reject | null = null, options?: ErrorOptions) {
     super(message, options);

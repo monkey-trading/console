@@ -7,7 +7,7 @@ import { declinedByUser } from "../engine/provider-errors";
 import type { Reject, RequestAuth } from "../engine/types";
 import { NotSentError, UntrustedError } from "../engine/trust-errors";
 import type { Progress, Wallet } from "../engine/wallet";
-import { describeReject, describeTierRate } from "../messages";
+import { describeReject, describeTierRate, SCREENING_BUSY, SENT_AGAIN_FAILED } from "../messages";
 import { describeSubAccountError } from "../sub-account-words";
 import type { BlockReason, NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
@@ -164,7 +164,8 @@ export function errorText(error: unknown): string {
   if (error instanceof EngineError && error.status === 429) return error.tierLimit === null ? "Too many requests have been sent from your account in a short time. Please try again later." : describeTierRate(error.tierLimit);
   const subAccount = describeSubAccountError(error);
   if (subAccount !== null) return subAccount;
-  if (error instanceof EngineError && error.screening === "busy") return "Your request could not be checked at the moment because the server is handling a high number of requests. Please try again in a few seconds.";
+  if (error instanceof EngineError && error.screening === "busy") return SCREENING_BUSY;
+  if (error instanceof EngineError && error.sendAgain) return SENT_AGAIN_FAILED;
   if (error instanceof EngineError && error.screening === "duplicate") return "This request has already been sent and is being checked. Please wait for the result before sending it again.";
   if (error instanceof EngineError) return error.reject ? describeReject(error.reject) : error.message;
   return error instanceof Error ? error.message : "An unexpected error occurred. Please try again.";

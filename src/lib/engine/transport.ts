@@ -1,6 +1,7 @@
 /** `fetch` to the node with a fresh challenge, answering only with data the attested enclave signed for that request. */
 
 import { EngineError } from "./client";
+import type { Reject } from "./types";
 import { SignatureError, UntrustedError, type NodeTrust } from "./trust";
 import { SupersededAnswer, UnsignedAnswer } from "./trust-errors";
 import { CHALLENGE_HEADER, PQ_SIGNATURE_HEADER, SEQ_HEADER, SIGNATURE_HEADER, TIME_HEADER } from "./wire";
@@ -41,6 +42,25 @@ function superseded(why: string, fresh: boolean, bytes: Uint8Array, signer: stri
   }
 }
 
+/** The 409 the node answers a request it refused as a short record with no reason: it used no nonce, so the same request may be sent again. */
+const SEND_AGAIN = "the request was refused with no reason; it may be sent again";
+
+/**
+ * The typed refusal the node's answers before V123 stand for, which from V123 are logged as the same refusal with a 200: the same
+ * typed value reaches the same wording either way. Null for any other answer.
+ */
+function earlierForm(status: number, message: string): Reject | null {
+  const time = (prefix: string): number => {
+    const digits = message.startsWith(prefix) ? message.slice(prefix.length).trim() : "";
+    return /^\d{1,15}$/.test(digits) ? Number(digits) : 0;
+  };
+  if (status === 400 && message.startsWith("request expired at ")) return { kind: "expired", expires_at: time("request expired at ") };
+  if (status === 400 && message.startsWith("a never-credited account's request must expire by ")) return { kind: "expiry_too_far", latest: time("a never-credited account's request must expire by ") };
+  if (status === 403 && message === "account has already declared") return { kind: "access", reason: "already_attested" };
+  if (status === 403 && (message === "a sub-account withdraws through its owner's account" || message === "a sub-account cannot open sub-accounts")) return { kind: "sub_account_refused" };
+  return null;
+}
+
 /** The error a signed non-2xx answer stands for. */
 function refusal(status: number, text: string, retryAfter: string | null = null): EngineError {
   let body: unknown;
@@ -57,7 +77,8 @@ function refusal(status: number, text: string, retryAfter: string | null = null)
   // `Number.isSafeInteger` held, so `expected` is a number.
   if (status === 409 && Number.isSafeInteger(expected)) return new EngineError(status, message, { kind: "invalid_nonce", expected: expected as number });
   if (status === 401) return new EngineError(status, message, { kind: message === "missing signature" ? "missing_signature" : "invalid_signature" });
-  const refused = new EngineError(status, message);
+  const refused = new EngineError(status, message, earlierForm(status, message));
+  if (status === 409 && message === SEND_AGAIN) refused.sendAgain = true;
   // The screening step's own refusals, which the node words in its terms; neither used the nonce, and neither reached the log.
   if (status === 503 && (message === "screening is at capacity" || message === "declaration screening is at capacity")) refused.screening = "busy";
   if (status === 409 && message === "the same request is already being screened") refused.screening = "duplicate";
@@ -117,12 +138,25 @@ export class SignedTransport {
    * Error cases: as `get`, and the last gate refuses it before it leaves: `NotSentError`.
    */
   async post(path: string, body: unknown): Promise<SignedAnswer> {
-    return this.attempt("POST", path, JSON.stringify(body), await this.deps.trust.sendingSigner());
+    return this.sendOnceMore("POST", path, JSON.stringify(body));
   }
 
   /** `DELETE path` with `body` as JSON, resolving with the signed answer of a 2xx; as `post`, never sent again after an answer that does not verify. */
   async delete(path: string, body: unknown): Promise<SignedAnswer> {
-    return this.attempt("DELETE", path, JSON.stringify(body), await this.deps.trust.sendingSigner());
+    return this.sendOnceMore("DELETE", path, JSON.stringify(body));
+  }
+
+  /**
+   * Sends a signed request, and once more, with the same signed body, when the node answers that it refused it with no reason and
+   * used no nonce (409). A second such answer is the caller's to report.
+   */
+  private async sendOnceMore(method: "POST" | "DELETE", path: string, requestBody: string): Promise<SignedAnswer> {
+    try {
+      return await this.attempt(method, path, requestBody, await this.deps.trust.sendingSigner());
+    } catch (error) {
+      if (!(error instanceof EngineError) || !error.sendAgain) throw error;
+      return this.attempt(method, path, requestBody, await this.deps.trust.sendingSigner());
+    }
   }
 
   private async attempt(method: "GET" | "POST" | "DELETE", path: string, requestBody: string | null, signer: EnclaveIdentity, judged = true): Promise<SignedAnswer> {

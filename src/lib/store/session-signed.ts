@@ -20,9 +20,21 @@ import type { NoticeSurface } from "./state";
 import type { ConsoleStore } from "./store";
 import { KEY_REFUSED, sessionEnded } from "./wallet-session";
 
-/** The 401 refusals that mean the node no longer admits the key: revoked, expired, or unknown to it, as after a restarted chain or a registration that never landed. */
+/**
+ * The refusals that mean the node no longer admits the key: revoked, expired, or unknown to it, as after a restarted chain or a
+ * registration that never landed. Before V123 the node answered 401; from it, a revoked or an expired key is a refusal in the log.
+ */
 const keyDied = (error: unknown): boolean =>
-  error instanceof EngineError && error.status === 401 && ["invalid signature", "session key revoked", "session key expired"].includes(error.message);
+  error instanceof EngineError && (error.reject?.kind === "session_key_revoked" || error.reject?.kind === "session_key_expired" || (error.status === 401 && ["invalid signature", "session key revoked", "session key expired"].includes(error.message)));
+
+/** The error a request stands for that the log refused because its session key is revoked or expired, the form of the 401 from V123; null when it did not. */
+function keyDiedInLog(result: ActionResult): EngineError | null {
+  for (const event of result.events) {
+    if ((event.type !== "order_rejected" && event.type !== "multi_order_rejected") || (event.reason.kind !== "session_key_revoked" && event.reason.kind !== "session_key_expired")) continue;
+    return new EngineError(200, event.reason.kind === "session_key_revoked" ? "session key revoked" : "session key expired", event.reason);
+  }
+  return null;
+}
 
 /** The nonce the node named when it refused the whole request in the log for losing its nonce, or null. */
 function nonceLostInLog(result: ActionResult): number | null {
@@ -75,7 +87,11 @@ export async function sessionSigned(
       const signature = await key.sign(typed);
       if (store.liveWallet !== wallet) throw DISCONNECTED;
       sent = true;
-      return send({ nonce, expires_at: expiresAt, signature }, wallet, account);
+      const result = await send({ nonce, expires_at: expiresAt, signature }, wallet, account);
+      // A key the log refused is the key's end, as the 401 before V123 was.
+      const dead = keyDiedInLog(result);
+      if (dead !== null) throw dead;
+      return result;
     };
     try {
       const result = await attempt(next_nonce);

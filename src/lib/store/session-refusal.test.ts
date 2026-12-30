@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Reject } from "../engine/types";
+import { describeReject } from "../messages";
 import { settle } from "../engine/test-kit";
 import { ACCOUNT, memoryStorage } from "../engine/wallet-kit";
 import { setupGate } from "../setup-steps";
@@ -67,5 +68,17 @@ describe("a refusal of another kind", () => {
     await settle();
     expect(kit.store.getSnapshot().sessionRefusal).toEqual(reason);
     expect(gate(kit)).toBeNull();
+  });
+});
+
+describe("a refusal that a second attempt passes", () => {
+  it.each<[string, Reject]>([
+    ["an expiry that passed", { kind: "expired", expires_at: 1_792_540_800_000 }],
+    ["an expiry too far ahead", { kind: "expiry_too_far", latest: 1_792_540_800_000 }],
+    ["no free screening slot", { kind: "access", reason: "screening_capacity" }],
+  ])("is said beside the wallet and holds nothing back: %s", async (_name, reason) => {
+    const kit = await refused(reason);
+    expect(kit.store.getSnapshot().sessionRefusal).toBeNull();
+    expect(kit.store.getSnapshot().notices.wallet).toMatchObject({ tone: "error", text: describeReject(reason) });
   });
 });
