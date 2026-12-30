@@ -2,7 +2,7 @@
 
 import type { FeedStatus } from "./attestation";
 import type { Evidence } from "./history-evidence";
-import { coveredBy, FrameSession, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
+import { coveredBy, frameEvidence, FrameSession, holdRefused, isBarePoint, liveEnd, resumeQuery, withdrawnSpan, type Resume } from "./live-frames";
 import { NoticeWatch } from "./live-notice";
 import type { QuoteRequest, Socket, StreamDeps } from "./live-stream-deps";
 import type { SignerPair } from "./signer-pair";
@@ -181,7 +181,10 @@ export class LiveStream {
       const text = typeof event.data === "string" ? event.data : null;
       // The vault named another signer since this connection opened: its frames and points are refused, valid as their signatures are,
       // and nothing they would confirm is passed on until a connection to the signer named is verified.
-      if (this.deps.trust.refuses(signer)) return this.fail(this.deps.trust.whyRefused(signer));
+      if (this.deps.trust.refuses(signer)) {
+        if (text !== null) holdRefused(frames, text, this.deps.monotonicMs(), lastEvidence, { evidence: this.deps.evidence, path, signer: { address: signer.address, pqKeyId: signer.pqKeyId } });
+        return this.fail(this.deps.trust.whyRefused(signer));
+      }
       if (text !== null && isBarePoint(text)) {
         if (!session.confirmPoint(text).ok) return this.fail(UNCONFIRMED, signer);
         const covered = coveredBy(lastEvidence, text);
@@ -196,7 +199,7 @@ export class LiveStream {
       if (!checked.ok) return this.fail(UNCONFIRMED, signer);
       const named = frames.history();
       if (named !== null) {
-        lastEvidence = { source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, signer: { address: signer.address, pqKeyId: signer.pqKeyId }, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } };
+        lastEvidence = frameEvidence(frame, named, path, { address: signer.address, pqKeyId: signer.pqKeyId });
         this.deps.evidence.record(lastEvidence);
       }
       const skewMs = frame.time - this.deps.nowMs();

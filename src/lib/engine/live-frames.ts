@@ -7,10 +7,11 @@
  * after it again unchanged, or what was shown is withdrawn. Nothing unconfirmed steers where a stream resumes.
  */
 
-import type { Evidence } from "./history-evidence";
+import type { Evidence, HistoryEvidence } from "./history-evidence";
 import { atOrPast, position } from "./log-scan";
 import type { Scheduler } from "./live-stream";
-import type { FrameChecker, Verdict } from "./verifier";
+import type { AnswerHistory, FrameChecker, Verdict } from "./verifier";
+import { parseSignedFrame, type SignedFrame } from "./wire";
 
 /** How long after the last verified frame a new connection still resumes after the confirmed offset, in milliseconds; past it, the log the gap holds is not read again, and the store reads the figures instead. */
 export const RESUME_WINDOW_MS = 60_000;
@@ -82,6 +83,31 @@ export function coveredBy(last: Evidence | null, point: string): Evidence | null
   } catch {
     return null;
   }
+}
+
+/** Returns the evidence of `frame`, which verified and identified the history `named`, received on the connection of `path` and signed by the key `signer`. */
+export function frameEvidence(frame: SignedFrame, named: AnswerHistory, path: string, signer: Evidence["signer"]): Evidence {
+  return { source: { kind: "frame", pathAndQuery: path, n: frame.n }, timeMs: frame.time, signer, history: named, signatures: { ecdsa: frame.sig, pq: frame.pq ?? null } };
+}
+
+/**
+ * Holds the frame or bare chain point `text` as evidence when its connection is ending, because the vault rejected the signer or `scanForMarks` was cancelled.
+ * The signature stays valid, so the history stays evidence against the signer's key.
+ * This function verifies `text` with the frame checker alone and never calls `FrameSession`, so nothing from `text` reaches the screen.
+ * A frame that does not verify is held nowhere.
+ * A frame that verifies is held with the history it identifies.
+ * A bare point identifies no history, so it adds its ML-DSA signature to `last`, the last frame this connection verified, and adds nothing when `last` is null.
+ */
+export function holdRefused(frames: FrameChecker, text: string, nowMs: number, last: Evidence | null, held: { evidence: HistoryEvidence; path: string; signer: Evidence["signer"] }): void {
+  if (isBarePoint(text)) {
+    const covered = frames.confirmPoint(text, nowMs).ok ? coveredBy(last, text) : null;
+    if (covered !== null) held.evidence.record(covered);
+    return;
+  }
+  const frame = parseSignedFrame(text);
+  if (frame === null || !frames.verify(text, nowMs).ok) return;
+  const named = frames.history();
+  if (named !== null) held.evidence.record(frameEvidence(frame, named, held.path, held.signer));
 }
 
 /** One connection's frames against its checker, opened to resume `resume`. */
